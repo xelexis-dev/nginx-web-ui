@@ -281,20 +281,19 @@ fn every_router_registration_is_in_the_census() {
             );
         }
     }
-    for ids in [
-        nwui_api::control::routes::FORM_IDS,
+    let relay_ids = [
         nwui_api::control::operations::FORM_IDS,
         nwui_api::certificates::routes::FORM_IDS,
         nwui_api::nodes::routes::FORM_IDS,
         nwui_api::nodes::relay::FORM_IDS,
-    ] {
-        for id in ids {
-            assert!(
-                route_policy::route("POST", &format!("/api/ui/v1/forms/{id}")).is_some(),
-                "{id}"
-            );
-        }
+    ];
+    for id in nwui_api::control::routes::form_ids().chain(relay_ids.into_iter().flatten().copied()) {
+        assert!(
+            route_policy::route("POST", &format!("/api/ui/v1/forms/{id}")).is_some(),
+            "{id}"
+        );
     }
+    assert!(route_policy::route("PATCH", "/api/v1/servers/{id}/fields").is_some());
     for plural in ["servers", "upstreams", "streams"] {
         for (suffix, methods) in [
             ("", &["GET", "POST"][..]),
@@ -664,13 +663,17 @@ async fn database_snapshot(db: &TestDb) -> BTreeMap<String, Value> {
 async fn every_session_only_user_operation_refuses_a_valid_token_without_side_effects() {
     let db = fixture(&["config:read", "config:write", "nginx:reload", "user:manage"]).await;
     let before = database_snapshot(&db).await;
-    let app = nwui_api::server::router(db.state.clone());
     let auth = format!("Bearer {}", credential());
     for route in route_policy::ROUTES
         .iter()
         .filter(|r| r.user_surface && r.usage == Use::SessionOnly)
     {
-        let path = route.path.replace("{id}", "u1");
+        // Each operation must reach its session-only check before the per-token budget is spent.
+        let mut state = db.state.clone();
+        state.runtime = Default::default();
+        let app = nwui_api::server::router(state);
+        let path = route.path.replace("{id}", "u1")
+            .replace("{operation}", "00000000-0000-0000-0000-000000000001");
         let response = call(&app, route.method, &path, Some(&auth), None, &[]).await;
         assert_eq!(response.status(), 403, "{} {}", route.method, route.path);
         assert!(!response.headers().contains_key(header::SET_COOKIE));
@@ -1343,4 +1346,108 @@ async fn review_f2_guard_order_and_early_refusals_stay_unchanged() {
     ] {
         let before=f2_audit_rows(&db).await;assert_eq!(review_post(&app,op,&fields,true).await.status(),status,"{op} {fields:?}");assert!(f2_delta(&before,&f2_audit_rows(&db).await).is_empty());
     }
+}
+
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn api_form_boundaries_are_precise_and_existing_browser_envelopes_are_stable() {
+    let db = fixture(&["config:read","config:write","nginx:reload","user:manage"]).await;
+    let app = nwui_api::server::router(db.state.clone());
+    async fn issue(app: &Router, name: &str, body: String, token: bool) -> (u16, Value) {
+        let mut req = Request::builder().method("POST").uri(format!("/api/ui/v1/forms/{name}"))
+            .header("host", "ui.example.test").header("content-type", "application/x-www-form-urlencoded")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 12345))));
+        req = if token { req.header("authorization", format!("Bearer {}", credential())) }
+            else { req.header("cookie", review_cookie()).header("origin", "http://ui.example.test") };
+        let response = app.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+    let args = |value: &str| url::form_urlencoded::Serializer::new(String::new()).append_pair("_apiArgs", value).finish();
+    for (body, field) in [
+        ("bad=%E0%A4".into(), "_form"),
+        (args(r#"["sentinel",1]"#), "_apiArgs"),
+        (args(r#"["sentinel\u0000"]"#), "_apiArgs"),
+        (args(r#"["a","b","c","d","e","f","g","h","sentinel"]"#), "_apiArgs"),
+        (args(&json!(["sentinel".repeat(400)]).to_string()), "_apiArgs"),
+        ("_apiArgs=%5B%5D&_apiArgs=%5B%5D".into(), "_apiArgs"),
+        (args(r#"["sentinel"]"#), "_apiArgs"),
+    ] {
+        let (status, token) = issue(&app, "reverse-proxy.deleteServer", body.clone(), true).await;
+        assert_eq!(status, 400, "{token}");
+        assert_eq!(token["error"]["code"], "bad_request");
+        assert!(token["error"]["fieldErrors"][field].is_string());
+        assert!(!token.to_string().contains("sentinel"));
+        let (status, browser) = issue(&app, "reverse-proxy.deleteServer", body, false).await;
+        assert_eq!(status, 400);
+        assert!(browser["error"].get("fieldErrors").is_none());
+        assert_eq!(browser["error"]["message"], token["error"]["message"]);
+    }
+
+    for (form, fields, code, field) in [
+        ("node.applyNodeConfig", args(r#"[""]"#), "validation_failed", "_apiArgs[0]"),
+        ("node.applyNodeConfig", args(r#"["n","other","extra"]"#), "validation_failed", "_apiArgs"),
+        ("node.rollbackNodeSnapshot", args(r#"["n"]"#), "validation_failed", "_apiArgs"),
+        ("certificates.deleteCertificate", args(r#"["n"]"#), "invalid_arguments", "_apiArgs"),
+        ("nodes.refreshStatuses", args(r#"["n"]"#), "invalid_arguments", "_apiArgs"),
+        ("history.rollback", "".into(), "bad_request", "_apiArgs"),
+    ] {
+        let (status, token) = issue(&app, form, fields, true).await;
+        assert_eq!(status, 400, "{form}: {token}");
+        assert_eq!(token["error"]["code"], code);
+        assert!(token["error"]["fieldErrors"][field].is_string());
+    }
+
+    for (form, fields, code, field) in [
+        ("reverse-proxy.deleteServer", "".into(), "bad_request", "id"),
+        ("reverse-proxy.deleteServer", "id=missing".into(), "not_found", ""),
+        ("node.deleteNodeServer", args(r#"["n"]"#), "validation_failed", "id"),
+        ("node.applyNodeConfig", args(r#"["n","sentinel"]"#), "validation_failed", "_apiArgs[1]"),
+        ("node.deleteNodeServer", format!("{}&id=s&nodeVersionFamily=sentinel", args(r#"["n"]"#)), "validation_failed", "nodeVersionFamily"),
+    ] {
+        let (status, token) = issue(&app, form, fields.clone(), true).await;
+        assert_eq!(status, 200, "{form}: {token}");
+        assert_eq!(token["result"]["code"], code);
+        if field.is_empty() {
+            assert_eq!(token["result"]["error"], "대상을 찾을 수 없습니다.");
+            assert!(token["result"].get("fieldErrors").is_none());
+        } else {
+            assert!(token["result"]["fieldErrors"][field].is_string());
+        }
+        assert!(!token.to_string().contains("sentinel"));
+        let (_, browser) = issue(&app, form, fields, false).await;
+        assert!(browser["result"].get("code").is_none());
+        assert!(browser["result"]["fieldErrors"].is_null());
+        assert_eq!(browser["result"]["error"], token["result"]["error"]);
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn partial_form_requires_config_write_origin_and_two_factor() {
+    let db = fixture(&["config:read"]).await;
+    let app = nwui_api::server::router(db.state.clone());
+    let fields = [("id","app"),("enabled","false")];
+    db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,config) VALUES('app','partial.test',8081,'{}')", &[]).await.unwrap();
+    let denied = review_post(&app, "reverse-proxy.patchServer", &fields, true).await;
+    assert_eq!(denied.status(), 403);
+    review_scopes(&db, &["config:write"]).await;
+    let cross_site = Request::builder().method("POST").uri("/api/ui/v1/forms/reverse-proxy.patchServer")
+        .header("host","ui.example.test").header("origin", "https://other.example.test")
+        .header("cookie", review_cookie()).header("content-type","application/x-www-form-urlencoded")
+        .extension(ConnectInfo(SocketAddr::from(([127,0,0,1],12345))))
+        .body(Body::from("id=app&enabled=false")).unwrap();
+    assert_eq!(app.clone().oneshot(cross_site).await.unwrap().status(), 403);
+
+    db.client.execute("UPDATE users SET totp_enabled=false WHERE id='u1'", &[]).await.unwrap();
+    let denied = review_post(&app, "reverse-proxy.patchServer", &fields, true).await;
+    assert_eq!(denied.status(), 403);
+    db.client.execute("UPDATE users SET totp_enabled=true WHERE id='u1'", &[]).await.unwrap();
+    let response = review_post(&app, "reverse-proxy.patchServer", &fields, true).await;
+    let data: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(),1<<20).await.unwrap()).unwrap();
+    assert_eq!(data["result"]["ok"], true, "{data}");
+    assert_eq!(data["result"]["id"], "app");
+    assert!(data["result"]["version"].is_string());
+    assert_eq!(data["redirectTo"], "/reverse-proxy/app");
 }

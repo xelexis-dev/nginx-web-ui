@@ -228,13 +228,16 @@ pub fn system_resolve(host: &str, port: u16) -> Vec<IpAddr> {
     let (tx, rx) = std::sync::mpsc::channel();
     let name = host.to_owned();
     std::thread::spawn(move || {
-        let addresses = (name.as_str(), port)
-            .to_socket_addrs()
-            .map(|addresses| addresses.map(|a| a.ip()).collect())
-            .unwrap_or_default();
-        let _ = tx.send(addresses);
+        let _ = tx.send(system_resolve_raw(&name, port));
     });
     rx.recv_timeout(LOOKUP_LIMIT).unwrap_or_default()
+}
+
+pub(crate) fn system_resolve_raw(host: &str, port: u16) -> Vec<IpAddr> {
+    (host, port)
+        .to_socket_addrs()
+        .map(|addresses| addresses.map(|a| a.ip()).collect())
+        .unwrap_or_default()
 }
 
 /// Shared async boundary for target checks that may enter the blocking system resolver.

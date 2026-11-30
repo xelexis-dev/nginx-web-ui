@@ -173,3 +173,12 @@
     padding: var(--sp-3) var(--sp-4);
   }
 }
+
+.dialog[data-size="review"] .header:has(> .headerEnd) {
+  flex-wrap: wrap;
+  padding-block-end: 0;
+}
+.headerEnd {
+  flex: 0 0 100%;
+  min-width: 0;
+}

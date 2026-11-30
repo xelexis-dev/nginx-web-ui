@@ -326,6 +326,7 @@ COPY packages/ui/src/button.module.css /usr/share/nginx-web-ui/upgrade-status/bu
 COPY --from=builder /app/node_modules/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css /usr/share/nginx-web-ui/upgrade-status/fonts/pretendardvariable-dynamic-subset.css
 COPY --from=builder /app/node_modules/pretendard/dist/web/variable/woff2-dynamic-subset/ /usr/share/nginx-web-ui/upgrade-status/fonts/woff2-dynamic-subset/
 COPY --chmod=755 docker/scripts/nwui-db-upgrade.sh /usr/local/bin/nwui-db-upgrade
+COPY --chmod=755 docker/scripts/nwui-backup.sh /usr/local/bin/nwui-backup
 # Reference copies for the operator — NOT active inside the container. fail2ban
 # runs on the host and reads the log volumes below; see the README in there for
 # why the app writes its own auth log and for the DOCKER-USER chain caveat.
@@ -342,11 +343,11 @@ RUN set -eu; \
         -e "s|/var/lib/nginx-web-ui/tls/default\.key|$nginx_check_dir/default.key|g" \
         /etc/nginx/nginx.conf > "$nginx_check_dir/nginx.conf"; \
     nginx -t -c "$nginx_check_dir/nginx.conf"
-RUN chmod -R +x /etc/s6-overlay/scripts /etc/s6-overlay/s6-rc.d/postgres/run /etc/s6-overlay/s6-rc.d/nginx/run /etc/s6-overlay/s6-rc.d/web/run /etc/s6-overlay/s6-rc.d/api/run /etc/s6-overlay/s6-rc.d/dns-guard/run /etc/s6-overlay/s6-rc.d/upgrade-runner/run /etc/s6-overlay/s6-rc.d/upgrade-runner/finish /etc/s6-overlay/s6-rc.d/storage-locks/run /etc/s6-overlay/s6-rc.d/upgrade-status/run /etc/s6-overlay/s6-rc.d/upgrade-status/finish /etc/s6-overlay/s6-rc.d/publisher/run
+RUN chmod -R +x /etc/s6-overlay/scripts /etc/s6-overlay/s6-rc.d/postgres/run /etc/s6-overlay/s6-rc.d/nginx/run /etc/s6-overlay/s6-rc.d/web/run /etc/s6-overlay/s6-rc.d/api/run /etc/s6-overlay/s6-rc.d/dns-guard/run /etc/s6-overlay/s6-rc.d/upgrade-runner/run /etc/s6-overlay/s6-rc.d/upgrade-runner/finish /etc/s6-overlay/s6-rc.d/storage-locks/run /etc/s6-overlay/s6-rc.d/upgrade-status/run /etc/s6-overlay/s6-rc.d/upgrade-status/finish /etc/s6-overlay/s6-rc.d/publisher/run /etc/s6-overlay/s6-rc.d/backup/run
 # Archive modes are not an authority to make root-consumed inputs writable.
 RUN set -eu; \
     set -- /etc/nginx/nginx.conf /etc/nginx/conf.d /etc/nginx/stream.d /etc/nginx/snippets \
-        /app/drizzle /usr/local/bin/nwui-api /usr/local/bin/api-pre-exec /usr/local/bin/nwui-db-upgrade; \
+        /app/drizzle /usr/local/bin/nwui-api /usr/local/bin/api-pre-exec /usr/local/bin/nwui-db-upgrade /usr/local/bin/nwui-backup; \
     chmod -R go-w "$@"; \
     writable="$(find /etc/s6-overlay "$@" -perm /022 -print -quit)"; \
     if [ -n "$writable" ]; then printf 'Group/world writable trusted root input: %s\n' "$writable" >&2; exit 1; fi

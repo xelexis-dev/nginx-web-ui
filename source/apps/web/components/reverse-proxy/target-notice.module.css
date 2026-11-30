@@ -1,0 +1,32 @@
+.targets {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  margin-block-start: var(--sp-2);
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.targets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.targets span,
+.unchecked {
+  color: var(--text-2);
+}
+
+.targets + .remedy,
+.remedy + .unchecked {
+  margin-block-start: var(--sp-2);
+}
+
+.unchecked {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  overflow-wrap: anywhere;
+}

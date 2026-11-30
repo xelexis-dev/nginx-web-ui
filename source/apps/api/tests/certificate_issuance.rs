@@ -20,6 +20,8 @@ struct Ca {
     cert: String,
     fail: bool,
     orders: usize,
+    requests: usize,
+    invalidate_order: bool,
     finish_gate: Option<tokio::sync::oneshot::Sender<deadpool_postgres::Object>>,
     late_cancel_gate: Option<tokio::sync::oneshot::Sender<tokio_postgres::Client>>,
     state: AppState,
@@ -40,6 +42,7 @@ async fn ca(
     body: Bytes,
 ) -> Response {
     let mut s = shared.lock().await;
+    s.requests += 1;
     let mut headers = HeaderMap::new();
     headers.insert("replay-nonce", "dGVzdC1ub25jZQ".parse().unwrap());
     let payload = if method == Method::POST {
@@ -68,6 +71,13 @@ async fn ca(
             order(&s)
         }
         "/order/1" => order(&s),
+        "/auth/1" if s.status == "invalid" => json!({
+            "identifier":{"type":"dns","value":"example.com"},"status":"invalid",
+            "challenges":[{"type":"http-01","url":format!("{}/challenge/http",s.base),"status":"invalid","token":"worker-token",
+                "error":{"type":"urn:ietf:params:acme:error:connection","detail":"Timeout during connect (nonce dGVzdC1ub25jZQ)",
+                    "validationRecord":[{"url":"http://example.com/.well-known/acme-challenge/worker-token?ignored=1","hostname":"example.com",
+                        "addressUsed":"192.0.2.8","port":"80","addressesResolved":["192.0.2.8"]}]}}]
+        }),
         "/auth/1" => {
             json!({"identifier":{"type":"dns","value":"example.com"},"status":"pending","challenges":[{"type":"http-01","url":format!("{}/challenge/http",s.base),"status":"pending","token":"worker-token"},{"type":"dns-01","url":format!("{}/challenge/dns",s.base),"status":"pending","token":"worker-token"}]})
         }
@@ -89,7 +99,7 @@ async fn ca(
                 status = StatusCode::BAD_REQUEST;
                 json!({"type":"urn:ietf:params:acme:error:unauthorized","detail":"mock denied","status":400})
             } else {
-                s.status = "ready".into();
+                s.status = if s.invalidate_order { "invalid" } else { "ready" }.into();
                 json!({"type":"http-01","url":format!("{}{}",s.base,uri.path()),"status":"pending","token":"worker-token"})
             }
         }
@@ -185,6 +195,8 @@ fn start_ca(t:&auth_support::TestDb,socket:tokio::net::TcpListener,base:String,f
         cert: String::new(),
         fail,
         orders: 0,
+        requests: 0,
+        invalidate_order: false,
         finish_gate: None,
         late_cancel_gate: None,
         state: t.state.clone(),
@@ -268,7 +280,7 @@ async fn failed_http_renew_preserves_issued_pair() {
     let worker = jobs::start(t.state.clone()).await.unwrap();
     let result = tokio::time::timeout(
         Duration::from_secs(8),
-        service::renew(&t.state, &id, &actor()),
+        service::renew(&t.state, &id, &actor(), false),
     )
     .await
     .unwrap();
@@ -282,9 +294,7 @@ async fn failed_http_renew_preserves_issued_pair() {
     let reason = cert.last_error.as_deref().unwrap();
     assert!(reason.contains("mock denied") && reason.lines().count() == 1);
     let entries = cert.issue_log.as_array().unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0]["msg"], reason);
-    assert_eq!(entries[0]["level"], "error");
+    assert!(entries.iter().any(|entry| entry["msg"] == reason && entry["level"] == "error"));
     server.abort();
 }
 #[tokio::test]
@@ -854,4 +864,249 @@ async fn shutdown_stops_finish_retries_after_a_final_attempt() {
         stopped.is_ok(),
         "finish must not ignore shutdown indefinitely while the pool remains busy"
     );
+}
+
+async fn missing_dns() -> (String, tokio::task::JoinHandle<()>) {
+    use hickory_resolver::proto::{
+        op::{Message, OpCode, ResponseCode},
+        rr::{Name, RData, Record, rdata::SOA},
+    };
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap().to_string();
+    let task = tokio::spawn(async move {
+        let mut bytes = [0; 4096];
+        while let Ok((size, peer)) = socket.recv_from(&mut bytes).await {
+            let request = Message::from_vec(&bytes[..size]).unwrap();
+            let mut reply = Message::response(request.id, OpCode::Query);
+            reply.metadata.recursion_desired = request.recursion_desired;
+            reply.metadata.recursion_available = true;
+            reply.metadata.response_code = ResponseCode::NXDomain;
+            reply.queries = request.queries;
+            let zone = Name::from_ascii("example.com.").unwrap();
+            reply.authorities.push(Record::from_rdata(
+                zone.clone(), 240,
+                RData::SOA(SOA::new(zone.clone(), zone, 1, 60, 60, 600, 240)),
+            ));
+            socket.send_to(&reply.to_vec().unwrap(), peer).await.unwrap();
+        }
+    });
+    (address, task)
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn dns_preflight_stops_before_contacting_ca_and_skip_is_for_one_attempt() {
+    let (dns, dns_task) = missing_dns().await;
+    let (t, server, ca) = setup_with(true, &[("NWUI_ACME_DNS_CHECK_SERVERS", &dns)]).await;
+    let input = service::parse_input(&json!({"domains":["example.com"],"email":"admin@example.com"})).unwrap();
+    let id = service::create(&t.state, &input, &actor()).await.unwrap();
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    assert_eq!(terminal(&t, &id).await, "failed");
+    assert_eq!(ca.lock().await.requests, 0);
+    let blocked = store::get(&t.client, &id, false).await.unwrap();
+    assert_eq!(blocked.failure_count, 0);
+    assert!(blocked.last_error.unwrap().contains("약 4분 더 기억"));
+    let detail = nwui_api::certificates::views::detail(&t.state, &id).await.unwrap();
+    assert_eq!(detail["issueLog"][0]["detail"]["stopped"], true);
+    assert_eq!(detail["issueLog"][0]["detail"]["names"][0]["classification"], "none");
+
+    service::retry(&t.state, &id, &actor(), true).await.unwrap();
+    assert_eq!(terminal(&t, &id).await, "failed");
+    assert_eq!(ca.lock().await.orders, 1);
+    let failed = store::get(&t.client, &id, false).await.unwrap();
+    assert_eq!(failed.failure_count, 1);
+    assert!(failed.issue_log[0]["msg"].as_str().unwrap().contains("이번 한 번, 사용자 요청"));
+
+    service::retry(&t.state, &id, &actor(), false).await.unwrap();
+    assert_eq!(terminal(&t, &id).await, "failed");
+    assert_eq!(ca.lock().await.orders, 1);
+    assert_eq!(store::get(&t.client, &id, false).await.unwrap().failure_count, 1);
+    worker.shutdown().await.unwrap();
+    server.abort();
+    dns_task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn dns_preflight_preserves_an_issued_certificate_and_automatic_renewal_continues() {
+    let (dns, dns_task) = missing_dns().await;
+    let (t, server, ca) = setup_with(true, &[("NWUI_ACME_DNS_CHECK_SERVERS", &dns)]).await;
+    let input = service::parse_input(&json!({"domains":["example.com"],"email":"admin@example.com"})).unwrap();
+    let id = service::create(&t.state, &input, &actor()).await.unwrap();
+    t.client.execute("DELETE FROM certificate_jobs WHERE certificate_id=$1", &[&id]).await.unwrap();
+    t.client.execute("UPDATE certificates SET status='issued',cert_pem='installed certificate',key_pem='installed key',expires_at=now()+interval '90 days' WHERE id=$1", &[&id]).await.unwrap();
+    let before = store::get(&t.client, &id, false).await.unwrap();
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    assert!(service::renew(&t.state, &id, &actor(), false).await.is_err());
+    let after = store::get(&t.client, &id, false).await.unwrap();
+    assert_eq!(after.status, "issued");
+    assert_eq!(after.cert_pem, before.cert_pem);
+    assert_eq!(after.key_pem, before.key_pem);
+    assert_eq!(after.expires_at, before.expires_at);
+    assert_eq!(after.failure_count, before.failure_count);
+    assert_eq!(ca.lock().await.requests, 0);
+    worker.shutdown().await.unwrap();
+
+    t.client.execute("UPDATE certificates SET expires_at=now()+interval '2 days',last_attempt_at=NULL WHERE id=$1", &[&id]).await.unwrap();
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let cert = store::get(&t.client, &id, false).await.unwrap();
+            if cert.failure_count == 1 {
+                assert!(cert.issue_log[0]["msg"].as_str().unwrap().contains("자동 갱신이라 멈추지 않고 인증기관에 요청합니다."));
+                assert_eq!(cert.issue_log[0]["detail"]["stopped"], false);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(ca.lock().await.orders, 1);
+    worker.shutdown().await.unwrap();
+    server.abort();
+    dns_task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn invalid_authorization_appends_redacted_captured_ca_view() {
+    let (t, server, ca) = setup_with(false, &[]).await;
+    ca.lock().await.invalidate_order = true;
+    let input = service::parse_input(&json!({"domains":["example.com"],"email":"admin@example.com"})).unwrap();
+    let id = service::create(&t.state, &input, &actor()).await.unwrap();
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    assert_eq!(terminal(&t, &id).await, "failed");
+    let detail = nwui_api::certificates::views::detail(&t.state, &id).await.unwrap();
+    let error = detail["lastError"].as_str().unwrap();
+    assert!(error.contains("Timeout during connect"));
+    let log = detail["issueLog"].as_array().unwrap();
+    let last = log.last().unwrap();
+    assert!(last["msg"].as_str().unwrap().contains("인증기관이 접속한 곳"));
+    assert_eq!(last["detail"]["kind"], "acmeValidation");
+    let auth = &last["detail"]["authorizations"][0];
+    assert_eq!(auth["name"], "example.com");
+    assert_eq!(auth["challenges"][0]["validationRecord"][0]["url"], "http://example.com/.well-known/acme-challenge/…");
+    assert!(!detail.to_string().contains("worker-token"));
+    assert!(!detail.to_string().contains("dGVzdC1ub25jZQ"));
+    assert_eq!(last["detail"]["orderUrl"], format!("{}/order/1", ca.lock().await.base));
+    worker.shutdown().await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn restored_holds_survive_boot_and_discard_old_work_without_external_calls() {
+    use axum::{body::Body, extract::ConnectInfo, http::Request};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tower::ServiceExt;
+
+    let cf_calls = Arc::new(AtomicUsize::new(0));
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cf_base = format!("http://{}",socket.local_addr().unwrap());
+    let requests = cf_calls.clone();
+    let cf = tokio::spawn(async move {
+        axum::serve(socket, Router::new().fallback(move || {
+            requests.fetch_add(1,Ordering::SeqCst);
+            async { StatusCode::BAD_REQUEST }
+        })).await.unwrap();
+    });
+    let (t, server, ca) = setup_with(true,&[("CF_API_BASE",&cf_base)]).await;
+    auth_support::insert_user(&t.client,auth_support::UserRow { role:"admin",..Default::default() },None).await;
+    let input = service::parse_input(&json!({"domains":["example.com"],"email":"admin@example.com"})).unwrap();
+    let issued = service::create(&t.state,&input,&actor()).await.unwrap();
+    let manual = service::create(&t.state,&input,&actor()).await.unwrap();
+    let renewal = service::create(&t.state,&input,&actor()).await.unwrap();
+    let orphan = service::create(&t.state,&input,&actor()).await.unwrap();
+    t.client.execute("UPDATE certificates SET status='issued',cert_pem='kept leaf',expires_at=now()+interval '90 days'
+        WHERE id=$1 OR id=$2", &[&issued,&renewal]).await.unwrap();
+    let order = json!({"order":{"url":"https://old-order.invalid/"},"records":[
+        {"recordName":"_acme-challenge.example.com","recordValue":"old-challenge"}]});
+    t.client.execute("UPDATE certificates SET challenge_type='dns-01',dns_order=$3,
+        status=CASE WHEN id=$1 THEN 'awaiting-dns'::cert_status ELSE status END WHERE id=$1 OR id=$2",
+        &[&manual,&renewal,&order]).await.unwrap();
+    t.client.execute("UPDATE certificate_jobs SET state='succeeded',payload_enc='' WHERE certificate_id=$1 OR certificate_id=$2",
+        &[&manual,&renewal]).await.unwrap();
+    let old_cf = json!([{"zone_id":"fixture","name":"_acme-challenge.example.com","value":"old-challenge","owner":"fixture","record_id":"old-id"}]);
+    t.client.execute("UPDATE certificate_jobs SET state='cleanup',updated_at=now()-interval '1 minute',cf_records=$3
+        WHERE certificate_id=$1 OR certificate_id=$2",&[&issued,&orphan,&old_cf]).await.unwrap();
+    t.client.execute("UPDATE certificate_jobs SET mode='renew' WHERE certificate_id=$1", &[&orphan]).await.unwrap();
+    t.client.execute("DELETE FROM certificates WHERE id=$1", &[&orphan]).await.unwrap();
+    let mut holds = Vec::new();
+    for (cert,kind) in [(&issued,"http"),(&orphan,"http"),(&manual,"manual_dns"),(&renewal,"manual_dns")] {
+        let id=uuid::Uuid::new_v4();
+        t.client.execute("INSERT INTO certificate_restore_holds(id,certificate_id,job_id,display_name,kind,step,txt_names)
+            VALUES($1,$2,(SELECT id FROM certificate_jobs WHERE certificate_id=$2 AND state='cleanup'),'saved name',$3,'fixture',$4)",
+            &[&id,cert,&kind,&json!(["_acme-challenge.example.com"])]).await.unwrap();
+        holds.push(id);
+    }
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    assert!(service::submit_dns(&t.state,&manual,&actor()).await.is_err());
+    assert!(service::renew_dns(&t.state,&renewal,&actor()).await.is_err());
+    assert_eq!(nwui_api::certificates::views::detail(&t.state,&manual).await.unwrap()["dnsRecords"],Value::Null);
+    let current = t.client.query_one("SELECT state FROM certificate_jobs WHERE certificate_id=$1",&[&issued]).await.unwrap();
+    assert_eq!(current.get::<_,String>(0),"cleanup");
+    worker.shutdown().await.unwrap();
+
+    let app = nwui_api::server::router(t.state.clone());
+    let claims = json!({"id":"u1","sv":3});
+    let cookie = nwui_api::auth::session::encode(claims.as_object().unwrap(),auth_support::SECRET,
+        nwui_api::auth::session::COOKIE_NAME_PLAIN,nwui_api::auth::principal::now_unix_ms()/1000,3600).unwrap();
+    let request = |method,path: String| Request::builder().method(method).uri(path)
+        .header("host","admin.example.test").header("origin","http://admin.example.test")
+        .header("cookie",format!("{}={cookie}",nwui_api::auth::session::COOKIE_NAME_PLAIN))
+        .extension(ConnectInfo(std::net::SocketAddr::from(([127,0,0,1],1234))))
+        .body(Body::empty()).unwrap();
+    let prefix = "/api/ui/v1/admin/backups/restore/holds";
+    let response = app.clone().oneshot(request("GET",prefix.to_owned())).await.unwrap();
+    assert_eq!(response.status(),StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(),1<<20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body.as_array().unwrap().len(),4);
+    let items = body.as_array().unwrap();
+    let mode = |certificate: &str| {
+        items.iter().find(|item| item["certificateId"] == certificate).unwrap()["mode"].clone()
+    };
+    assert!(items.iter().any(|v| v["orphan"] == true && v["displayName"] == "saved name"));
+    assert_eq!(mode(&issued), "initial");
+    assert_eq!(mode(&orphan), "renew");
+    assert_eq!(mode(&manual), Value::Null);
+    let response = app.clone().oneshot(request("GET",format!("/api/ui/v1/certificates/{issued}/restore-holds"))).await.unwrap();
+    assert_eq!(response.status(),StatusCode::OK);
+    let scoped: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(),1<<20).await.unwrap()).unwrap();
+    assert_eq!(scoped.as_array().unwrap().len(),1);
+    assert_eq!(scoped[0]["mode"], "initial");
+    assert_eq!(app.clone().oneshot(request("POST",format!("{prefix}/{}/restart",holds[1]))).await.unwrap().status(),StatusCode::CONFLICT);
+    for id in &holds {
+        assert_eq!(app.clone().oneshot(request("POST",format!("{prefix}/{id}/release"))).await.unwrap().status(),StatusCode::OK);
+    }
+    for cert in [&issued,&orphan] {
+        let state = t.client.query_one("SELECT state,payload_enc,cf_records FROM certificate_jobs WHERE certificate_id=$1",&[cert]).await.unwrap();
+        assert_eq!(state.get::<_,String>(0),"cancelled");
+        assert_eq!(state.get::<_,String>(1),"");
+        assert_eq!(state.get::<_,Value>(2),json!([]));
+    }
+    assert_eq!(store::get(&t.client,&issued,false).await.unwrap().cert_pem.as_deref(),Some("kept leaf"));
+    assert_eq!(store::get(&t.client,&renewal,false).await.unwrap().status,"issued");
+    assert_eq!(store::get(&t.client,&manual,false).await.unwrap().status,"failed");
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    worker.shutdown().await.unwrap();
+    assert_eq!(ca.lock().await.requests,0);
+    assert_eq!(cf_calls.load(Ordering::SeqCst),0);
+
+    let new = service::create(&t.state,&input,&actor()).await.unwrap();
+    let old_job: String = t.client.query_one("SELECT id FROM certificate_jobs WHERE certificate_id=$1",&[&new]).await.unwrap().get(0);
+    let hold = uuid::Uuid::new_v4();
+    t.client.execute("INSERT INTO certificate_restore_holds(id,certificate_id,job_id,display_name,kind,step,txt_names)
+        VALUES($1,$2,$3,'saved name','http','queued','[]')",&[&hold,&new,&old_job]).await.unwrap();
+    assert_eq!(app.oneshot(request("POST",format!("{prefix}/{hold}/restart"))).await.unwrap().status(),StatusCode::OK);
+    let jobs = t.client.query("SELECT id,state,payload_enc FROM certificate_jobs WHERE certificate_id=$1",&[&new]).await.unwrap();
+    assert_eq!(jobs.len(),2);
+    assert!(jobs.iter().any(|row| row.get::<_,String>(0)==old_job && row.get::<_,String>(1)=="cancelled" && row.get::<_,String>(2).is_empty()));
+    let new_job = jobs.iter().find(|row| row.get::<_,String>(1)=="queued").unwrap();
+    let sealed: String = new_job.get(2);
+    let payload: store::JobPayload = serde_json::from_str(&t.state.secrets.open(Some(&sealed)).unwrap()).unwrap();
+    assert!(payload.dns_order.is_none());
+    assert_eq!(ca.lock().await.requests,0);
+    assert_eq!(cf_calls.load(Ordering::SeqCst),0);
+    server.abort();
+    cf.abort();
 }

@@ -160,6 +160,30 @@ pub(super) async fn execute(plan: &Plan, auth_log: &File, identity: Identity) ->
     wait_probe(&mut child, &bytes, std::time::Duration::from_secs(30)).await
 }
 
+pub(super) fn execute_backup(file: &File, leaf: &str, identity: Identity) -> io::Result<()> {
+    use crate::backup::files::BACKUP_FD;
+    let fd = file.as_raw_fd();
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    command.env_clear().args(["access-probe", "backup", leaf])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    unsafe { command.pre_exec(move || {
+        libc::close(3);
+        libc::close(4);
+        if libc::dup2(fd, BACKUP_FD) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        if libc::syscall(libc::SYS_close_range, 6u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        identity.drop(API_UID, API_GID)
+    }); }
+    if command.status()?.success() {
+        Ok(())
+    } else {
+        Err(handles::invalid("backup directory probe was refused"))
+    }
+}
+
 async fn wait_probe(child: &mut tokio::process::Child, bytes: &[u8], limit: std::time::Duration) -> io::Result<bool> {
     use tokio::io::AsyncWriteExt;
     let result = tokio::time::timeout(limit, async {

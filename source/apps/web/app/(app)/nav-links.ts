@@ -102,6 +102,12 @@ export const ADMIN_CATEGORIES: NavCategory[] = [
       { href: "/admin/settings/smtp", label: "SMTP 설정" },
     ],
   },
+  {
+    id: "backups",
+    label: "백업",
+    icon: "download",
+    items: [{ href: "/admin/backups", label: "백업" }],
+  },
 ];
 
 /**

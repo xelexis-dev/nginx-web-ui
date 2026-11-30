@@ -90,7 +90,10 @@
 }
 
 .bannerAction {
-  align-self: center;
+  justify-self: start;
+  margin-block-start: var(--sp-1);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .dismiss {
@@ -136,6 +139,13 @@
   border-bottom: var(--bw) solid var(--line-strong);
   border-radius: var(--r-3) var(--r-3) 0 0;
   background: var(--bg-canvas);
+}
+
+.paneActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-actions);
 }
 
 .paneHeading {

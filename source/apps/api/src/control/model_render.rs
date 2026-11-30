@@ -64,11 +64,22 @@ pub(crate) fn render_with_context(
     certificates: &[CertificateRef],
     context: &RenderContext<'_>,
 ) -> RenderOutcome {
+    render_with_stop(config, data, certificates, context, &|| false)
+}
+
+pub(crate) fn render_with_stop(
+    config: &RuntimeConfig,
+    data: &ConfigSnapshotData,
+    certificates: &[CertificateRef],
+    context: &RenderContext<'_>,
+    stop: &dyn Fn() -> bool,
+) -> RenderOutcome {
     let mut outcome = RenderOutcome::default();
     let mut reserved = super::model::ports_for_snapshot_with_dns(config, &ConfigSnapshotData::default(), context.runtime_dns);
     let mut upstreams = Upstreams::default();
     let mut upstream_content = Vec::new();
     for row in &data.upstreams {
+        if stop() { return outcome; }
         match render_upstream_row(config, row, context) {
             Ok((id, name, content, all_admin, mixed_admin)) => {
                 upstream_content.push(content);
@@ -90,6 +101,7 @@ pub(crate) fn render_with_context(
         upstream_content.join("\n").into_bytes(),
     );
     for row in data.servers.iter().filter(|r| r["enabled"] == true) {
+        if stop() { return outcome; }
         let rendered = super::internal_targets::check_listener_targets_with(config, Resource::Server, row, &data.upstreams, context.resolve, context.is_local_addr)
             .map_err(anyhow::Error::msg)
             .and_then(|_| render_server_row(config, row, &reserved, &upstreams, certificates, context));
@@ -116,6 +128,7 @@ pub(crate) fn render_with_context(
         }
     }
     for row in data.streams.iter().filter(|r| r["enabled"] == true) {
+        if stop() { return outcome; }
         let rendered = super::internal_targets::check_listener_targets_with(config, Resource::Stream, row, &[], context.resolve, context.is_local_addr)
             .map_err(anyhow::Error::msg)
             .and_then(|_| render_stream_row(config, row, &reserved, context));

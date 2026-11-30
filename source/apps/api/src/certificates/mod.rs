@@ -1,6 +1,9 @@
 //! ACME and DNS adapters. Persistence, issuance jobs and routes belong to the caller.
+mod acme_validation;
 pub mod cloudflare;
+mod preflight;
 pub mod jobs;
+pub(crate) mod restore_holds;
 pub mod service;
 pub mod store;
 pub mod pem;

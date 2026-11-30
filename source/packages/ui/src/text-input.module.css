@@ -30,3 +30,23 @@
 .control:disabled::placeholder { color: var(--text-disabled); }
 .textarea { height: auto; min-height: var(--size-textarea); padding: var(--sp-2) var(--ctl-x); resize: vertical; }
 .textarea[data-mono] { font-size: var(--fs-sm); line-height: var(--lh-sm); font-variant-numeric: tabular-nums; tab-size: 4; }
+
+.withSuffix {
+  position: relative;
+  display: block;
+}
+.withSuffix > .control {
+  padding-inline-end: calc(var(--ctl-x) + var(--sp-5));
+}
+.suffix {
+  position: absolute;
+  inset-inline-end: var(--ctl-x);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.control:disabled + .suffix {
+  color: var(--text-disabled);
+}

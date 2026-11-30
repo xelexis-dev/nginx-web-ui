@@ -14,9 +14,14 @@ pub mod render;
 pub mod reserved_ports;
 pub mod resources;
 pub mod routes;
+pub(crate) mod server_patch;
+pub(crate) mod server_filter;
 pub mod self_proxy;
 pub mod validation;
 pub mod views;
+mod target_notices;
+pub(crate) mod rendered_diff;
+mod line_diff;
 
 use serde::{Deserialize, Serialize};
 

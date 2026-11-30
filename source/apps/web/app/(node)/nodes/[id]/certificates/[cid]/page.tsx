@@ -5,6 +5,9 @@ import { CertificateDetail } from "@/components/certificates/certificate-detail"
 import { CertificateDetailActions } from "@/components/certificates/certificate-detail-actions";
 import { DnsChallengePanel } from "@/components/certificates/dns-challenge-panel";
 import {
+  dnsCheckStopped,
+  stoppedDnsNames,
+  readAcmeAccount,
   readAlias,
   readInstant,
   readNullableText,
@@ -14,6 +17,8 @@ import {
   toIssueLogLines,
   toLinkedServer,
   toNodeDnsOrder,
+  type AcmeAccount,
+  type IssueLogEntry,
   type CertificateChallengeType,
   type CertificateDetailVM,
   type CertificateSource,
@@ -68,7 +73,8 @@ interface NodeCertificateResponse {
     lastError: string | null;
     lastAttemptAt: string | null;
     failureCount: number;
-    issueLog: { at: string; level: "info" | "error"; msg: string }[];
+    issueLog: IssueLogEntry[];
+    acmeAccount?: AcmeAccount | null;
   };
 }
 
@@ -139,6 +145,9 @@ export default async function NodeCertificateDetailPage({
         failureCount: readNumber(certificate.failureCount, "failureCount"),
         lastError: readNullableText(certificate.lastError, "lastError"),
         issueLog: toIssueLogLines(certificate.issueLog),
+        acmeAccount: readAcmeAccount(certificate.acmeAccount),
+        dnsCheckStopped: dnsCheckStopped(certificate.issueLog, certificate.lastError),
+        stoppedDnsNames: stoppedDnsNames(certificate.issueLog, certificate.lastError),
         // **로컬 상세와 같은 값으로 가른다** — `dnsSubmittedAt` 이 있으면 검증
         // 중이다. `status` 로 짐작하면 갱신 주문(두 단계 다 `issued`)에서 틀린다
         // (`toNodeDnsOrder` 문서).
@@ -216,6 +225,7 @@ export default async function NodeCertificateDetailPage({
             linkedCount={loaded.data.linkedServers.length}
             source={loaded.data.source}
             challengeType={loaded.data.challengeType}
+            dnsCheckStopReason={loaded.data.dnsCheckStopped ? loaded.data.lastError : null}
             dnsAutomated={loaded.data.dnsProvider === "cloudflare"}
             dnsOrderInFlight={!!loaded.data.dnsOrder}
             dnsVerifying={loaded.data.dnsOrder?.phase === "verifying"}

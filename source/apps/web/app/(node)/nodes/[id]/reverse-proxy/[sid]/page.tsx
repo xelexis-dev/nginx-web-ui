@@ -1,3 +1,4 @@
+import type { TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { configPreview, type ConfigPreview } from "@/lib/config-preview";
@@ -31,8 +32,9 @@ import { loadNodePageAll } from "@/lib/node-page";
 export const runtime = "nodejs";
 
 /** `GET /api/v1/servers/:id` 의 `server`. 노드는 `nginx_servers` 행을 그대로 준다. */
-interface NodeServerDetailResponse {
+interface NodeServerDetailResponse extends TargetNoticeData {
   preview?: ConfigPreview;
+  selfProxyNotice?: boolean;
   server: ServerSourceRow & { certificateId: string | null };
 }
 
@@ -91,7 +93,8 @@ export default async function NodeServerDetailPage({
     retryHref: `${basePath}/${sid}`,
     listHref: basePath,
     toViewModel: (raw) => {
-      const { server, preview } = raw.server as NodeServerDetailResponse;
+      const detail = raw.server as NodeServerDetailResponse;
+      const { server, preview } = detail;
       const { upstreams } = raw.upstreams as NodeUpstreamsResponse;
       const { certificates } = raw.certificates as NodeCertificatesResponse;
 
@@ -102,6 +105,9 @@ export default async function NodeServerDetailPage({
         : null;
 
       return {
+        unresolvedTargets: detail.unresolvedTargets,
+        uncheckedTargetCount: detail.uncheckedTargetCount,
+        uncheckedTargetPaths: detail.uncheckedTargetPaths,
         id: server.id,
         preview: configPreview(preview),
         serverName: server.serverName,
@@ -126,11 +132,8 @@ export default async function NodeServerDetailPage({
               tlsReady: cert.status === "issued",
             }
           : null,
-        // **노드에서는 항상 false 다.** 판정에 필요한 「집계 제외 도메인」이
-        // `/api/v1` 에 없고, 안내가 가리키는 설정 화면은 게이트웨이 자신의
-        // 것이라 노드 화면에서 띄우면 엉뚱한 서버를 고치라고 말하게 된다
-        // (`ServerDetailVM.selfProxyNotice` 문서).
-        selfProxyNotice: false,
+        selfProxyNotice: detail.selfProxyNotice === true,
+        selfProxyUncheckedPaths: detail.selfProxyUncheckedPaths,
       };
     },
   });

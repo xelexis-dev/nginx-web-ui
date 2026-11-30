@@ -29,7 +29,7 @@ it("keeps error alerts, explicit roles, raw output escaping and action labels", 
   );
   expect(html).toContain('role="alert"');
   expect(html).toContain("&lt;nginx&gt;\nline 2");
-  expect(html).toContain("다시 검사");
+  expect(html).toMatch(/bannerBody[^"]*"[^>]*>[\s\S]*?<\/pre><div class="[^"]*bannerAction[^"]*"><button>다시 검사<\/button><\/div><\/div>/);
   expect(html).toContain('aria-label="알림 닫기"');
   expect(
     renderToStaticMarkup(<Banner tone="error" title="실패" role="alert" />),

@@ -56,7 +56,28 @@ fn bad_form() -> ApiError {
         StatusCode::BAD_REQUEST,
         "bad_request",
         "잘못된 폼 요청입니다.",
-    )
+    ).with_field("_form", "폼 본문을 읽을 수 없습니다.")
+}
+
+fn bad_args(message: &str) -> ApiError {
+    bad_form().with_field("_apiArgs", message)
+}
+
+pub(crate) fn form_arity_error(
+    error: ApiError, operation: &str, allowed: &[usize], detailed: bool,
+) -> ApiError {
+    if !detailed {
+        return error;
+    }
+    let expected = match allowed {
+        [1] if operation == "history.rollback" => "인자 [스냅샷 ID]가 필요합니다.",
+        [0] => "인자를 받지 않습니다.",
+        [1] => "인자 [노드 ID]가 필요합니다.",
+        [1, 2] => "인자 [노드 ID] 또는 [노드 ID, 돌아갈 경로]가 필요합니다.",
+        [2] => "인자 [노드 ID, 스냅샷 ID]가 필요합니다.",
+        _ => unreachable!("control form arity"),
+    };
+    error.with_field("_apiArgs", &format!("{operation}: {expected}"))
 }
 
 pub fn parse_urlencoded_form(body: &[u8]) -> Result<FormInput, ApiError> {
@@ -93,23 +114,40 @@ pub fn parse_urlencoded_form(body: &[u8]) -> Result<FormInput, ApiError> {
 
 pub fn extract_form_args(input: &mut FormInput) -> Result<(), ApiError> {
     if let Some(values) = input.fields.remove("_apiArgs") {
-        if values.len() != 1 {
-            return Err(bad_form());
+        let [value] = values.as_slice() else {
+            return Err(bad_args("인자는 한 번만 제출하세요."));
+        };
+        input.args = serde_json::from_str::<Vec<String>>(value)
+            .map_err(|_| bad_args("인자는 JSON 문자열 배열이어야 합니다."))?;
+        if input.args.len() > 8 {
+            return Err(bad_args("인자는 최대 8개까지 제출할 수 있습니다."));
         }
-        input.args = serde_json::from_str::<Vec<String>>(&values[0]).map_err(|_| bad_form())?;
-        if input.args.len() > 8
-            || input
-                .args
-                .iter()
-                .any(|s| s.len() > 2048 || s.contains('\0'))
-        {
-            return Err(bad_form());
+        if input.args.iter().any(|value| value.len() > 2048) {
+            return Err(bad_args("각 인자는 2048바이트 이하여야 합니다."));
+        }
+        if input.args.iter().any(|value| value.contains('\0')) {
+            return Err(bad_args("인자에 NUL 문자를 사용할 수 없습니다."));
         }
     }
     Ok(())
 }
 
 pub async fn read_form(request: axum::extract::Request) -> Result<FormInput, ApiError> {
+    read_control_form(request, false).await
+}
+
+pub(crate) async fn read_control_form(
+    request: axum::extract::Request, detailed: bool,
+) -> Result<FormInput, ApiError> {
+    read_form_body(request).await.map_err(|mut error| {
+        if !detailed {
+            error.field_errors = None;
+        }
+        error
+    })
+}
+
+async fn read_form_body(request: axum::extract::Request) -> Result<FormInput, ApiError> {
     use axum::extract::{FromRequest, Multipart};
     let content_type = request
         .headers()
@@ -141,7 +179,8 @@ pub async fn read_form(request: axum::extract::Request) -> Result<FormInput, Api
             while let Some(field) = multipart
                 .next_field()
                 .await
-                .map_err(|e| ApiError::new(e.status(), "bad_request", "폼을 읽지 못했습니다."))?
+                .map_err(|e| ApiError::new(e.status(), "bad_request", "폼을 읽지 못했습니다.")
+                        .with_field("_form", "폼 본문을 읽을 수 없습니다."))?
             {
                 count += 1;
                 if count > 512 || field.file_name().is_some() {
@@ -150,6 +189,7 @@ pub async fn read_form(request: axum::extract::Request) -> Result<FormInput, Api
                 let name = field.name().ok_or_else(bad_form)?.to_owned();
                 let bytes = field.bytes().await.map_err(|e| {
                     ApiError::new(e.status(), "bad_request", "폼을 읽지 못했습니다.")
+                        .with_field("_form", "폼 본문을 읽을 수 없습니다.")
                 })?;
                 let value = String::from_utf8(bytes.to_vec()).map_err(|_| bad_form())?;
                 input.fields.entry(name).or_default().push(value);

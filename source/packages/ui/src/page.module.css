@@ -232,3 +232,7 @@
   --table-last-line: transparent;
   padding: 0;
 }
+
+.empty[data-compact] {
+  padding-block: 0;
+}

@@ -111,6 +111,7 @@ docker run -d -p 8080:8080 -p 80:80 -p 443:443 \
   The ACME account key, certificates, and private keys persist in the
   `/var/lib/nginx-web-ui` volume (also mirrored in Postgres as the source of
   truth). `ACME_DIRECTORY_URL` overrides the ACME directory (testing).
+  For HTTP-01, `NWUI_ACME_DNS_CHECK_SERVERS` optionally sends certificate names to 1–3 specified DNS endpoints (`IP` or `IP:port`) instead of the container resolver. After adding a record, the resolver may briefly remember the previous negative answer.
 - **Editing a certificate:** a certificate's domains, challenge type, issuing
   target, and contact address can be changed in place (**설정 수정** on its
   detail page) — the certificate keeps its ID, so servers linked to it stay

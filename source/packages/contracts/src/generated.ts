@@ -4,6 +4,125 @@
  */
 
 export interface paths {
+    "/api/ui/v1/admin/backups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Local administrator browser session only. */
+        get: operations["readBackupRestoreRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/restore/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Local administrator browser session only. */
+        post: operations["acknowledgeBackupRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/restore/confirm-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Local administrator browser session only. */
+        post: operations["confirmBackupRestoreSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/restore/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Local administrator browser session only. */
+        get: operations["listBackupRestoreHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/certificates/{id}/restore-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Local administrator browser session only. */
+        get: operations["listCertificateRestoreHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/restore/holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Local administrator browser session only. */
+        post: operations["releaseBackupRestoreHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/restore/holds/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Local administrator browser session only. */
+        post: operations["restartBackupRestoreHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ui/v1/auth/options": {
         parameters: {
             query?: never;
@@ -1497,13 +1616,13 @@ export interface paths {
          * node.applyNodeConfig
          * @description Apply saved settings on a paired node. Each successful start of the node container publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply. The base path determines retry and list navigation on failure. Use the node ID from the gateway list as the first argument. Use that ID as a percent-encoded path segment in the base path. The base must be exactly /nodes/<id>/reverse-proxy or /nodes/<id>/stream. Review pending changes before apply. The reverse-proxy and stream list views expose pending locally and data.pending for a paired node. The paired gateway can read GET /api/v1/pending directly. Pending compares saved settings with the last applied baseline and returns a count, hasBaseline and a field-level diff. Inspect result.output after apply even if result.ok is true. The output can list omitted settings or changes that could not replace the previous configuration. A short hint follows a name that could not be resolved.
          *
-         *     Required ordered arguments: nodeId, basePath.
+         *     Required nodeId with optional basePath.
          *
          *     No form fields are required apart from any arguments specified above.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
          *
-         *     An optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it.
+         *     An optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it. Omit basePath to return to the node reverse-proxy list.
          */
         post: operations["form_node_applyNodeConfig"];
         delete?: never;
@@ -1551,7 +1670,7 @@ export interface paths {
          * node.createNodeServer
          * @description Create saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.
          *
-         *     To look up a local server by name, GET /api/ui/v1/views?path=%2Freverse-proxy and filter servers with row.serverName === desiredName. For a node use the corresponding /nodes/<id>/reverse-proxy view and filter data.servers after checking ok. Server names can repeat. If there are no matches, stop. If there are several, use listen and other settings to disambiguate, or ask for the desired ID. Only then use the selected row ID.
+         *     Use serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.
          *
          *     A runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.
          *
@@ -2185,7 +2304,7 @@ export interface paths {
          * reverse-proxy.createServer
          * @description Create saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.
          *
-         *     To look up a local server by name, GET /api/ui/v1/views?path=%2Freverse-proxy and filter servers with row.serverName === desiredName. For a node use the corresponding /nodes/<id>/reverse-proxy view and filter data.servers after checking ok. Server names can repeat. If there are no matches, stop. If there are several, use listen and other settings to disambiguate, or ask for the desired ID. Only then use the selected row ID.
+         *     Use serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.
          *
          *     A runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.
          *
@@ -2554,6 +2673,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pending/rendered-diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Compare nginx files rendered from applied and saved settings on this node (2.3 or newer). Does not run nginx -t, look up static target names, or return certificate material. Returns busy when admission takes more than two seconds. */
+        get: operations["readNodeRenderedDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** @description Same authorization and handler as GET, with an empty response body on success and error (RFC 9110 section 9.3.2). */
+        head: operations["headReadNodeRenderedDiff"];
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apply": {
         parameters: {
             query?: never;
@@ -2657,6 +2794,24 @@ export interface paths {
         head: operations["headReadNodeServer"];
         /** @description An update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list or detail to identify the server, read its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict. */
         patch: operations["updateNodeServer"];
+        trace?: never;
+    };
+    "/api/v1/servers/{id}/recent-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Available on nodes 2.3 and later. Return recent access-log clients for the applied server name and ports. The sample covers at most 4 MiB of the current access log and the most recent seven days. For a proposed server-level IP list, compare the client addresses locally using the x-nwui-ip-access-examples below. An empty list renders no IP rules. Location rules can override server-level rules. */
+        get: operations["readNodeRecentClients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** @description Same authorization and handler as GET, with an empty response body on success and error (RFC 9110 section 9.3.2). */
+        head: operations["headReadNodeRecentClients"];
+        patch?: never;
         trace?: never;
     };
     "/api/v1/servers/{id}/toggle": {
@@ -2993,11 +3148,15 @@ export interface paths {
          * Read an authorized browser page projection
          * @description Fresh database-validated browser session with MFA enforcement. Each static view applies its own role gate. Response shape is selected by the path query parameter using x-view-registry; no credentials, PEM keys, sealed values or token hashes are returned. Local views have fixed schemas; remote data remains untrusted JSON. User API tokens require the listed scopes and the current owner role. Invalid tokens return 401 invalid_token (Bearer challenge); un-enrolled owners return 403 two_factor_required; scope denials return 403 insufficient_scope; budget denials return 429 with Retry-After.
          *
-         *     To look up a local server by name, GET /api/ui/v1/views?path=%2Freverse-proxy and filter servers with row.serverName === desiredName. For a node use the corresponding /nodes/<id>/reverse-proxy view and filter data.servers after checking ok. Server names can repeat. If there are no matches, stop. If there are several, use listen and other settings to disambiguate, or ask for the desired ID. Only then use the selected row ID.
+         *     Use serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.
          *
          *     Server and stream detail includes preview, containing rendered nginx config or a rendering error and, where available, unresolvedPaths. Review it before applying. Preview uses no live target lookups or certificate material and can differ from the applied configuration.
          *
          *     Review pending changes before apply. The reverse-proxy and stream list views expose pending locally and data.pending for a paired node. The paired gateway can read GET /api/v1/pending directly. Pending compares saved settings with the last applied baseline and returns a count, hasBaseline and a field-level diff.
+         *
+         *     The /apply/rendered-diff and /nodes/<nodeId>/apply/rendered-diff views compare nginx files rendered from applied and saved settings. They require config:read. The node view reports node_too_old only for a confirmed version below 2.3.
+         *
+         *     The recent-clients views return a sample by applied server name and port. Evaluate a proposed IP list locally using the x-nwui-ip-access-examples on GET /api/v1/servers/{id}/recent-clients.
          */
         get: operations["readBrowserView"];
         put?: never;
@@ -3449,10 +3608,344 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ui/v1/forms/node.patchNodeServer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * node.patchNodeServer
+         * @description Save only the submitted fields on an existing reverse proxy. Apply separately to activate saved changes. Omission preserves the stored value. An explicit JSON null (empty form value) clears certificateId, tlsOptions, ipAccess, realIp, cache and gzip. tlsPort, redirectHttp and enabled require a value. Objects replace the whole server-level object. Changes to realIp affect the address tested by IP access rules. Location settings are preserved. If a cache or gzip change requires editing a location override, use the full update. Initial certificate attachment defaults to HTTPS port 443 and HTTP redirect on. Replacing the certificate keeps the TLS settings. Detaching clears the TLS settings and cannot be combined with explicit TLS fields. TLS fields, including HTTP/2, require an attached certificate. Submit the current version for an edit guard. Without it, accepted disjoint changes are preserved and the most recent write to the same field wins. A stale version produces edit_conflict. If preserving any omitted setting would be unsafe, the operation returns partial_update_unsafe and saves nothing. At least one of the nine patch fields is required. Known full-update fields such as tls and locations are rejected. Other unknown fields are ignored. Ignored form field names appear in result.ignoredFields on success. The form may return HTTP 200 with result.ok=false and result.code. Send _apiArgs as one JSON string array containing the node ID. A freshly probed node must run 2.3 or later before the gateway will send the patch.
+         */
+        post: operations["form_node_patchNodeServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/forms/reverse-proxy.patchServer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * reverse-proxy.patchServer
+         * @description Save only the submitted fields on an existing reverse proxy. Apply separately to activate saved changes. Omission preserves the stored value. An explicit JSON null (empty form value) clears certificateId, tlsOptions, ipAccess, realIp, cache and gzip. tlsPort, redirectHttp and enabled require a value. Objects replace the whole server-level object. Changes to realIp affect the address tested by IP access rules. Location settings are preserved. If a cache or gzip change requires editing a location override, use the full update. Initial certificate attachment defaults to HTTPS port 443 and HTTP redirect on. Replacing the certificate keeps the TLS settings. Detaching clears the TLS settings and cannot be combined with explicit TLS fields. TLS fields, including HTTP/2, require an attached certificate. Submit the current version for an edit guard. Without it, accepted disjoint changes are preserved and the most recent write to the same field wins. A stale version produces edit_conflict. If preserving any omitted setting would be unsafe, the operation returns partial_update_unsafe and saves nothing. At least one of the nine patch fields is required. Known full-update fields such as tls and locations are rejected. Other unknown fields are ignored. Ignored form field names appear in result.ignoredFields on success. The form may return HTTP 200 with result.ok=false and result.code. Omit _apiArgs or send the JSON text [].
+         */
+        post: operations["form_reverse_proxy_patchServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/servers/{id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Patch only the submitted reverse-proxy fields on a node running at least 2.3. Apply separately. Omission preserves the stored value. An explicit JSON null (empty form value) clears certificateId, tlsOptions, ipAccess, realIp, cache and gzip. tlsPort, redirectHttp and enabled require a value. Objects replace the whole server-level object. Changes to realIp affect the address tested by IP access rules. Location settings are preserved. If a cache or gzip change requires editing a location override, use the full update. Initial certificate attachment defaults to HTTPS port 443 and HTTP redirect on. Replacing the certificate keeps the TLS settings. Detaching clears the TLS settings and cannot be combined with explicit TLS fields. TLS fields, including HTTP/2, require an attached certificate. Submit the current version for an edit guard. Without it, accepted disjoint changes are preserved and the most recent write to the same field wins. A stale version produces edit_conflict. If preserving any omitted setting would be unsafe, the operation returns partial_update_unsafe and saves nothing. At least one of the nine patch fields is required. Known full-update fields such as tls and locations are rejected. Other unknown fields are ignored. */
+        patch: operations["patchNodeServerFields"];
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listBackups"];
+        put?: never;
+        post: operations["createBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readBackup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readBackupSettings"];
+        put: operations["updateBackupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readBackupProofOptions"];
+        put?: never;
+        post: operations["issueBackupProof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readBackupRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["downloadBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deleteBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listBackupKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["rotateBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["retireBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys/{id}/export/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readBackupKeyExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys/{id}/export/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revealBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys/{id}/export/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["downloadBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ui/v1/admin/backups/keys/{id}/export/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmBackupKeyExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        BackupRestoreRecord: {
+            /** Format: uuid */
+            epoch: string;
+            /** Format: date-time */
+            restoredAt: string;
+            /** Format: date-time */
+            archiveCreatedAt: string;
+            sourceVersion: string;
+            /** @enum {string} */
+            sourceArchitecture: "amd64" | "arm64";
+            heldJobCount: number;
+            /** @description Schedule settings saved in the archive before this restore disabled the schedule */
+            previousSchedule: {
+                enabled: boolean;
+                localTime: string;
+                keepScheduled: number;
+            } | null;
+            closedNotificationCount: number;
+            acknowledgedBy: string | null;
+            acknowledgedAt: string | null;
+        };
+        BackupRestoreRecordResponse: {
+            restore: components["schemas"]["BackupRestoreRecord"] | null;
+        };
+        BackupRestoreAcknowledgeInput: {
+            /** Format: uuid */
+            epoch: string;
+        };
+        BackupRestoreScheduleInput: {
+            /** Format: uuid */
+            epoch: string;
+            /** Format: uuid */
+            keyId: string;
+            /** @enum {string} */
+            location: "internal" | "external";
+        };
+        BackupRestoreSuccess: {
+            /** @constant */
+            ok: true;
+        };
+        BackupRestoreHold: {
+            /** Format: uuid */
+            id: string;
+            certificateId: string;
+            displayName: string;
+            kind: string;
+            /** @description Held job mode, or null for a certificate-level manual DNS order */
+            mode: ("initial" | "renew") | null;
+            step: string;
+            txtNames: string[];
+            orphan: boolean;
+        };
+        BackupRestoreHoldList: components["schemas"]["BackupRestoreHold"][];
         AuthOptions: {
             firstRun: boolean;
             authenticated: boolean;
@@ -4093,7 +4586,7 @@ export interface components {
             actorId: string | null;
             data: components["schemas"]["NodeSnapshotData"];
         };
-        /** @description Safe allowlist projection. No certPem/keyPem, encrypted DNS credentials, account keys, CSR, order URL or complete DNS order. dnsSubmittedAt and issueLog.at are legacy display strings; the five date fields are normalized UTC RFC 3339 or null. */
+        /** @description Safe allowlist projection. No certPem/keyPem, encrypted DNS credentials, account keys, CSR or complete DNS order. dnsSubmittedAt and issueLog.at are legacy display strings; the five date fields are normalized UTC RFC 3339 or null. */
         NodeCertificate: {
             id: string;
             alias: string | null;
@@ -4122,6 +4615,7 @@ export interface components {
                 /** @enum {string} */
                 level: "info" | "error";
                 msg: string;
+                detail?: components["schemas"]["CertificateIssueDetail"];
             }[];
             /** Format: date-time */
             issuedAt: string | null;
@@ -4133,6 +4627,8 @@ export interface components {
             renewalNoticeSentAt: string | null;
             /** Format: date-time */
             createdAt: string | null;
+            /** @description Detail only. Omitted by older nodes. */
+            acmeAccount?: components["schemas"]["CertificateAcmeAccount"] | null;
         };
         NodeCertificateInput: {
             domains: string[];
@@ -4257,6 +4753,11 @@ export interface components {
         NodeServerDetailResponse: {
             server: components["schemas"]["NodeServer"];
             preview: components["schemas"]["ConfigPreview"];
+            unresolvedTargets?: components["schemas"]["UnresolvedTarget"][];
+            uncheckedTargetCount?: number;
+            uncheckedTargetPaths?: string[];
+            selfProxyNotice?: boolean;
+            selfProxyUncheckedPaths?: string[];
         };
         NodeStreamsResponse: {
             streams: components["schemas"]["NodeStream"][];
@@ -4264,12 +4765,18 @@ export interface components {
         NodeStreamDetailResponse: {
             stream: components["schemas"]["NodeStream"];
             preview: components["schemas"]["ConfigPreview"];
+            unresolvedTargets?: components["schemas"]["UnresolvedTarget"][];
+            uncheckedTargetCount?: number;
+            uncheckedTargetPaths?: string[];
         };
         NodeUpstreamsResponse: {
             upstreams: components["schemas"]["NodeUpstream"][];
         };
         NodeUpstreamDetailResponse: {
             upstream: components["schemas"]["NodeUpstream"];
+            unresolvedTargets?: components["schemas"]["UnresolvedTarget"][];
+            uncheckedTargetCount?: number;
+            uncheckedTargetPaths?: string[];
         };
         NodeCertificatesResponse: {
             certificates: components["schemas"]["NodeCertificate"][];
@@ -4322,6 +4829,7 @@ export interface components {
             upstreams: components["schemas"]["NodeUpstream"][];
             pending: components["schemas"]["PendingStatus"];
             runtimeDns?: components["schemas"]["RuntimeDnsStatus"];
+            filter?: components["schemas"]["ServerListFilter"];
         };
         ServerDetailView: {
             canWrite: boolean;
@@ -4334,6 +4842,9 @@ export interface components {
             runtimeDns?: components["schemas"]["RuntimeDnsStatus"];
             /** @description Optional self-proxy notice checks skipped for these location paths. Absent when all checks complete; never a save or apply limit. */
             selfProxyUncheckedPaths?: string[];
+            unresolvedTargets?: components["schemas"]["UnresolvedTarget"][];
+            uncheckedTargetCount?: number;
+            uncheckedTargetPaths?: string[];
         };
         ServerEditView: {
             canWrite: boolean;
@@ -4357,6 +4868,9 @@ export interface components {
             canApply: boolean;
             upstream: components["schemas"]["NodeUpstream"];
             runtimeDns?: components["schemas"]["RuntimeDnsStatus"];
+            unresolvedTargets?: components["schemas"]["UnresolvedTarget"][];
+            uncheckedTargetCount?: number;
+            uncheckedTargetPaths?: string[];
         };
         StreamOptionsView: {
             canWrite: boolean;
@@ -4378,6 +4892,9 @@ export interface components {
             stream: components["schemas"]["NodeStream"];
             preview: components["schemas"]["ConfigPreview"];
             runtimeDns?: components["schemas"]["RuntimeDnsStatus"];
+            unresolvedTargets?: components["schemas"]["UnresolvedTarget"][];
+            uncheckedTargetCount?: number;
+            uncheckedTargetPaths?: string[];
         };
         StreamEditView: {
             canWrite: boolean;
@@ -4590,6 +5107,7 @@ export interface components {
                 /** @enum {string} */
                 level: "info" | "error";
                 msg: string;
+                detail?: components["schemas"]["CertificateIssueDetail"];
             }[];
             linkedServers: components["schemas"]["CertificateLinkedServerView"][];
             dnsOrder: {
@@ -4600,6 +5118,8 @@ export interface components {
                 phase: "awaiting-txt";
                 records: components["schemas"]["CertificateDnsRecordView"][];
             } | null;
+            /** @description Detail only. Omitted by older nodes. */
+            acmeAccount?: components["schemas"]["CertificateAcmeAccount"] | null;
         };
         CertificateDetailView: {
             data: components["schemas"]["CertificateDetailDataView"];
@@ -4676,6 +5196,7 @@ export interface components {
             runtimeDns?: components["schemas"]["RuntimeDnsStatus"];
             canWrite?: boolean;
             canApply?: boolean;
+            filter?: components["schemas"]["ServerListFilter"];
         };
         RemoteNodeViewFailure: {
             /** @constant */
@@ -4810,6 +5331,436 @@ export interface components {
             history: components["schemas"]["RetentionEstimate"] | null;
         };
         FormFieldValue: string | string[];
+        RecentClientsBasis: {
+            name: string;
+            ports: number[];
+        };
+        RecentClient: {
+            address: string;
+            requests: number;
+            /** Format: date-time */
+            lastSeen: string;
+            statuses: {
+                "1xx": number;
+                "2xx": number;
+                "3xx": number;
+                "4xx": number;
+                "5xx": number;
+            };
+            private: boolean;
+            peers: string[];
+        };
+        RecentClientsCoverage: {
+            /** Format: date-time */
+            from: string | null;
+            /** Format: date-time */
+            to: string | null;
+            linesScanned: number;
+            bytesScanned: number;
+            matchedLines: number;
+            truncated: boolean;
+            /**
+             * @description host means at least one old-format record matched by exact host. This attribution cannot distinguish ports.
+             * @enum {string}
+             */
+            attribution: "nameport" | "host";
+        };
+        RecentClients: {
+            /** @enum {string} */
+            status: "available";
+            basis: components["schemas"]["RecentClientsBasis"] | null;
+            savedBasis: components["schemas"]["RecentClientsBasis"] | null;
+            clients: components["schemas"]["RecentClient"][];
+            coverage: components["schemas"]["RecentClientsCoverage"];
+            /** @description Number of matching request records omitted after the 1,000-address aggregation limit. */
+            droppedRequests: number;
+        } | {
+            /** @enum {string} */
+            status: "unavailable";
+            basis: components["schemas"]["RecentClientsBasis"] | null;
+            savedBasis: components["schemas"]["RecentClientsBasis"] | null;
+            /** @enum {string} */
+            reason: "no_log" | "unreadable" | "node_too_old" | "not_found" | "ambiguous" | "busy";
+            nodeVersion: string | null;
+        };
+        CertificateAcmeAccount: {
+            email: string;
+            /** @enum {string} */
+            ca: "production" | "staging" | "custom";
+            directoryHost?: string;
+            /**
+             * Format: date-time
+             * @description When this server first recorded the shared account for this CA.
+             */
+            recordedAt: string;
+        };
+        CertificateIssueDetail: components["schemas"]["CertificateDnsCheckDetail"] | components["schemas"]["CertificateAcmeValidationDetail"];
+        CertificateDnsCheckDetail: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @constant */
+            kind: "dnsCheck";
+            stopped: boolean;
+            names: components["schemas"]["CertificateDnsNameCheck"][];
+        };
+        CertificateDnsNameCheck: {
+            name: string;
+            /** @enum {string} */
+            classification: "found" | "none" | "inconclusive";
+            a: components["schemas"]["CertificateDnsFamilyCheck"];
+            aaaa: components["schemas"]["CertificateDnsFamilyCheck"];
+        };
+        CertificateDnsFamilyCheck: {
+            /** @enum {string} */
+            status: "found" | "nxDomain" | "noData" | "inconclusive" | "notChecked";
+            count: number;
+            addresses: (string)[];
+            negativeTtlSeconds?: number;
+        };
+        CertificateAcmeValidationDetail: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @constant */
+            kind: "acmeValidation";
+            orderUrl?: string;
+            authorizations: components["schemas"]["CertificateAcmeAuthorization"][];
+            truncated: boolean;
+        };
+        CertificateAcmeAuthorization: {
+            name: string;
+            url?: string;
+            challenges: components["schemas"]["CertificateAcmeChallenge"][];
+        };
+        CertificateAcmeChallenge: {
+            /** @enum {string} */
+            type: "http-01" | "dns-01" | "tls-alpn-01";
+            /** @enum {string} */
+            status: "pending" | "processing" | "valid" | "invalid";
+            errorType?: string;
+            errorDetail?: string;
+            validationRecord?: components["schemas"]["CertificateAcmeValidationRecord"][];
+        };
+        CertificateAcmeValidationRecord: {
+            url?: string;
+            hostname?: string;
+            port?: number;
+            addressesResolved?: (string)[];
+            addressUsed?: string;
+        };
+        /** @description Flat patch fields. Omission preserves the stored value. An explicit JSON null (empty form value) clears certificateId, tlsOptions, ipAccess, realIp, cache and gzip. tlsPort, redirectHttp and enabled require a value. Objects replace the whole server-level object. Changes to realIp affect the address tested by IP access rules. Location settings are preserved. If a cache or gzip change requires editing a location override, use the full update. Initial certificate attachment defaults to HTTPS port 443 and HTTP redirect on. Replacing the certificate keeps the TLS settings. Detaching clears the TLS settings and cannot be combined with explicit TLS fields. TLS fields, including HTTP/2, require an attached certificate. Submit the current version for an edit guard. Without it, accepted disjoint changes are preserved and the most recent write to the same field wins. A stale version produces edit_conflict. If preserving any omitted setting would be unsafe, the operation returns partial_update_unsafe and saves nothing. At least one of the nine patch fields is required. Known full-update fields such as tls and locations are rejected. Other unknown fields are ignored. */
+        NodeServerFieldsInput: ({
+            certificateId?: string | null;
+            tlsPort?: number;
+            redirectHttp?: boolean;
+            tlsOptions?: components["schemas"]["NodeTlsOptions"] | null;
+            ipAccess?: components["schemas"]["NodeIpAccess"] | null;
+            /** @description Set the saved enabled state. Sending only enabled uses the same enabling rules as the toggle operation and does not validate unrelated settings. */
+            enabled?: boolean;
+            realIp?: components["schemas"]["NodeRealIp"] | null;
+            cache?: components["schemas"]["NodeCache"] | null;
+            gzip?: components["schemas"]["NodeGzip"] | null;
+            /** @description Opaque decimal row revision. Omit to merge against the current row under a write guard. */
+            version?: string;
+        } & {
+            [key: string]: unknown;
+        }) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown;
+        ServerListFilter: {
+            /** @description Trimmed token with ASCII lowercase and one trailing dot removed. */
+            serverName?: string;
+            port?: number;
+        };
+        ServerPatchFormResult: {
+            result?: {
+                /** @constant */
+                ok: true;
+                id: string;
+                /** @description Opaque decimal row revision. Omit to merge against the current row under a write guard. */
+                version: string;
+                ignoredFields?: string[];
+            } | {
+                /** @constant */
+                ok: false;
+                code: string;
+                error: string;
+                fieldErrors?: {
+                    [key: string]: string;
+                } | null;
+                nodeError?: components["schemas"]["RemoteNodeErrorContext"];
+            };
+            redirectTo?: string;
+            refresh?: boolean;
+        };
+        UnresolvedTarget: {
+            where: string;
+            host: string;
+            port: number;
+        };
+        RenderedDiffResult: components["schemas"]["RenderedDiffReady"] | {
+            /** @enum {string} */
+            status: "busy";
+        };
+        RemoteRenderedDiffResult: components["schemas"]["RenderedDiffReady"] | {
+            /** @enum {string} */
+            status: "busy" | "unavailable";
+        } | {
+            /** @enum {string} */
+            status: "node_too_old";
+            nodeVersion?: string;
+        };
+        RenderedDiffReady: {
+            /** @enum {string} */
+            status: "ready";
+            /** @enum {string} */
+            baseline: "applied" | "none" | "uncertain";
+            /** Format: date-time */
+            checkedAt: string;
+            files: components["schemas"]["RenderedDiffFile"][];
+            namesOnly: {
+                path: string;
+                /** @enum {string} */
+                change: "changed" | "added" | "removed";
+            }[];
+            renderSkipped: components["schemas"]["RenderedDiffSkip"][];
+            lastApplySkipped: components["schemas"]["RenderedDiffSkip"][];
+            remainingEntries: number;
+            deadlineReached: boolean;
+            workLimitReached: boolean;
+        };
+        RenderedDiffSkip: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            kind: "server" | "upstream" | "stream";
+            reason: string;
+            keptPrevious: boolean;
+            lastApplySkipped: boolean;
+        };
+        RenderedDiffFile: {
+            path: string;
+            id: string;
+            /** @enum {string} */
+            resource: "server" | "upstream" | "stream";
+            label: string;
+            /** @enum {string} */
+            change: "changed" | "added" | "removed";
+            beforeBytes: number;
+            afterBytes: number;
+            unresolvedPaths: {
+                before: string[];
+                after: string[];
+            };
+            lastApplySkipped: boolean;
+            dependentOn: string[];
+            hunks?: components["schemas"]["RenderedDiffHunk"][];
+            addedLines?: number;
+            removedLines?: number;
+            /** @enum {string} */
+            omitted?: "size" | "comparison" | "deadline";
+        };
+        RenderedDiffHunk: {
+            oldStart: number;
+            newStart: number;
+            lines: [
+                "equal" | "added" | "removed",
+                string
+            ][];
+        };
+        BackupSettings: {
+            freeBytes?: number | null;
+            enabled: boolean;
+            /** @description The current restore epoch still requires confirmation before enabling the schedule */
+            restoreScheduleConfirmationRequired: boolean;
+            localTime: string;
+            keepScheduled: number;
+            /** Format: date-time */
+            lastSuccessAt: string | null;
+            lastResult: string | null;
+            /** Format: date-time */
+            retryAt: string | null;
+            /** Format: date-time */
+            nextRunAt: string | null;
+            timeZone: string;
+            location: string;
+            stale: boolean;
+        };
+        BackupStorage: {
+            readOnlyHostMount?: boolean;
+            /** @enum {string|null} */
+            code: "backup_disk_full" | "backup_location_unavailable" | null;
+            freeBytes: number | null;
+            requiredBytes: number | null;
+        };
+        BackupArchive: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "scheduled" | "manual" | "cli";
+            fileName: string | null;
+            /** Format: uuid */
+            keyId: string | null;
+            sizeBytes: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            result: string;
+            historical: boolean;
+            label: string | null;
+            filePresent: boolean;
+        };
+        BackupDetails: {
+            productVersion: string;
+            minReaderVersion: string;
+            architecture: string;
+            pgMajor: number;
+            migrationLevel: number;
+            sealedBrokenCounts: {
+                [key: string]: number;
+            };
+        };
+        BackupKey: {
+            /** Format: uuid */
+            id: string;
+            current: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            shownAt: string | null;
+            /** Format: date-time */
+            savedAt: string | null;
+        };
+        BackupRequest: {
+            /** Format: uuid */
+            keyId?: string | null;
+            /** @enum {string|null} */
+            protection?: "newest" | "scheduled" | null;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "create" | "delete" | "key_rotate" | "key_retire";
+            label: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            startedAt: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+            result: string | null;
+            /** Format: uuid */
+            archiveId: string | null;
+            retryMinutes?: number | null;
+        };
+        BackupProofOptions: {
+            password: boolean;
+            authenticator: boolean;
+            passkey: boolean;
+        };
+        BackupProof: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            expiresAt: string;
+            publicKey?: {
+                [key: string]: unknown;
+            };
+        };
+        BackupReveal: {
+            /** Format: date-time */
+            shownAt?: string;
+            text: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        BackupExportStatus: {
+            /** Format: date-time */
+            downloadedAt?: string | null;
+            downloaded: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        BackupProofReference: {
+            /** Format: uuid */
+            proofId: string;
+        };
+        BackupSettingsChange: {
+            enabled: boolean;
+            localTime: string;
+            keepScheduled: number;
+            /** Format: uuid */
+            proofId: string;
+        };
+        BackupCreate: {
+            label?: string | null;
+        };
+        BackupCommand: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            action: "download";
+        } | {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            action: "delete";
+        } | {
+            enabled: boolean;
+            localTime: string;
+            keepScheduled: number;
+            /** @enum {string} */
+            action: "settings";
+        } | {
+            /** @enum {string} */
+            action: "rotate";
+        } | {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            action: "retire";
+        } | {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            action: "export";
+        };
+        BackupProofInput: {
+            command: components["schemas"]["BackupCommand"];
+            /** @enum {string} */
+            method: "authenticator";
+            currentPassword?: string;
+            code?: string;
+        } | {
+            command: components["schemas"]["BackupCommand"];
+            /** @enum {string} */
+            method: "passkey_start";
+        } | {
+            command: components["schemas"]["BackupCommand"];
+            /** @enum {string} */
+            method: "passkey_finish";
+            /** Format: uuid */
+            challengeId: string;
+            credential: string;
+        };
+        BackupArchiveDetail: components["schemas"]["BackupArchive"] & {
+            /** Format: date-time */
+            failedAt?: string | null;
+            keepScheduled?: number;
+            details: components["schemas"]["BackupDetails"] | (never | null);
+            /** Format: date-time */
+            retryAt: string | null;
+            /** @enum {string|null} */
+            protection: "newest" | "scheduled" | null;
+        };
+        BackupKeyDetail: components["schemas"]["BackupKey"] & {
+            shownBy: string | null;
+            archiveCount: number;
+        };
+        BackupList: {
+            settings: components["schemas"]["BackupSettings"];
+            storage: components["schemas"]["BackupStorage"];
+            archives: components["schemas"]["BackupArchive"][];
+            requests: components["schemas"]["BackupRequest"][];
+            keys: components["schemas"]["BackupKey"][];
+        };
     };
     responses: {
         /** @description Safe public error */
@@ -4829,6 +5780,201 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    readBackupRestoreRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreRecordResponse"];
+                };
+            };
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    acknowledgeBackupRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRestoreAcknowledgeInput"];
+            };
+        };
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreSuccess"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            415: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    confirmBackupRestoreSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRestoreScheduleInput"];
+            };
+        };
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreSuccess"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            415: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listBackupRestoreHolds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreHoldList"];
+                };
+            };
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listCertificateRestoreHolds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreHoldList"];
+                };
+            };
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    releaseBackupRestoreHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreSuccess"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            415: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    restartBackupRestoreHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized safe response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreSuccess"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            415: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
     readAuthOptions: {
         parameters: {
             query?: never;
@@ -7537,6 +8683,11 @@ export interface operations {
                     dnsToken?: components["schemas"]["FormFieldValue"];
                     /** @description Optional certificate alias, at most 100 UTF-16 code units. Omit on update to keep the alias, or send empty text to clear it. */
                     alias?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -7560,6 +8711,11 @@ export interface operations {
                     dnsToken?: components["schemas"]["FormFieldValue"];
                     /** @description Optional certificate alias, at most 100 UTF-16 code units. Omit on update to keep the alias, or send empty text to clear it. */
                     alias?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -7721,6 +8877,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -7732,6 +8893,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -7897,6 +9063,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -7908,6 +9079,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -8251,7 +9427,7 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     /**
-                     * @description Required ordered arguments: nodeId, basePath. Encode the array as one JSON string form value.
+                     * @description One JSON string array with nodeId and optional basePath. Omit basePath to use the node reverse-proxy list.
                      * @default []
                      */
                     _apiArgs?: string;
@@ -8260,7 +9436,7 @@ export interface operations {
                 };
                 "application/x-www-form-urlencoded": {
                     /**
-                     * @description Required ordered arguments: nodeId, basePath. Encode the array as one JSON string form value.
+                     * @description One JSON string array with nodeId and optional basePath. Omit basePath to use the node reverse-proxy list.
                      * @default []
                      */
                     _apiArgs?: string;
@@ -8321,6 +9497,11 @@ export interface operations {
                     dnsToken?: components["schemas"]["FormFieldValue"];
                     /** @description Optional certificate alias, at most 100 UTF-16 code units. Omit on update to keep the alias, or send empty text to clear it. */
                     alias?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -8344,6 +9525,11 @@ export interface operations {
                     dnsToken?: components["schemas"]["FormFieldValue"];
                     /** @description Optional certificate alias, at most 100 UTF-16 code units. Omit on update to keep the alias, or send empty text to clear it. */
                     alias?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -8997,6 +10183,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -9008,6 +10199,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -9117,6 +10313,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -9128,6 +10329,11 @@ export interface operations {
                     _apiArgs?: string;
                     /** @description Required existing resource ID from a list or detail view. */
                     id?: components["schemas"]["FormFieldValue"];
+                    /**
+                     * @description Use true to skip the HTTP-01 DNS address check for this attempt only.
+                     * @enum {string}
+                     */
+                    skipDnsCheck?: "" | "false" | "true";
                 } & {
                     [key: string]: string | string[];
                 };
@@ -11807,6 +13013,216 @@ export interface operations {
             };
         };
     };
+    readNodeRenderedDiff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
+                "X-Gateway-Version": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenderedDiffResult"];
+                };
+            };
+            /** @description Malformed JSON, invalid input, or invalid request context */
+            400: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Missing, invalid, expired or revoked credential */
+            401: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    "WWW-Authenticate"?: "Bearer realm=\"nginx-web-ui\"";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Credential lacks the required role or pairing scope */
+            403: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Version mismatch or operation conflicts with current resource state */
+            409: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Internal operation failed */
+            500: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Database unavailable or configuration mutation is busy */
+            503: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    /** @description Present only for config_busy; database unavailability does not promise a retry delay. */
+                    "Retry-After"?: "1";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+        };
+    };
+    headReadNodeRenderedDiff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
+                "X-Gateway-Version": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed JSON, invalid input, or invalid request context */
+            400: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid, expired or revoked credential */
+            401: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    "WWW-Authenticate"?: "Bearer realm=\"nginx-web-ui\"";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credential lacks the required role or pairing scope */
+            403: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Version mismatch or operation conflicts with current resource state */
+            409: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Internal operation failed */
+            500: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Database unavailable or configuration mutation is busy */
+            503: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    /** @description Present only for config_busy; database unavailability does not promise a retry delay. */
+                    "Retry-After"?: "1";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     applyNodeConfiguration: {
         parameters: {
             query?: never;
@@ -12872,7 +14288,10 @@ export interface operations {
     };
     readNodeServer: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to true to omit target name checks when reading settings for editing. */
+                settingsOnly?: boolean;
+            };
             header: {
                 /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
                 "X-Gateway-Version": string;
@@ -13393,6 +14812,76 @@ export interface operations {
             };
         };
     };
+    readNodeRecentClients: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
+                "X-Gateway-Version": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentClients"];
+                };
+            };
+            400: paths["/api/v1/servers/{id}"]["get"]["responses"]["400"];
+            401: paths["/api/v1/servers/{id}"]["get"]["responses"]["401"];
+            403: paths["/api/v1/servers/{id}"]["get"]["responses"]["403"];
+            404: paths["/api/v1/servers/{id}"]["get"]["responses"]["404"];
+            405: paths["/api/v1/servers/{id}"]["get"]["responses"]["405"];
+            409: paths["/api/v1/servers/{id}"]["get"]["responses"]["409"];
+            500: paths["/api/v1/servers/{id}"]["get"]["responses"]["500"];
+            503: paths["/api/v1/servers/{id}"]["get"]["responses"]["503"];
+        };
+    };
+    headReadNodeRecentClients: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
+                "X-Gateway-Version": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: paths["/api/v1/servers/{id}"]["head"]["responses"]["400"];
+            401: paths["/api/v1/servers/{id}"]["head"]["responses"]["401"];
+            403: paths["/api/v1/servers/{id}"]["head"]["responses"]["403"];
+            404: paths["/api/v1/servers/{id}"]["head"]["responses"]["404"];
+            405: paths["/api/v1/servers/{id}"]["head"]["responses"]["405"];
+            409: paths["/api/v1/servers/{id}"]["head"]["responses"]["409"];
+            500: paths["/api/v1/servers/{id}"]["head"]["responses"]["500"];
+            503: paths["/api/v1/servers/{id}"]["head"]["responses"]["503"];
+        };
+    };
     toggleNodeServer: {
         parameters: {
             query?: never;
@@ -13877,7 +15366,10 @@ export interface operations {
     };
     readNodeStream: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to true to omit target name checks when reading settings for editing. */
+                settingsOnly?: boolean;
+            };
             header: {
                 /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
                 "X-Gateway-Version": string;
@@ -14882,7 +16374,10 @@ export interface operations {
     };
     readNodeUpstream: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to true to omit target name checks when reading settings for editing. */
+                settingsOnly?: boolean;
+            };
             header: {
                 /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
                 "X-Gateway-Version": string;
@@ -15528,7 +17023,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NodeCertificateInput"];
+                "application/json": components["schemas"]["NodeCertificateInput"] & {
+                    /** @description Skip the HTTP-01 DNS address check for this attempt only. Omit to check normally. */
+                    skipDnsCheck?: boolean;
+                };
             };
         };
         responses: {
@@ -16356,7 +17854,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Skip the HTTP-01 DNS address check for this attempt only. Omit to check normally. */
+                    skipDnsCheck?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -16498,7 +18003,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Skip the HTTP-01 DNS address check for this attempt only. Omit to check normally. */
+                    skipDnsCheck?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -18089,6 +19601,10 @@ export interface operations {
             query: {
                 /** @description Canonical browser pathname selected from x-view-registry. Literal paths (new/import/templates/layout) take precedence over parameter patterns. Unknown views and missing resources return 404. Never a filesystem or arbitrary upstream path. */
                 path: string;
+                /** @description Optional single server name token on reverse-proxy list views. Blank, repeated, over-limit or whitespace-containing tokens produce 400 invalid_query. */
+                serverName?: string;
+                /** @description Optional HTTP or attached HTTPS listener port on reverse-proxy list views. Blank, repeated or invalid ports produce 400 invalid_query. */
+                port?: number;
                 /** @description Metrics range; invalid values become 24h. */
                 range?: string;
                 /** @description Positive decimal audit page, 50 items per page; invalid values become 1. */
@@ -18120,7 +19636,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ServerListView"] | components["schemas"]["ServerOptionsView"] | components["schemas"]["TemplateGalleryView"] | components["schemas"]["ServerDetailView"] | components["schemas"]["ServerEditView"] | components["schemas"]["UpstreamListView"] | components["schemas"]["ControlPermissionsView"] | components["schemas"]["UpstreamItemView"] | components["schemas"]["StreamListView"] | components["schemas"]["StreamOptionsView"] | components["schemas"]["StreamDetailView"] | components["schemas"]["StreamEditView"] | components["schemas"]["DashboardView"] | components["schemas"]["MetricsPageView"] | components["schemas"]["LogsPageView"] | components["schemas"]["AuditListView"] | components["schemas"]["AuditDetailView"] | components["schemas"]["HistoryView"] | components["schemas"]["HistoryDetailView"] | components["schemas"]["CertificateListView"] | components["schemas"]["CertificateNewView"] | components["schemas"]["CertificateImportView"] | components["schemas"]["CertificateDetailView"] | components["schemas"]["CertificateEditView"] | components["schemas"]["CertificateReplaceView"] | components["schemas"]["NodesListView"] | components["schemas"]["NodeNewView"] | components["schemas"]["NodeMetadataView"] | components["schemas"]["RemoteNodeView"] | components["schemas"]["NodeHistoryDetailView"];
+                    "application/json": components["schemas"]["ServerListView"] | components["schemas"]["ServerOptionsView"] | components["schemas"]["TemplateGalleryView"] | components["schemas"]["ServerDetailView"] | components["schemas"]["ServerEditView"] | components["schemas"]["UpstreamListView"] | components["schemas"]["ControlPermissionsView"] | components["schemas"]["UpstreamItemView"] | components["schemas"]["StreamListView"] | components["schemas"]["StreamOptionsView"] | components["schemas"]["StreamDetailView"] | components["schemas"]["StreamEditView"] | components["schemas"]["DashboardView"] | components["schemas"]["MetricsPageView"] | components["schemas"]["LogsPageView"] | components["schemas"]["AuditListView"] | components["schemas"]["AuditDetailView"] | components["schemas"]["HistoryView"] | components["schemas"]["HistoryDetailView"] | components["schemas"]["CertificateListView"] | components["schemas"]["CertificateNewView"] | components["schemas"]["CertificateImportView"] | components["schemas"]["CertificateDetailView"] | components["schemas"]["CertificateEditView"] | components["schemas"]["CertificateReplaceView"] | components["schemas"]["NodesListView"] | components["schemas"]["NodeNewView"] | components["schemas"]["NodeMetadataView"] | components["schemas"]["RemoteNodeView"] | components["schemas"]["NodeHistoryDetailView"] | components["schemas"]["RenderedDiffResult"] | components["schemas"]["RemoteRenderedDiffResult"];
                 };
             };
             400: components["responses"]["ApiError"];
@@ -19344,6 +20860,904 @@ export interface operations {
             422: components["responses"]["ApiError"];
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    form_node_patchNodeServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * @description Required ordered arguments: nodeId (ID from the gateway node list). Encode the array as one JSON string form value.
+                     * @default []
+                     */
+                    _apiArgs: string;
+                    /** @description Required existing resource ID from a list or detail view. */
+                    id: components["schemas"]["FormFieldValue"];
+                    /** @description Opaque decimal row revision. Omit to merge against the current row under a write guard. */
+                    version?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    ipAccess?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    realIp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    cache?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    gzip?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional issued certificate ID. Omit or leave blank to save without TLS. */
+                    certificateId?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional HTTPS listen port as integer text. Defaults to 443 when a certificate is attached and must differ from listen. */
+                    tlsPort?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional true or false text, default true. Redirects HTTP only when TLS is configured. */
+                    redirectHttp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    tlsOptions?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit the text true or false to set the saved enabled state. */
+                    enabled?: components["schemas"]["FormFieldValue"];
+                } & {
+                    [key: string]: string | string[];
+                };
+                "application/x-www-form-urlencoded": {
+                    /**
+                     * @description Required ordered arguments: nodeId (ID from the gateway node list). Encode the array as one JSON string form value.
+                     * @default []
+                     */
+                    _apiArgs: string;
+                    /** @description Required existing resource ID from a list or detail view. */
+                    id: components["schemas"]["FormFieldValue"];
+                    /** @description Opaque decimal row revision. Omit to merge against the current row under a write guard. */
+                    version?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    ipAccess?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    realIp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    cache?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    gzip?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional issued certificate ID. Omit or leave blank to save without TLS. */
+                    certificateId?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional HTTPS listen port as integer text. Defaults to 443 when a certificate is attached and must differ from listen. */
+                    tlsPort?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional true or false text, default true. Redirects HTTP only when TLS is configured. */
+                    redirectHttp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    tlsOptions?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit the text true or false to set the saved enabled state. */
+                    enabled?: components["schemas"]["FormFieldValue"];
+                } & {
+                    [key: string]: string | string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Command result, validation state or navigation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerPatchFormResult"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            413: components["responses"]["ApiError"];
+            415: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            502: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    form_reverse_proxy_patchServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * @description Omit _apiArgs or send the JSON text [] to supply no arguments. Encode the array as one JSON string form value.
+                     * @default []
+                     */
+                    _apiArgs?: string;
+                    /** @description Required existing resource ID from a list or detail view. */
+                    id: components["schemas"]["FormFieldValue"];
+                    /** @description Opaque decimal row revision. Omit to merge against the current row under a write guard. */
+                    version?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    ipAccess?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    realIp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    cache?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    gzip?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional issued certificate ID. Omit or leave blank to save without TLS. */
+                    certificateId?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional HTTPS listen port as integer text. Defaults to 443 when a certificate is attached and must differ from listen. */
+                    tlsPort?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional true or false text, default true. Redirects HTTP only when TLS is configured. */
+                    redirectHttp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    tlsOptions?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit the text true or false to set the saved enabled state. */
+                    enabled?: components["schemas"]["FormFieldValue"];
+                } & {
+                    [key: string]: string | string[];
+                };
+                "application/x-www-form-urlencoded": {
+                    /**
+                     * @description Omit _apiArgs or send the JSON text [] to supply no arguments. Encode the array as one JSON string form value.
+                     * @default []
+                     */
+                    _apiArgs?: string;
+                    /** @description Required existing resource ID from a list or detail view. */
+                    id: components["schemas"]["FormFieldValue"];
+                    /** @description Opaque decimal row revision. Omit to merge against the current row under a write guard. */
+                    version?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    ipAccess?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    realIp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    cache?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    gzip?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional issued certificate ID. Omit or leave blank to save without TLS. */
+                    certificateId?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional HTTPS listen port as integer text. Defaults to 443 when a certificate is attached and must differ from listen. */
+                    tlsPort?: components["schemas"]["FormFieldValue"];
+                    /** @description Optional true or false text, default true. Redirects HTTP only when TLS is configured. */
+                    redirectHttp?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit one JSON object as text. An empty form value clears the object. */
+                    tlsOptions?: components["schemas"]["FormFieldValue"];
+                    /** @description Submit the text true or false to set the saved enabled state. */
+                    enabled?: components["schemas"]["FormFieldValue"];
+                } & {
+                    [key: string]: string | string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Command result, validation state or navigation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerPatchFormResult"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            413: components["responses"]["ApiError"];
+            415: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            502: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    patchNodeServerFields: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Gateway product version. The gateway and node must have the same major version, and the gateway's minor version must be at least the node's minor version. A missing, malformed or incompatible version returns 409 before authentication. Patch version is ignored. */
+                "X-Gateway-Version": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeServerFieldsInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        server: components["schemas"]["NodeServer"];
+                    };
+                };
+            };
+            /** @description Malformed JSON, validation_failed or invalid request context. */
+            400: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Missing, invalid, expired or revoked credential */
+            401: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    "WWW-Authenticate"?: "Bearer realm=\"nginx-web-ui\"";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Credential lacks the required role or pairing scope */
+            403: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Version mismatch, stale edit_conflict or partial_update_unsafe when omitted settings would change. */
+            409: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description JSON body exceeds the resource endpoint limit */
+            413: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Resource endpoint requires application/json */
+            415: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Internal operation failed */
+            500: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+            /** @description Database unavailable or configuration mutation is busy */
+            503: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Product version of the responding node, including errors. */
+                    "X-Node-Version"?: string;
+                    /** @description Present only for config_busy; database unavailability does not promise a retry delay. */
+                    "Retry-After"?: "1";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeApiError"];
+                };
+            };
+        };
+    };
+    listBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupList"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupCreate"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    readBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupArchiveDetail"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    readBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    updateBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupSettingsChange"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            /** @description The restore confirmation is required or the settings proof is expired or used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "restore_schedule_confirmation_required" | "backup_proof_expired" | "backup_proof_used";
+                        };
+                    };
+                };
+            };
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    readBackupProofOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupProofOptions"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    issueBackupProof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupProofInput"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupProof"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    readBackupRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRequest"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    downloadBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    deleteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listBackupKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupKeyDetail"][];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    rotateBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    retireBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    readBackupKeyExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupExportStatus"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    revealBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupReveal"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    downloadBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    confirmBackupKeyExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupProofReference"];
+            };
+        };
+        responses: {
+            /** @description Backup operation response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
         };
     };

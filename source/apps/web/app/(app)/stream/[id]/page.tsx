@@ -10,7 +10,13 @@ export default async function StreamDetailPage({ params }: { params: Promise<{ i
   return (
     <StreamDetail
       runtimeDns={view.runtimeDns}
-      data={{ ...view.stream, preview: view.preview }}
+      data={{
+        ...view.stream,
+        preview: view.preview,
+        unresolvedTargets: view.unresolvedTargets,
+        uncheckedTargetCount: view.uncheckedTargetCount,
+        uncheckedTargetPaths: view.uncheckedTargetPaths,
+      }}
       basePath="/stream"
       canWrite={view.canWrite}
       toggleAction={{ id: "stream.toggleStream", args: [] }}

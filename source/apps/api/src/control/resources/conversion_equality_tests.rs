@@ -34,6 +34,9 @@ async fn pf_a2_conversion_equality_rust_render_matrix_and_local_node_form_round_
             // The relay sends this exact JSON body to the node; its save parser runs again.
             let submitted=if node{serde_json::from_slice(&serde_json::to_vec(&raw).unwrap()).unwrap()}else{raw.clone()};
             let parsed=parse_server_for_save(submitted,ReservedPorts::default(),|cfg|valid::validate_server_config_with(cfg,&|_,_|vec![]).map(|_|()),None).await.unwrap();
+            if !node {
+                super::server_patch_tests::assert_conversion_matrix_row(&parsed);
+            }
             assert!(parsed["upstreamId"].is_null());assert!(parsed["config"].get("proxyPass").is_none());assert!(parsed["config"].get("locationDirectives").is_none());
             assert_eq!(parsed["config"]["locations"][0].get("directives"),dirs.as_ref());
             let mut converted=super::super::location_refs::resolve_locations(&parsed["config"],&names).unwrap();converted["serverId"]=json!("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");converted["serverName"]=json!("example.test");converted["listen"]=json!(8081);if tls{assert_eq!(parsed["certificateId"],"cert");let mut tls=old["tls"].clone();tls["tlsPort"]=converted["tlsPort"].clone();tls["httpPort"]=parsed["listen"].clone();tls["redirectHttp"]=converted["redirectHttp"].clone();tls["tuning"]=converted["tlsOptions"].clone();converted["tls"]=tls;}

@@ -20,7 +20,7 @@ pub(crate) fn injection(value: &str) -> bool {
 }
 
 // Save-only bounds leave previously valid stored configurations renderable.
-const SERVER_NAME_TOKEN_BYTES:usize=253;
+pub(crate) const SERVER_NAME_TOKEN_BYTES:usize=253;
 pub(crate) const SERVER_NAMES_BYTES:usize=4096;
 pub(crate) const CONFIG_PARAMETER_BYTES:usize=2048;
 

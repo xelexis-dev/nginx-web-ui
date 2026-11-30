@@ -13,7 +13,8 @@ import {
 } from "@repo/ui";
 import { describe, expect, it } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { CertificateDetail } from "./certificate-detail";
+import { CertificateDetail, type CertificateDetailProps } from "./certificate-detail";
+import { RestoreHoldNotice } from "./restore-hold-notice";
 import { IssuancePoller } from "./issuance-poller";
 import { IssueLogPanel } from "./issue-log-panel";
 import type { CertificateDetailVM, IssueLogLineVM } from "./certificate-vm";
@@ -33,7 +34,7 @@ import type { CertificateDetailVM, IssueLogLineVM } from "./certificate-vm";
  * `className` 단언은 무의미하다.
  */
 
-type AnyElement = ReactElement<{ children?: ReactNode; href?: string; "data-tag"?: string }>;
+type AnyElement = ReactElement<{ children?: ReactNode; href?: string; "data-tag"?: string; "data-wide"?: string; role?: string }>;
 
 /**
  * The shared presentational components this screen is built from (@repo/ui). They are plain
@@ -51,6 +52,7 @@ const EXPAND = new Set<unknown>([
   Td,
   Th,
   StatusBadge,
+  RestoreHoldNotice,
 ]);
 const expand = (el: AnyElement): ReactNode =>
   (el.type as unknown as (props: unknown) => ReactNode)(el.props);
@@ -130,7 +132,7 @@ function vm(over: Partial<CertificateDetailVM> = {}): CertificateDetailVM {
 
 function render(
   over: Partial<CertificateDetailVM> = {},
-  slots: { dnsPanel?: ReactNode; actions?: ReactNode } = {},
+  slots: Pick<Partial<CertificateDetailProps>, "dnsPanel" | "actions" | "restore"> = {},
 ) {
   return CertificateDetail({
     data: vm(over),
@@ -139,6 +141,7 @@ function render(
     uncovered: [],
     dnsPanel: slots.dnsPanel ?? null,
     actions: slots.actions ?? null,
+    restore: slots.restore,
   });
 }
 
@@ -368,4 +371,45 @@ describe("인증서 상세 — 값이 화면까지 가는가", () => {
       "a.example.com",
     );
   });
+});
+
+it("shows the shared ACME account as a wide fact and hides it for older or imported certificates", () => {
+  const account = { email: "operator@example.test", ca: "custom" as const,
+    directoryHost: "ca.example.test", recordedAt: "2026-03-02T00:00:00.000Z" };
+  const tree = render({ acmeAccount: account });
+  const fact = collect(tree, (el) => el.type === "div" && "data-wide" in el.props
+    && el.props["data-wide"] === "" && textOf(el).includes("ACME 계정"));
+  expect(fact).toHaveLength(1);
+  expect(textOf(fact[0])).toContain("operator@example.test · 사용자 지정 CA (ca.example.test) · 이 서버에 처음 기록 2026-03-02");
+  expect(textOf(fact[0])).toContain("함께 씁니다");
+  expect(textOf(render()).includes("ACME 계정")).toBe(false);
+  expect(textOf(render({ acmeAccount: account, source: "manual" })).includes("ACME 계정")).toBe(false);
+});
+
+it("uses the issued warning and keeps the DNS pause explanation in the banner", () => {
+  const tree = render({ status: "issued", dnsCheckStopped: true, lastError: "이 서버의 DNS에서 주소를 찾지 못했습니다." });
+  expect(collect(tree, (el) => "role" in el.props && el.props.role === "status"
+    && textOf(el).includes("수동 갱신이 DNS 확인에서 멈췄습니다"))).toHaveLength(1);
+  expect(textOf(tree)).toContain("설치된 인증서와 만료일은 바뀌지 않았고");
+  expect(textOf(tree)).toContain("이번 한 번만 건너뜁니다");
+});
+
+it("shows held DNS issue facts, suppresses the old DNS panel, and keeps an issued leaf issued", () => {
+  const hold = { id: "hold-1", certificateId: "cert-1", displayName: "a.example.com", kind: "manual_dns",
+    mode: null, step: "awaiting-dns", txtNames: ["_acme-challenge.a.example.com"], orphan: false };
+  const initial = render({ status: "awaiting-dns", challengeType: "dns-01" }, {
+    restore: { holds: [hold], record: null }, dnsPanel: <div>OLD TXT VALUE</div>,
+  });
+  expect(textOf(initial)).toContain("보류 · 복원 후 확인");
+  expect(textOf(initial)).not.toContain("OLD TXT VALUE");
+  expect(textOf(initial)).toContain("_acme-challenge.a.example.com");
+  expect(dlPairs(initial)["멈춘 작업"]).toBe("발급 · DNS TXT 확인 대기(백업 당시)");
+  expect(hasPoller(initial)).toBe(false);
+
+  const issued = render({ challengeType: "dns-01", dnsProvider: "cloudflare" }, {
+    restore: { holds: [{ ...hold, kind: "dns_auto", mode: "renew", step: "active" }], record: null },
+  });
+  expect(textOf(issued)).toContain("발급 완료");
+  expect(textOf(issued)).toContain("갱신 보류");
+  expect(textOf(issued)).toContain("이 인증서의 자동 갱신은 멈춰 있습니다");
 });

@@ -7,6 +7,7 @@ describe("upgrade notification types", () => {
     expect(SYSTEM_EVENTS.map((event) => event.type)).toEqual([
       "system.db_upgrade_backup_kept",
       "system.db_upgrade_activation_failed",
+      "system.backup_failed",
     ]);
     for (const event of SYSTEM_EVENTS) {
       expect(DEFAULT_EVENT_TYPES).toContain(event.type);

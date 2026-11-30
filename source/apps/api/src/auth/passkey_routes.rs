@@ -93,7 +93,7 @@ pub fn availability_view(state: &AppState, ctx: &RequestContext) -> Value {
         }}),
     }
 }
-fn available(state: &AppState, ctx: &RequestContext) -> Result<(String, String), ApiError> {
+pub(crate) fn available(state: &AppState, ctx: &RequestContext) -> Result<(String, String), ApiError> {
     match passkey::availability(ctx, state.config.auth_url.as_deref()) {
         Availability::Available { rp_id, origin } => Ok((rp_id, origin)),
         Availability::Unavailable(_) => Err(refused(
@@ -111,7 +111,7 @@ fn expected(entry: &Ceremony) -> Expected<'_> {
         challenge: &entry.challenge,
     }
 }
-fn current_ceremony(
+pub(crate) fn current_ceremony(
     state: &AppState,
     ctx: &RequestContext,
     entry: &Ceremony,
@@ -143,7 +143,7 @@ fn take_ceremony(
         .take(&id, registration, now_unix_ms())
         .ok_or_else(changed)
 }
-fn start_budget(state: &AppState, ctx: &RequestContext) -> Result<(), ApiError> {
+pub(crate) fn start_budget(state: &AppState, ctx: &RequestContext) -> Result<(), ApiError> {
     if state
         .runtime
         .login_throttle
@@ -240,7 +240,7 @@ fn alg(value: i32) -> Result<PasskeyAlg, ApiError> {
         _ => Err(ApiError::internal()),
     }
 }
-fn verify_assertion(
+pub(crate) fn verify_assertion(
     input: &passkey::AssertionInput,
     entry: &Ceremony,
     key: &Row,
@@ -305,7 +305,7 @@ async fn signin_finish_inner(
         // Encode before commit: a failed cookie cannot leave a successful login audit behind.
         let now = now_unix_ms()/1000;
         let name = session::cookie_name(ctx.secure);
-        let token = session::encode(&authorized.session_claims(),state.config.auth_secrets.first().ok_or_else(ApiError::internal)?,name,now,session::SESSION_MAX_AGE_SECS).map_err(|_|ApiError::internal())?;
+        let token = principal::encode_login(state, &*tx, authorized.session_claims(), name, now).await?;
         tx.execute("UPDATE user_passkeys SET sign_count=$2, backup_state=$3, last_used_at=now() WHERE id=$1", &[&key_id,&i64::from(verified.sign_count),&verified.backup_state]).await.map_err(failed)?;
         audit::write(&*tx,&AuditEntry { actor_id:Some(user_id.clone()),action:"login".into(),after:Some(json!({"method":"passkey","passkeyId":key_id})),ip:ctx.ip.clone(),..Default::default() }).await.map_err(failed)?;
         current_ceremony(state,ctx,&entry)?;

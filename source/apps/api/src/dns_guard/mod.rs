@@ -545,4 +545,4 @@ pub(crate) mod policy;
 mod privileges;
 pub mod preflight;
 mod service;
-mod upstream;
+pub(crate) mod upstream;

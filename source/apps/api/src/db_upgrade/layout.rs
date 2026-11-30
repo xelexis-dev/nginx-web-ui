@@ -9,6 +9,19 @@ pub struct Roots { pub db:PathBuf,pub app:PathBuf,pub architecture:String }
 pub enum Decision { Empty,Fresh(Pair),Ready(Pair) }
 fn refuse()->Error { Error::refusal("unsupported_layout") }
 fn mismatch()->Error { Error::refusal("pair_mismatch") }
+pub(super) const RESTORE_MARKER: &str = ".nwui-restore-v1.json";
+
+/// Either marker is sufficient to fail closed after a partial create or removal.
+pub(crate) fn admit_restored_boot(roots: &Roots) -> Result<()> {
+    for root in [&roots.db, &roots.app] {
+        match fs::symlink_metadata(root.join(RESTORE_MARKER)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(Error::refusal("restore_incomplete")),
+        }
+    }
+    Ok(())
+}
+
 fn exists(path:&Path)->Result<bool> { match fs::symlink_metadata(path){Ok(_)=>Ok(true),Err(e)if e.kind()==std::io::ErrorKind::NotFound=>Ok(false),Err(_)=>Err(refuse())} }
 fn entries(path:&Path)->Result<Vec<String>> { fs::read_dir(path).map_err(|_|refuse())?.map(|e|e.map_err(|_|refuse())?.file_name().into_string().map_err(|_|refuse())).collect() }
 fn actual_directory(path:&Path)->Result<()> { files::real_path(path).map_err(|_|refuse())?;if !fs::symlink_metadata(path).map_err(|_|refuse())?.is_dir(){return Err(refuse());}Ok(()) }
@@ -106,13 +119,14 @@ pub(crate) fn control(roots:&Roots,read_id:&impl Fn(&Path)->Result<String>)->Res
 pub fn classify(roots:&Roots,read_id:&impl Fn(&Path)->Result<String>)->Result<Decision> {classify_for(None,roots,read_id)}
 pub fn classify_locked(locks:&crate::upgrade::StorageLocks,roots:&Roots,read_id:&impl Fn(&Path)->Result<String>)->Result<Decision> {classify_for(Some(locks),roots,read_id)}
 pub(super) fn classify_for(locks:Option<&crate::upgrade::StorageLocks>,roots:&Roots,read_id:&impl Fn(&Path)->Result<String>)->Result<Decision> {
-    classify_impl(locks,roots,read_id,true)
+    classify_impl(locks,roots,read_id,true,false)
 }
 /// Metadata-only classification before ownership repair; never claims a physical system identifier.
 pub(crate) fn classify_metadata_locked(locks:&crate::upgrade::StorageLocks,roots:&Roots)->Result<Decision>{
-    classify_impl(Some(locks),roots,&|_|Err(refuse()),false)
+    classify_impl(Some(locks),roots,&|_|Err(refuse()),false,false)
 }
-fn classify_impl(locks:Option<&crate::upgrade::StorageLocks>,roots:&Roots,read_id:&impl Fn(&Path)->Result<String>,verify_control:bool)->Result<Decision>{
+fn classify_impl(locks:Option<&crate::upgrade::StorageLocks>,roots:&Roots,read_id:&impl Fn(&Path)->Result<String>,verify_control:bool, restoring:bool)->Result<Decision>{
+    if !restoring { admit_restored_boot(roots)?; }
     if locks.is_some_and(|l|!l.holds_d() || !l.matches_roots(&roots.db,&roots.app)){return Err(Error::refusal("storage_busy"));}
     paths::startup_data_key_file(&roots.app).map_err(|e|Error::refusal(e.code))?;
     validate_roots(roots)?;
@@ -149,7 +163,7 @@ fn classify_impl(locks:Option<&crate::upgrade::StorageLocks>,roots:&Roots,read_i
     if pair.architecture!=roots.architecture{return Err(refuse());}
     if pair.mode=="fresh" && state.is_some(){return Err(mismatch());}
     let major=roots.db.join("17");if exists(&major)?{actual_directory(&major)?;if entries(&major)?.iter().any(|name|name!="data"){return Err(refuse());}}
-    for name in entries(&roots.db)? {if ![".nwui","17",".nwui-work","lost+found"].contains(&name.as_str()){return Err(refuse());}}
+    for name in entries(&roots.db)? {if !(restoring && name == RESTORE_MARKER) && ![".nwui","17",".nwui-work","lost+found"].contains(&name.as_str()){return Err(refuse());}}
     if pair.ready {
         if verify_control{if pair.system_identifier.as_deref()!=Some(control(roots,read_id)?.as_str()){return Err(mismatch());}}else{control_metadata(roots)?;}
         if pair.mode=="migration" {let state=state.ok_or_else(||Error::refusal("migration_incomplete"))?;if state.mode!=pair.mode || state.pair_id.as_deref()!=Some(pair.pair_id.as_str()) || state.target.system_identifier!=pair.system_identifier || state.target.architecture!=pair.architecture{return Err(mismatch());}}
@@ -183,12 +197,21 @@ pub fn prepare_locked(locks:&crate::upgrade::StorageLocks,roots:&Roots,read_id:&
 fn prepare_under_lock(roots:&Roots,read_id:&impl Fn(&Path)->Result<String>,locks:Option<&crate::upgrade::StorageLocks>)->Result<Pair> {
     match classify_for(locks,roots,read_id)? {
         Decision::Fresh(pair)|Decision::Ready(pair)=>Ok(pair),
-        Decision::Empty=>{
-            let pair=Pair::fresh(&roots.architecture);pair.validate()?;
-            for root in [&roots.db,&roots.app]{files::private_dir(&root.join(".nwui")).map_err(|_|refuse())?;files::atomic_json(&root.join(".nwui/pair-v1.json"),&pair).map_err(|_|refuse())?;}
-            for root in [&roots.db,&roots.app]{let saved:Pair=files::read_json(&root.join(".nwui/pair-v1.json")).map_err(|_|mismatch())?;if saved!=pair{return Err(mismatch());}}
-            Ok(pair)
-        }
+        Decision::Empty=>create_pair(roots),
+    }
+}
+
+pub(super) fn create_pair(roots: &Roots) -> Result<Pair> {
+    let pair=Pair::fresh(&roots.architecture);pair.validate()?;
+    for root in [&roots.db,&roots.app]{files::private_dir(&root.join(".nwui")).map_err(|_|refuse())?;files::atomic_json(&root.join(".nwui/pair-v1.json"),&pair).map_err(|_|refuse())?;}
+    for root in [&roots.db,&roots.app]{let saved:Pair=files::read_json(&root.join(".nwui/pair-v1.json")).map_err(|_|mismatch())?;if saved!=pair{return Err(mismatch());}}
+    Ok(pair)
+}
+
+pub(super) fn validate_restored_pair(roots: &Roots, pair: &Pair, read_id: &impl Fn(&Path) -> Result<String>) -> Result<()> {
+    match classify_impl(None, roots, read_id, true, true)? {
+        Decision::Ready(saved) if saved == *pair => Ok(()),
+        _ => Err(mismatch()),
     }
 }
 

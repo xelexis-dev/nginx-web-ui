@@ -717,3 +717,179 @@ async fn plain_local_browser_create_and_update_keep_tls_absent() {
     assert!(updated["redirectTo"].is_string(),"{updated}");
     let row=db.client.query_one("SELECT certificate_id,config FROM nginx_servers WHERE id=$1",&[&id]).await.unwrap();assert!(row.get::<_,Option<String>>(0).is_none());let config:Value=row.get(1);assert!(config.get("tlsOptions").is_none());assert!(config.get("tlsPort").is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn patch_relay_probes_version_and_preserves_remote_codes() {
+    use axum::routing::{get, patch};
+    use std::sync::Mutex;
+
+    let mut db = auth_support::test_db().await;
+    db.state.node_http = nwui_api::nodes::client::NodeHttp::new("2.3.0", &db.state.config).unwrap();
+    auth_support::insert_user(&db.client, auth_support::UserRow { role:"admin", ..Default::default() }, None).await;
+    let live = Arc::new(Mutex::new("2.2.1"));
+    let actual = live.clone();
+    let writes = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let observed = writes.clone();
+    let reply = Arc::new(Mutex::new((StatusCode::OK, "", "2.3.0")));
+    let patch_reply = reply.clone();
+    let remote = Router::new()
+        .route("/api/v1/info", get(move || {
+            let version = *actual.lock().unwrap();
+            async move { ([("x-node-version",version)], Json(json!({"instanceId":"partial-node","semver":version}))) }
+        }))
+        .route("/api/v1/servers/app/fields", patch(move |Json(value): Json<Value>| {
+            observed.lock().unwrap().push(value);
+            let (status, code, version) = *patch_reply.lock().unwrap();
+            async move {
+                let payload = if status == StatusCode::OK {
+                    json!({"server":{"id":"app","version":"13"}})
+                } else {
+                    json!({"error":{"code":code,"message":"node failure"}})
+                };
+                (status, [("x-node-version", version)], Json(payload))
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(),0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("patch-paired-test").unwrap();
+    db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+          VALUES('n','patch',$1,$2,'admin','partial-node','2.3.0')",
+        &[&format!("http://{address}"),&token]).await.unwrap();
+    let app = nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let fields = [("_apiArgs",r#"["n"]"#),("id","app"),("enabled","false"),("version","12"),("future","private-value")];
+    let send = || app.clone().oneshot(form_request("node.patchNodeServer",&fields));
+
+    let denied = body(send().await.unwrap()).await;
+    assert_eq!(denied["result"]["code"], "conflict");
+    assert!(denied["result"]["error"].as_str().unwrap().contains("2.3"));
+    assert!(writes.lock().unwrap().is_empty());
+    let version: String = db.client.query_one("SELECT last_version FROM nodes WHERE id='n'", &[]).await.unwrap().get(0);
+    assert_eq!(version, "2.2.1");
+
+    *live.lock().unwrap() = "2.3.0";
+    let success = body(send().await.unwrap()).await;
+    assert_eq!(success["result"], json!({"ok":true,"id":"app","version":"13","ignoredFields":["future"]}));
+    assert_eq!(success["redirectTo"], "/nodes/n/reverse-proxy/app");
+    assert_eq!(success["refresh"], true);
+    assert_eq!(writes.lock().unwrap()[0], json!({"enabled":false,"version":"12"}));
+
+    for (status, code, version, kind) in [
+        (StatusCode::CONFLICT, "partial_update_unsafe", "2.3.0", "conflict"),
+        (StatusCode::CONFLICT, "edit_conflict", "2.3.0", "conflict"),
+        (StatusCode::SERVICE_UNAVAILABLE, "config_busy", "2.3.0", "conflict"),
+        (StatusCode::NOT_FOUND, "not_found", "2.2.1", "not_found"),
+    ] {
+        *reply.lock().unwrap() = (status, code, version);
+        let failure = body(send().await.unwrap()).await;
+        assert_eq!(failure["result"]["code"], code);
+        assert_eq!(failure["result"]["nodeError"]["failure"]["kind"], kind);
+    }
+    assert_eq!(writes.lock().unwrap().len(), 5);
+    let status: String = db.client.query_one("SELECT last_status::text FROM nodes WHERE id='n'", &[]).await.unwrap().get(0);
+    assert_eq!(status, "ok");
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn reverse_proxy_lookup_filters_existing_node_lists_and_rejects_truncation() {
+    use axum::routing::get;
+    use std::sync::atomic::AtomicBool;
+
+    let db = auth_support::test_db().await;
+    auth_support::insert_user(&db.client, auth_support::UserRow { role:"admin", ..Default::default() }, None).await;
+    let truncated = Arc::new(AtomicBool::new(false));
+    let send_partial = truncated.clone();
+    let remote = Router::new()
+        .route("/api/v1/servers", get(move |uri: axum::http::Uri| {
+            assert!(uri.query().is_none());
+            let status = if send_partial.load(Ordering::SeqCst) { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+            async move {
+                (status, [("x-node-version", "2.2.1")], Json(json!({"servers":[
+                    {"id":"matches","serverName":"app.test WWW.APP.TEST.","listen":8081,"enabled":false},
+                    {"id":"other","serverName":"www.app.test","listen":8082,"enabled":true}
+                ]})))
+            }
+        }))
+        .route("/api/v1/upstreams", get(|| async { Json(json!({"upstreams":[]})) }))
+        .route("/api/v1/pending", get(|| async { Json(json!({"count":2})) }));
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(),0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener,remote).await.unwrap() });
+    let token = db.state.secrets.seal("list-paired-test").unwrap();
+    db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+        VALUES('n','list',$1,$2,'admin','list-node','2.2.1')", &[&format!("http://{address}"), &token]).await.unwrap();
+    let app = nwui_api::server::router(db.state.clone());
+    let send = || app.clone().oneshot(Request::builder()
+        .uri("/api/ui/v1/views?path=%2Fnodes%2Fn%2Freverse-proxy&serverName=www.app.test&port=8081")
+        .header("host","admin.example.test").header("cookie",cookie())
+        .extension(ConnectInfo(SocketAddr::from(([127,0,0,1],40000))))
+        .body(Body::empty()).unwrap());
+    let success = body(send().await.unwrap()).await;
+    assert_eq!(success["ok"], true);
+    assert_eq!(success["filter"], json!({"serverName":"www.app.test","port":8081}));
+    assert_eq!(success["data"]["servers"]["servers"], json!([
+        {"id":"matches","serverName":"app.test WWW.APP.TEST.","listen":8081,"enabled":false}
+    ]));
+    assert_eq!(success["data"]["pending"]["count"], 2);
+
+    truncated.store(true, Ordering::SeqCst);
+    let failed = body(send().await.unwrap()).await;
+    assert_eq!(failed["ok"], false);
+    assert_eq!(failed["nodeError"]["failure"]["kind"], "node_error");
+    assert!(failed.get("filter").is_none());
+    assert!(failed.get("data").is_none());
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn explicit_dns_skip_probes_first_and_never_sends_an_unflagged_write() {
+    let mut db = auth_support::test_db().await;
+    db.state.node_http = nwui_api::nodes::client::NodeHttp::new("2.3.0", &db.state.config).unwrap();
+    auth_support::insert_user(&db.client, auth_support::UserRow { role:"admin", ..Default::default() }, None).await;
+    let version = Arc::new(std::sync::Mutex::new("2.2.1"));
+    let actual = version.clone();
+    let probes = Arc::new(AtomicUsize::new(0));
+    let observed = probes.clone();
+    let writes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let observed_writes = writes.clone();
+    let remote = Router::new()
+        .route("/api/v1/info", axum::routing::get(move || {
+            let version = *actual.lock().unwrap();
+            observed.fetch_add(1, Ordering::SeqCst);
+            async move { ([("x-node-version", version)], Json(json!({"instanceId":"dns-bound","semver":version}))) }
+        }))
+        .route("/api/v1/certificates/c/retry", post(move |request: axum::extract::Request| {
+            let writes = observed_writes.clone();
+            async move {
+                let raw = axum::body::to_bytes(request.into_body(), 1024).await.unwrap();
+                writes.lock().unwrap().push(if raw.is_empty() { Value::Null } else { serde_json::from_slice(&raw).unwrap() });
+                ([("x-node-version","2.3.0")], Json(json!({"retrying":true})))
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("dns-relay-fixture").unwrap();
+    db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version) VALUES('n','dns',$1,$2,'admin','dns-bound','2.2.1')",&[&format!("http://{address}"),&token]).await.unwrap();
+    let app = nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let fields = [("_apiArgs", r#"["n"]"#), ("id", "c"), ("skipDnsCheck", "true")];
+    let response = body(app.clone().oneshot(form_request("node.retryNodeCertificate", &fields)).await.unwrap()).await;
+    assert!(response.to_string().contains("건너뛰기 없이 다시 시도"), "{response}");
+    assert!(writes.lock().unwrap().is_empty());
+
+    *version.lock().unwrap() = "2.3.0";
+    let response = body(app.clone().oneshot(form_request("node.retryNodeCertificate", &fields)).await.unwrap()).await;
+    assert_eq!(response["result"]["ok"], true, "{response}");
+    assert_eq!(*writes.lock().unwrap(), [json!({"skipDnsCheck":true})]);
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+
+    db.client.execute("UPDATE nodes SET last_version='2.2.1' WHERE id='n'", &[]).await.unwrap();
+    app.oneshot(form_request("node.retryNodeCertificate", &fields[..2])).await.unwrap();
+    assert_eq!(*writes.lock().unwrap(), [json!({"skipDnsCheck":true}), Value::Null]);
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+    task.abort();
+}

@@ -2,6 +2,7 @@ import layout from "@/components/page-layout.module.css";
 import { linkClassName, Facts, Icon, PageHeader, Surface } from "@repo/ui";
 import Link from "next/link";
 import type { RuntimeDnsStatus } from "@repo/contracts";
+import { TargetNotice, type TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { RuntimeDnsNotice } from "@/components/reverse-proxy/runtime-dns";
 import { runtimeDnsModeLabel } from "@/components/reverse-proxy/runtime-dns-state";
 import type { NodeFormAction } from "@/lib/node-action-state";
@@ -19,7 +20,7 @@ import { UpstreamDetailActions } from "./detail-actions";
  * 액션을 클라이언트 컴포넌트에 넘기는 이 계획의 표준 모양이다(스펙 §7).
  */
 
-export interface UpstreamDetailVM {
+export interface UpstreamDetailVM extends TargetNoticeData {
   resolveAtRuntime?: boolean;
   id: string;
   name: string;
@@ -67,6 +68,7 @@ export function UpstreamDetail({
         }
       />
 
+      <TargetNotice data={data} resource="upstream" />
       <RuntimeDnsNotice
         status={runtimeDns}
         active={data.resolveAtRuntime === true}

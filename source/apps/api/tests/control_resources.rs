@@ -918,3 +918,40 @@ async fn mutation_audit_preserves_token_provenance_and_browser_null() {
         assert_eq!(row.get::<_,String>(2),"u1");
     }
 }
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn partial_server_http_requires_write_access_and_never_replaces_a_legacy_row() {
+    let mut db = test_db().await;
+    std::sync::Arc::make_mut(&mut db.state.config).version = "2.3.0".into();
+    let api = app(&db);
+    let viewer = gateway(&db, "viewer").await;
+    let editor = gateway(&db, "editor").await;
+    let opened = write(&db, Resource::Server, Mutation::Create, None,
+        json!({"serverName":"partial.test","listen":8081,"proxyPass":"http://127.0.0.1:9000","locationDirectives":null})).await.unwrap();
+    let id = opened["id"].as_str().unwrap();
+    let path = format!("/api/v1/servers/{id}/fields");
+    let make = |path: &str, token: &str, payload: Value| request("PATCH",path)
+        .header("content-type", "application/json")
+        .header("x-gateway-version","2.3.0")
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::from(payload.to_string())).unwrap();
+    let (status, _) = send(&api,make(&path,&viewer,json!({"enabled":false}))).await;
+    assert_eq!(status,403);
+    let (status,result) = send(&api,make(&path,&editor,json!({"enabled":false}))).await;
+    assert_eq!(status,200,"{result}");
+    assert_eq!(result["server"]["enabled"],false);
+    assert_eq!(result["server"]["config"],opened["config"]);
+    assert_eq!(result["server"]["serverName"],opened["serverName"]);
+    let (status,result) = send(&api,make(&path,&editor,json!({"enabled":true,"version":opened["version"]}))).await;
+    assert_eq!(status,409);
+    assert_eq!(result["error"]["code"],"edit_conflict");
+
+    let legacy = json!({"proxyPass":"http://127.0.0.1:9000"});
+    db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,config) VALUES('legacy-partial','legacy.test',8081,$1)",&[&legacy]).await.unwrap();
+    let before = resources::get(&db.client,Resource::Server,"legacy-partial").await.unwrap();
+    let (status,result) = send(&api,make("/api/v1/servers/legacy-partial/fields",&editor,json!({"ipAccess":null}))).await;
+    assert_eq!(status,409,"{result}");
+    assert_eq!(result["error"]["code"],"partial_update_unsafe");
+    assert_eq!(resources::get(&db.client,Resource::Server,"legacy-partial").await.unwrap(),before);
+}

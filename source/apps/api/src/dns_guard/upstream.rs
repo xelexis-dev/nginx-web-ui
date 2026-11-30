@@ -8,17 +8,7 @@ pub fn servers(settings: &Settings, resolv_conf: &str) -> anyhow::Result<Vec<Soc
     );
     let mut result = Vec::new();
     if let Some(raw) = &settings.servers_override {
-        let values: Vec<_> = raw
-            .split(|c: char| c == ',' || c.is_ascii_whitespace())
-            .filter(|s| !s.is_empty())
-            .collect();
-        anyhow::ensure!(
-            !values.is_empty() && values.len() <= 3,
-            "NWUI_TARGET_DNS_SERVERS에는 IP 주소 또는 IP:port 형식의 주소를 1~3개 지정해야 합니다"
-        );
-        for value in values {
-            result.push(endpoint(value)?);
-        }
+        result = parse_override(raw, "NWUI_TARGET_DNS_SERVERS")?;
     } else {
         for line in resolv_conf.lines() {
             let line = line.split(['#', ';']).next().unwrap_or("");
@@ -50,10 +40,7 @@ pub fn servers(settings: &Settings, resolv_conf: &str) -> anyhow::Result<Vec<Soc
                 .unwrap_or(std::net::IpAddr::V6(ip)),
             ip => ip,
         };
-        anyhow::ensure!(
-            server.port() != 0 && !ip.is_unspecified() && !ip.is_multicast(),
-            "DNS 서버 주소가 올바르지 않습니다"
-        );
+        validate_endpoint(*server)?;
         anyhow::ensure!(
             SocketAddr::new(ip, server.port()) != settings.endpoint(),
             "DNS 서버가 이름 확인 서비스 자신을 가리킵니다"
@@ -62,6 +49,38 @@ pub fn servers(settings: &Settings, resolv_conf: &str) -> anyhow::Result<Vec<Soc
     result.dedup();
     Ok(result)
 }
+pub(crate) fn parse_override(raw: &str, key: &str) -> anyhow::Result<Vec<SocketAddr>> {
+    let mut result = Vec::new();
+    let values: Vec<_> = raw
+        .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        .filter(|s| !s.is_empty())
+        .collect();
+    anyhow::ensure!(
+        !values.is_empty() && values.len() <= 3,
+        "{key}에는 IP 주소 또는 IP:port 형식의 주소를 1~3개 지정해야 합니다"
+    );
+    for value in values {
+        let server = endpoint(value)?;
+        validate_endpoint(server)?;
+        result.push(server);
+    }
+    result.dedup();
+    Ok(result)
+}
+
+fn validate_endpoint(server: SocketAddr) -> anyhow::Result<()> {
+    let ip = server.ip();
+    let ip = match ip {
+        std::net::IpAddr::V6(v6) => v6.to_ipv4().map_or(ip, std::net::IpAddr::V4),
+        _ => ip,
+    };
+    anyhow::ensure!(
+        server.port() != 0 && !ip.is_unspecified() && !ip.is_multicast(),
+        "DNS 서버 주소가 올바르지 않습니다"
+    );
+    Ok(())
+}
+
 fn endpoint(raw: &str) -> anyhow::Result<SocketAddr> {
     raw.parse::<SocketAddr>()
         .or_else(|_| {

@@ -64,6 +64,11 @@ impl ApiError {
         error.challenge = "Bearer realm=\"nginx-web-ui\", error=\"invalid_token\"";
         error
     }
+    pub(crate) fn with_field(mut self, field: &str, message: &str) -> Self {
+        self.field_errors = Some(BTreeMap::from([(field.into(), message.into())]));
+        self
+    }
+
     pub fn with_retry_after(mut self, seconds: u64) -> Self { self.retry_after = Some(seconds.max(1)); self }
 
     pub fn not_found() -> Self {

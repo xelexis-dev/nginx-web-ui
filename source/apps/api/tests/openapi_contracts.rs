@@ -56,7 +56,9 @@ fn documented_form_examples_pass_the_real_parsers() {
             }
             let input = parse_urlencoded_form(body.finish().as_bytes()).unwrap();
             let args = operation["x-command-arguments"].as_array().unwrap();
-            if !matches!(name, "apply.applyConfig" | "history.rollback") || case == "valid" {
+            if name == "node.applyNodeConfig" && case == "defaultPath" {
+                assert_eq!(input.args.len(), 1);
+            } else if !matches!(name, "apply.applyConfig" | "history.rollback") || case == "valid" {
                 assert_eq!(input.args.len(), args.len(), "{name}/{case}: argument count");
                 assert!(input.args.iter().all(|s| !s.is_empty()), "{name}/{case}: empty argument");
             }
@@ -115,10 +117,20 @@ fn documented_form_examples_pass_the_real_parsers() {
                     // Only the form parser is exercised. The documented PEM values are placeholders.
                     parse_pem_input(&raw).map(|_| ())
                 }
+                "reverse-proxy.patchServer" | "node.patchNodeServer" => {
+                    resources::patch_server_form(&input).map(|(body, ignored)| {
+                        assert_eq!(body, json!({"enabled":false,"version":"12"}));
+                        assert_eq!(ignored, ["futureOption"]);
+                        if let Some(command) = node_command {
+                            assert_eq!(command.path, "/api/v1/servers/server-1/fields");
+                            assert_eq!(command.body, Some(body));
+                        }
+                    })
+                }
                 "node.applyNodeConfig" => {
                     let command = node_command.unwrap();
                     assert_eq!(command.path, "/api/v1/apply");
-                    assert_eq!(command.retry, input.args[1]);
+                    assert_eq!(command.retry, input.args.get(1).map_or("/nodes/node-1/reverse-proxy", String::as_str));
                     Ok(())
                 }
                 _ => continue,

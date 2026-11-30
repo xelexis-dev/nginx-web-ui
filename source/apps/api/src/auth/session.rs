@@ -181,8 +181,17 @@ pub fn encode(claims: &Claims, secret: &str, cookie_name: &str, now: i64, max_ag
     }
     payload.insert("iat".into(), now.into());
     payload.insert("exp".into(), (now + max_age).into());
-    payload.insert("jti".into(), uuid::Uuid::new_v4().to_string().into());
+    let jti = uuid::Uuid::new_v4().to_string();
+    let session_id = session_id(claims).unwrap_or(&jti).to_owned();
+    payload.insert("sessionId".into(), session_id.into());
+    payload.insert("jti".into(), jti.into());
     encrypt_payload(&serde_json::to_vec(&payload).map_err(|_| SessionError::Encode)?, key)
+}
+
+/// A single login keeps its ID through cookie refresh and can adopt a legacy cookie's JTI.
+pub(crate) fn session_id(claims: &Claims) -> Option<&str> {
+    ["sessionId", "jti"].into_iter()
+        .find_map(|name| claims.get(name).and_then(serde_json::Value::as_str).filter(|id| !id.is_empty()))
 }
 
 fn encrypt_payload(payload: &[u8], key: [u8; KEY_LEN]) -> Result<String, SessionError> {

@@ -439,3 +439,39 @@ form.pfForm {
   gap: var(--sp-2);
   font-size: var(--fs-sm);
 }
+
+.recentClientsMessage,
+.recentClientsLoading p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.recentClientAddress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.recentClientsLoading {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.recentClientsLoading span {
+  display: block;
+  width: 40%;
+  height: var(--size-skel);
+  border-radius: var(--r-1);
+  background: var(--bg-skeleton);
+}
+
+.recentClientsLoading span:nth-of-type(2) {
+  width: 55%;
+}
+
+.recentClientsLoading span:nth-of-type(3) {
+  width: 35%;
+}

@@ -289,7 +289,7 @@ async fn check_current_password(state: &AppState, user_id: &str, current: &str) 
 }
 
 /// [`check_current_password`] against a hash the caller already read (and will hold the row to).
-pub(super) async fn check_password_against(state: &AppState, user_id: &str, current: &str, stored: String) -> Result<(), ApiError> {
+pub(crate) async fn check_password_against(state: &AppState, user_id: &str, current: &str, stored: String) -> Result<(), ApiError> {
     let throttle = &state.runtime.login_throttle;
     let key = format!("reauth:user:{user_id}");
     let attempt = throttle.begin_account(&key, now_unix_ms()).ok_or_else(|| {
@@ -494,7 +494,7 @@ async fn regenerate_backup_codes(State(state): State<AppState>, Extension(ctx): 
 /// An OAuth-only account's re-authentication: a current authenticator code (never a backup code),
 /// checked against `secret` and used once like a sign-in code, throttled on the same windows as
 /// `account.verifyTwoFactor`.
-async fn prove_authenticator_code(state: &AppState, ctx: &RequestContext, user_id: &str, secret: Option<String>, code: &str) -> Result<(), ApiError> {
+pub(crate) async fn prove_authenticator_code(state: &AppState, ctx: &RequestContext, user_id: &str, secret: Option<String>, code: &str) -> Result<(), ApiError> {
     if code.is_empty() {
         return Err(one_field("code", REGENERATE_CODE_MISSING));
     }

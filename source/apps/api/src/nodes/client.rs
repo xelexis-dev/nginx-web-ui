@@ -35,11 +35,27 @@ pub enum FailureKind { Unreachable, Unauthorized, Forbidden, VersionMismatch, To
 #[serde(untagged)]
 pub enum NodeResult {
     Success { ok: bool, value: Value, #[serde(rename="nodeVersion")] node_version: Option<String> },
-    Failure { ok: bool, kind: FailureKind, message: String, #[serde(rename="nodeVersion")] node_version: Option<String>, #[serde(rename="fieldErrors",skip_serializing_if="Option::is_none")] field_errors: Option<BTreeMap<String,String>> },
+    Failure { ok: bool, kind: FailureKind, #[serde(skip)] code: Option<String>, message: String, #[serde(rename="nodeVersion")] node_version: Option<String>, #[serde(rename="fieldErrors",skip_serializing_if="Option::is_none")] field_errors: Option<BTreeMap<String,String>> },
 }
 impl NodeResult {
     pub fn failure(kind: FailureKind, message: impl Into<String>, node_version: Option<String>) -> Self {
-        Self::Failure { ok:false,kind,message:message.into(),node_version,field_errors:None }
+        Self::Failure { ok:false,kind,code:None,message:message.into(),node_version,field_errors:None }
+    }
+    pub(super) fn code(&self) -> Option<&str> {
+        let Self::Failure { code, kind, .. } = self else { return None; };
+        Some(code.as_deref().unwrap_or(match kind {
+            FailureKind::Validation => "validation_failed",
+            FailureKind::Conflict => "conflict",
+            FailureKind::NotFound => "not_found",
+            FailureKind::VersionMismatch => "version_mismatch",
+            FailureKind::TooOld => "too_old",
+            FailureKind::Forbidden => "forbidden",
+            FailureKind::Unauthorized => "unauthorized",
+            FailureKind::DomainFailure => "domain_failure",
+            FailureKind::RateLimited => "rate_limited",
+            FailureKind::Unreachable => "unreachable",
+            FailureKind::NodeError => "node_error",
+        }))
     }
     pub fn is_ok(&self) -> bool { matches!(self,Self::Success{..}) }
     pub fn status(&self) -> Option<&'static str> {
@@ -64,12 +80,16 @@ pub fn classify_response(status:u16,node_version:Option<String>,body:Value)->Nod
         404=>FailureKind::NotFound,409 if body["error"]["code"]=="version_mismatch"=>FailureKind::VersionMismatch,
         409=>FailureKind::Conflict,422=>FailureKind::DomainFailure,429=>FailureKind::RateLimited,
         // The existing conflict banner preserves the transient applying or starting message without marking the node broken.
-        503 if matches!(body["error"]["code"].as_str(),Some("nginx_busy"|"publisher_unavailable"))=>FailureKind::Conflict,
+        503 if matches!(body["error"]["code"].as_str(),Some("nginx_busy"|"publisher_unavailable"|"config_busy"))=>FailureKind::Conflict,
         _=>FailureKind::NodeError,
     };
     let field_errors=if status==400 {Some(body["error"]["fieldErrors"].as_object().map(|fields|fields.iter()
         .filter_map(|(key,val)|val.as_str().map(|val|(key.clone(),val.to_owned()))).collect()).unwrap_or_default())}else{None};
-    NodeResult::Failure{ok:false,kind,message:message.to_owned(),node_version,field_errors}
+    let code = body["error"]["code"].as_str()
+        .filter(|code| !code.is_empty() && code.len() <= 64
+            && code.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+        .map(str::to_owned);
+    NodeResult::Failure{ok:false,kind,code,message:message.to_owned(),node_version,field_errors}
 }
 
 #[derive(Clone)]
@@ -106,6 +126,9 @@ impl NodeHttp {
             let mut response=request.send().await.map_err(|_|NodeResult::failure(FailureKind::Unreachable,"노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요.",None))?;
             let version=response.headers().get("x-node-version").and_then(|v|v.to_str().ok()).map(str::to_owned);
             let status=response.status().as_u16();
+            if path == "/api/v1/servers" && (status == 206 || response.headers().contains_key("content-range")) {
+                return Err(NodeResult::failure(FailureKind::NodeError, "노드가 서버 목록을 일부만 보냈습니다.", version));
+            }
             let too_large=||NodeResult::failure(FailureKind::NodeError,RESPONSE_TOO_LARGE,version.clone());
             if response.content_length().is_some_and(|length|length>MAX_BODY as u64){return Err(too_large())}
             let mut bytes=Vec::new();

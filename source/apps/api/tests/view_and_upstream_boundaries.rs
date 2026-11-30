@@ -32,7 +32,7 @@ fn w13_routes_get_preview_does_not_starve_single_connection_pool() {
         let preview = tokio::spawn(app.clone().oneshot(request("/api/v1/servers/preview")));
         tokio::time::sleep(Duration::from_secs(1)).await;
         let pending = !preview.is_finished();
-        let other = tokio::time::timeout(Duration::from_secs(2),app.oneshot(request("/api/v1/servers"))).await;
+        let other = tokio::time::timeout(Duration::from_secs(2),app.clone().oneshot(request("/api/v1/servers"))).await;
         let _=release.send(());blocker.await.unwrap();
         let response = tokio::time::timeout(Duration::from_secs(8),preview).await.unwrap().unwrap().unwrap();
         assert_eq!(response.status(),200);
@@ -41,6 +41,12 @@ fn w13_routes_get_preview_does_not_starve_single_connection_pool() {
         assert!(pending,"preview did not reach the blocked lookup worker");
         assert!(other.is_ok(),"routes.rs GET preview starved the next authenticated request");
         assert_eq!(other.unwrap().unwrap().status(),200);
+        assert_eq!(body["uncheckedTargetCount"], 0);
+        let edit = app.oneshot(request("/api/v1/servers/preview?settingsOnly=true")).await.unwrap();
+        assert_eq!(edit.status(), 200);
+        let edit: Value = serde_json::from_slice(&axum::body::to_bytes(edit.into_body(),1_000_000).await.unwrap()).unwrap();
+        assert_eq!(edit["preview"], expected);
+        assert!(edit.get("uncheckedTargetCount").is_none());
     });
 }
 
@@ -61,19 +67,26 @@ fn w13_view_releases_single_connection_before_optional_blocking_notices() {
             session_version:0, totp_enabled:false, requires_2fa:false,
             mfa_verified:true, expires_at:i64::MAX,
         };
+        let principal = session.into();
+        let edit = tokio::time::timeout(Duration::from_secs(1),
+            views::view(&db.state, &principal, "/reverse-proxy/notice/edit", &Default::default())).await;
         let state = db.state.clone();
-        let task = tokio::spawn(async move { views::view(&state, &(session).clone().into(), "/reverse-proxy/notice/edit", &Default::default()).await });
-        // The sole blocking worker is parked, so the view must wait at the notice boundary.
+        let task = tokio::spawn(async move { views::view(&state, &principal, "/reverse-proxy/notice", &Default::default()).await });
+        // Only the detail view reaches the preview worker, after releasing its connection.
         tokio::time::sleep(Duration::from_secs(1)).await;
         let pending = !task.is_finished();
         let available = tokio::time::timeout(Duration::from_secs(1), db.state.db.get()).await;
         let _ = release.send(());
         blocker.await.unwrap();
         let result = tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap().unwrap();
-        assert!(pending, "notice did not reach the blocked worker");
-        assert!(available.is_ok(), "the view held the only DB connection across its optional lookup");
+        let edit = edit.expect("editing must not wait for target checks").unwrap().unwrap();
+        assert!(edit.get("unresolvedTargets").is_none());
+        assert!(edit.get("uncheckedTargetCount").is_none());
+        assert!(pending, "the detail preview did not reach the blocked worker");
+        assert!(available.is_ok(), "the detail held the only DB connection across its lookups");
         assert_eq!(result["selfProxyNotice"], true);
-        assert_eq!(result["selfProxyUncheckedPaths"], json!(["/unchecked"]));
+        assert_eq!(result["uncheckedTargetCount"], 0);
+        assert!(result.get("selfProxyUncheckedPaths").is_none());
     });
 }
 

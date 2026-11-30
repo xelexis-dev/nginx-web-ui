@@ -230,7 +230,7 @@ async fn provider_switch_from_awaiting_dns_allows_retry() {
             .as_deref()
             .is_some_and(|s| s.contains("설정"))
     );
-    service::retry(&t.state, "provider-change", &actor())
+    service::retry(&t.state, "provider-change", &actor(), false)
         .await
         .unwrap();
     let queued:bool=t.client.query_one("SELECT EXISTS(SELECT 1 FROM certificate_jobs WHERE certificate_id='provider-change' AND kind='dns_auto' AND state='queued')",&[]).await.unwrap().get(0);

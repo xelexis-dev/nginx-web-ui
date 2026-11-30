@@ -568,7 +568,7 @@ async fn q3r1_legacy_session_starts_its_age_at_first_refresh_not_old_iat() {
     use josekit::jwe::{self, JweHeader, Dir};
     let db=test_db().await; insert_user(&db.client,UserRow::default(),None).await;
     let now=nwui_api::auth::principal::now_unix_ms()/1000;
-    let claims=json!({"id":"u1","sub":"u1","sv":3,"iat":now-31*86400,"exp":now+5*3600});
+    let claims=json!({"id":"u1","sub":"u1","sv":3,"jti":"legacy-jti","iat":now-31*86400,"exp":now+5*3600});
     let key=session::derive_key(auth_support::SECRET,session::COOKIE_NAME_PLAIN);
     let mut header=JweHeader::new();header.set_content_encryption(session::CONTENT_ENCRYPTION);header.set_key_id(session::key_id(&key));
     let token=jwe::serialize_compact(&serde_json::to_vec(&claims).unwrap(),&header,&Dir.encrypter_from_bytes(key).unwrap()).unwrap();
@@ -577,6 +577,8 @@ async fn q3r1_legacy_session_starts_its_age_at_first_refresh_not_old_iat() {
     let cookie=stored_cookie(&reply.set_cookies);
     let claims=session::decode(cookie.strip_prefix("authjs.session-token=").unwrap(),&[auth_support::SECRET],session::COOKIE_NAME_PLAIN,now).unwrap();
     assert!((claims["authTime"].as_i64().unwrap()-now).abs()<=2);
+    assert_eq!(claims["sessionId"], "legacy-jti");
+    assert_ne!(claims["jti"], "legacy-jti");
 }
 
 
@@ -608,4 +610,85 @@ async fn account_token_names_reject_controls_without_changing_existing_rows() {
     assert_eq!(db.client.query_one("SELECT name FROM access_tokens WHERE id='legacy'", &[]).await.unwrap().get::<_, String>(0), legacy);
     assert_eq!(db.client.query_one("SELECT count(*) FROM access_tokens", &[]).await.unwrap().get::<_, i64>(0), 1);
     assert!(audit_rows(&db.client, "token:issue").await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn restored_epoch_rejects_old_and_equal_version_cookies_under_kept_secrets() {
+    let numbered = "auth-db-test-numbered-secret";
+    let db = auth_support::test_db_with(&[("AUTH_SECRET_1", numbered)]).await;
+    user_with_password(&db, UserRow { role: "admin", ..Default::default() }).await;
+    let app = nwui_api::server::router(db.state.clone());
+    let now = nwui_api::auth::principal::now_unix_ms() / 1000;
+    let cookie = |key, sv, epoch: Option<uuid::Uuid>| {
+        let mut claims = json!({"id":"u1","sub":"u1","sv":sv});
+        if let Some(epoch) = epoch { claims["restoreEpoch"] = json!(epoch); }
+        let token = session::encode(claims.as_object().unwrap(), key, session::COOKIE_NAME_PLAIN, now, 3600).unwrap();
+        format!("{}={token}", session::COOKIE_NAME_PLAIN)
+    };
+    let probe = |cookie: String| request("GET", "/api/ui/v1/session").header("cookie", cookie).body(Body::empty()).unwrap();
+    let base_cookie = cookie(auth_support::SECRET, 3, None);
+    assert_eq!(send(&app, probe(base_cookie.clone())).await.status, StatusCode::OK);
+    let first = uuid::Uuid::new_v4();
+    db.client.execute("INSERT INTO app_settings(id,restore_epoch) VALUES('current',$1)", &[&first]).await.unwrap();
+    let bumped = 3 + (1 << 20);
+    db.client.execute("UPDATE users SET session_version=$1", &[&bumped]).await.unwrap();
+    for old in [base_cookie, cookie(numbered,3,None), cookie(numbered,bumped,None)] {
+        assert_eq!(send(&app, probe(old)).await.status, StatusCode::UNAUTHORIZED);
+    }
+    let login = post_form(&app, "/api/ui/v1/forms/login.loginAction", &login_body("u1@example.test", PASSWORD), None).await;
+    let first_cookie = stored_cookie(&login.set_cookies);
+    let (_, token) = first_cookie.split_once('=').unwrap();
+    let issued_at = nwui_api::auth::principal::now_unix_ms() / 1000;
+    let claims = session::decode(token, &[numbered], session::COOKIE_NAME_PLAIN, issued_at).unwrap();
+    assert_eq!(claims["restoreEpoch"], json!(first));
+    assert_eq!(send(&app, probe(first_cookie.clone())).await.status, StatusCode::OK);
+    let second = uuid::Uuid::new_v4();
+    db.client.execute("UPDATE app_settings SET restore_epoch=$1 WHERE id='current'", &[&second]).await.unwrap();
+    assert_eq!(send(&app, probe(first_cookie.clone())).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(post_form(&app, "/api/ui/v1/session/refresh", "", Some(&first_cookie)).await.status, StatusCode::UNAUTHORIZED);
+    for path in ["/api/ui/v1/admin/backups", "/api/ui/v1/admin/backups/proof", "/api/ui/v1/admin/backups/restore"] {
+        let req = request("GET", path).header("cookie", &first_cookie).body(Body::empty()).unwrap();
+        assert_eq!(send(&app, req).await.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let _ = post_form(&app, "/api/ui/v1/forms/session.signOut", "", Some(&first_cookie)).await;
+    assert_eq!(db.client.query_one("SELECT session_version FROM users WHERE id='u1'", &[]).await.unwrap().get::<_, i32>(0), bumped);
+    assert_eq!(send(&app, probe(cookie(numbered,bumped,Some(second)))).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn restore_acknowledgement_is_epoch_bound_idempotent_and_leaves_schedule_off() {
+    let db = test_db().await;
+    for (id, email) in [("u1","u1@example.test"),("u2","u2@example.test")] {
+        insert_user(&db.client, UserRow { id, email, role: "admin", ..UserRow::default() }, None).await;
+    }
+    let epoch = uuid::Uuid::new_v4();
+    db.client.execute("INSERT INTO app_settings(id,restore_epoch,restore_record) VALUES('current',$1,'{}')",&[&epoch]).await.unwrap();
+    let app = nwui_api::server::router(db.state.clone());
+    let ack = |id: &str, shown: uuid::Uuid| {
+        let token = session::encode(json!({"id":id,"sv":3,"restoreEpoch":epoch}).as_object().unwrap(),
+            auth_support::SECRET,session::COOKIE_NAME_PLAIN,nwui_api::auth::principal::now_unix_ms()/1000,3600).unwrap();
+        request("POST","/api/ui/v1/admin/backups/restore/acknowledge").header("origin",ORIGIN)
+            .header("cookie",format!("{}={token}",session::COOKIE_NAME_PLAIN)).header("content-type","application/json")
+            .body(Body::from(json!({"epoch":shown}).to_string())).unwrap()
+    };
+    let acknowledgement = ack("u1",epoch);
+    let record = send(&app, request("GET", "/api/ui/v1/admin/backups/restore")
+        .header("cookie", &acknowledgement.headers()["cookie"]).body(Body::empty()).unwrap()).await;
+    assert_eq!(record.status, StatusCode::OK);
+    assert_eq!(record.body["restore"].get("previousSchedule"), Some(&Value::Null));
+    let stale = send(&app, ack("u1",uuid::Uuid::new_v4())).await;
+    assert_eq!(stale.status,StatusCode::CONFLICT);
+    assert_eq!(stale.body["error"]["code"],"restore_refresh_needed");
+    let (first, second) = tokio::join!(send(&app,ack("u1",epoch)), send(&app,ack("u2",epoch)));
+    assert_eq!((first.status,second.status),(StatusCode::OK,StatusCode::OK));
+    let audits = audit_rows(&db.client,"backup:restore-acknowledge").await;
+    assert_eq!(audits.len(),1);
+    let row = db.client.query_one("SELECT restore_acknowledged_by,restore_acknowledged_at IS NOT NULL,enabled
+        FROM app_settings CROSS JOIN backup_settings WHERE id='current'",&[]).await.unwrap();
+    assert_eq!(row.get::<_,String>(0),audits[0].get::<_,String>(0));
+    assert!(row.get::<_,bool>(1));
+    assert!(!row.get::<_,bool>(2));
+    assert!(db.client.execute("UPDATE backup_settings SET enabled=true",&[]).await.is_err());
 }

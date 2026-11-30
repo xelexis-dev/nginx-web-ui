@@ -468,3 +468,58 @@ async fn pairing_sends_one_current_version_and_rejects_cross_major_before_auth()
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn rendered_diff_refreshes_old_metadata_and_generic_404_is_unavailable() {
+    use axum::{Json, Router, http::StatusCode, routing::get};
+    use nwui_api::{auth::principal::SessionPrincipal, nodes::{client::NodeHttp, views}};
+    use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+
+    let version = Arc::new(Mutex::new("2.2.1"));
+    let probes = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let remote = Router::new()
+        .route("/api/v1/info", get({
+            let version = version.clone();
+            let probes = probes.clone();
+            move || {
+                let version = *version.lock().unwrap();
+                probes.fetch_add(1, Ordering::SeqCst);
+                async move { ([("x-node-version", version)], Json(json!({"semver":version,"instanceId":"bound"}))) }
+            }
+        }))
+        .route("/api/v1/pending/rendered-diff", get({
+            let reads = reads.clone();
+            move || {
+                let read = reads.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if read == 0 { (StatusCode::NOT_FOUND, Json(json!(null))) }
+                    else { (StatusCode::OK, Json(json!({"status":"busy"}))) }
+                }
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let db = auth_support::test_db().await;
+    let mut state = db.state.clone();
+    state.node_http = NodeHttp::new("2.3.0", &state.config).unwrap();
+    let sealed = state.secrets.seal("fixture-token").unwrap();
+    db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+        VALUES('n','test node',$1,$2,'viewer','bound','2.2.1')", &[&format!("http://{address}"), &sealed]).await.unwrap();
+    let principal = SessionPrincipal { user_id:"viewer".into(), email:None, name:None, role:Role::Viewer,
+        session_version:0, totp_enabled:false, requires_2fa:false, mfa_verified:true, expires_at:i64::MAX }.into();
+    let query = Default::default();
+    let request = || views::view(&state, &principal, "/nodes/n/apply/rendered-diff", &query);
+    assert_eq!(request().await.unwrap().unwrap()["status"], "node_too_old");
+    assert_eq!(probes.load(Ordering::SeqCst), 1);
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    *version.lock().unwrap() = "2.3.0";
+    assert_eq!(request().await.unwrap().unwrap()["status"], "unavailable");
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+    assert_eq!(request().await.unwrap().unwrap()["status"], "busy");
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+    server.abort();
+}

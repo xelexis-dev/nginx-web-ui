@@ -1,0 +1,179 @@
+.restoreSteps {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+.guideStep {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-3);
+}
+
+.guideStep > h3,
+.exportGroup > h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-weight: var(--fw-semibold);
+}
+
+.guideStep > p,
+.prose {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+div.prose {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.prose p {
+  margin: 0;
+}
+
+.prose strong,
+.scheduleTime {
+  font-weight: var(--fw-medium);
+  color: var(--text-1);
+}
+
+.prose ul,
+ul.prose {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+}
+
+.guideStep .guideHint {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.exportGroup {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.exportGroup h2,
+.exportGroup p {
+  margin: 0;
+}
+
+.holdActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.holdName,
+.holdTxt {
+  overflow-wrap: anywhere;
+}
+
+.holdTxt {
+  display: block;
+  width: fit-content;
+}
+
+.holdHint {
+  margin: var(--sp-4) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.restoreNoticeList {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  margin-block-start: var(--sp-2);
+  padding-inline-start: var(--sp-5);
+}
+
+.heldSurface {
+  scroll-margin-top: calc(var(--shell-topbar-height, var(--size-topbar)) + var(--sp-4));
+}
+
+.restoreNoticeList strong {
+  color: var(--text-1);
+  font-weight: var(--fw-medium);
+}
+
+.restoreNotice {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+@media (max-width: 768px) {
+  .holdActions {
+    justify-content: flex-start;
+  }
+}
+
+.bannerQualifier {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.keyListNote {
+  margin: var(--sp-4) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.panes {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.passwordHint {
+  margin: 0;
+  align-self: end;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.storageNote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  color: var(--text-2);
+}
+.storageNote > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.factQualifier {
+  display: block;
+  margin-block-start: var(--sp-0-5);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.cellValue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.cellQualifier {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: var(--fw-regular);
+}

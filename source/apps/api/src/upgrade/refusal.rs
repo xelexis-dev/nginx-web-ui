@@ -51,6 +51,7 @@ pub(super) fn unrecorded_branch(db:&Path)->(super::Branch,Outcome){
 /// 2.0.1 F10: a storage-permission refusal names the path, condition and host command itself.
 fn next_action(error:&StepError)->String {
     match (error.code,error.detail.as_deref()) {
+        ("restore_incomplete",_)=>"미완료 복원 볼륨을 보존하고 새 빈 볼륨 두 개로 백업에서 다시 복원하세요.".into(),
         ("requires_2_0_first",_)=>"같은 볼륨을 그대로 연결해 2.0.3에서 이전을 마친 뒤 최신 2.x로 올리세요.".into(),
         ("storage_permissions",Some(detail)) if !detail.is_empty()=>detail.chars().filter(|c|!c.is_control()).take(2048).collect(),
         _=>"원인을 해결한 뒤 컨테이너를 다시 시작하면 다시 확인합니다.".into(),

@@ -88,3 +88,18 @@ it("orders ACME actions before delete and keeps edit last", () => {
   const controls = elements(row.props.children as ReactNode).filter(element => element.type === Button || element.props.href === props.editHref);
   expect(controls.map(element => element.props.children)).toEqual(["지금 갱신", "삭제", "설정 수정"]);
 });
+
+it.each([
+  ["failed", "DNS 확인 없이 다시 발급"],
+  ["issued", "DNS 확인 없이 갱신"],
+] as const)("offers one-attempt DNS skip beside the regular %s action", (status, label) => {
+  const buttons = (stopped: boolean) => {
+    hooks.cursor = 0;
+    return elements(CertificateDetailActions({ ...props, source: "acme", status, dnsCheckStopReason: stopped ? "DNS 확인에서 멈췄습니다." : null }))
+      .filter((element) => element.type === Button);
+  };
+  expect(buttons(false).some(({ props }) => props.name === "skipDnsCheck")).toBe(false);
+  const [primary, skip] = buttons(true);
+  expect(primary?.props.name).toBeUndefined();
+  expect(skip?.props).toMatchObject({ name: "skipDnsCheck", value: "true", variant: "secondary", children: label });
+});

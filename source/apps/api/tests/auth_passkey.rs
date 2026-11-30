@@ -691,6 +691,9 @@ async fn chromium_es256_and_rs256_enroll_and_sign_in_without_password_or_second_
                 principal::now_unix_ms(),
             )
             .unwrap();
+        let epoch = uuid::Uuid::new_v4();
+        db.client.execute("INSERT INTO app_settings(id,restore_epoch) VALUES('current',$1)
+            ON CONFLICT (id) DO UPDATE SET restore_epoch=$1", &[&epoch]).await.unwrap();
         let c = signin_cookie(&db, &f, &f["assertionChallenge"], "assertion");
         let reply = call_host(
             &app(&db),
@@ -728,6 +731,7 @@ async fn chromium_es256_and_rs256_enroll_and_sign_in_without_password_or_second_
         .unwrap();
         assert_eq!(claims["mfaVerified"], true);
         assert_eq!(claims["sv"], 4);
+        assert_eq!(claims["restoreEpoch"], json!(epoch));
         let rows = audit_rows(&db.client, "login").await;
         assert_eq!(rows.len(), 1);
         assert_eq!(
@@ -1838,4 +1842,49 @@ async fn not_enrolled_factor_reset_keeps_tokens() {
     assert_eq!(reset_factor(&db).await.status,409);
     assert!(!owner_token_revoked(&db).await);
     assert!(audit_rows(&db.client,"token:revoke").await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn backup_passkey_assertion_is_bound_to_the_admin_session_and_command() {
+    let db = test_db().await;
+    let hash = password::hash_password(PASSWORD).unwrap();
+    user(&db, "owner", "admin", Some(&hash)).await;
+    let fixture = vector("es256");
+    assert_eq!(enroll(&db, &fixture, "owner").await.status, 200);
+    let app = app(&db);
+    let browser = cookie("owner", 4, false);
+    let host = fixture_host(&fixture);
+    let origin = fixture["origin"].as_str().unwrap();
+    let post = |path: &str, cookie: &str, input: Value| {
+        app.clone().oneshot(
+            Request::post(path)
+                .header("host", host)
+                .header("origin", origin)
+                .header("cookie", cookie)
+                .header("content-type", "application/json")
+                .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))))
+                .body(Body::from(input.to_string())).unwrap(),
+        )
+    };
+    let issue = "/api/ui/v1/admin/backups/proof";
+    let rotate = "/api/ui/v1/admin/backups/keys/rotate";
+    let command = json!({"action": "rotate"});
+    let started = post(issue, &browser, json!({"method":"passkey_start","command":command})).await.unwrap();
+    assert_eq!(started.status(), 200);
+    let started: Value = serde_json::from_slice(&axum::body::to_bytes(started.into_body(), 1<<20).await.unwrap()).unwrap();
+    assert_eq!(started["publicKey"]["userVerification"], "required");
+    let id: uuid::Uuid = started["id"].as_str().unwrap().parse().unwrap();
+    db.client.execute("UPDATE backup_operation_proofs SET challenge=$2 WHERE id=$1",
+        &[&id, &bytes(&fixture["assertionChallenge"])]).await.unwrap();
+    let finish = json!({"method":"passkey_finish","command":command,"challengeId":id,"credential":fixture["assertion"].to_string()});
+    assert_eq!(post(issue, &cookie("owner", 4, false), finish.clone()).await.unwrap().status(), 403);
+    let mut wrong = finish.clone();
+    wrong["command"] = json!({"action":"delete","id":uuid::Uuid::new_v4()});
+    assert_eq!(post(issue, &browser, wrong).await.unwrap().status(), 403);
+    let proved = post(issue, &browser, finish.clone()).await.unwrap();
+    assert_eq!(proved.status(), 200);
+    assert_eq!(post(issue, &browser, finish).await.unwrap().status(), 403);
+    let proved: Value = serde_json::from_slice(&axum::body::to_bytes(proved.into_body(), 1<<20).await.unwrap()).unwrap();
+    assert_eq!(post(rotate, &browser, json!({"proofId":proved["id"]})).await.unwrap().status(), 202);
 }

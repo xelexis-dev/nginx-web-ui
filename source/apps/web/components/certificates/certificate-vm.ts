@@ -1,5 +1,45 @@
 /** Safe issuance-log fields used by certificate presentation. */
-type IssueLogEntry = { at: string; level: "info" | "error"; msg: string };
+export type IssueLogEntry = { at: string; level: "info" | "error"; msg: string; detail?: unknown };
+import type { components } from "@repo/contracts";
+
+export type AcmeAccount = components["schemas"]["CertificateAcmeAccount"];
+
+export function readAcmeAccount(account?: AcmeAccount | null): AcmeAccount | null {
+  if (account == null) return null;
+  const { email, ca, directoryHost, recordedAt } = account;
+  if (ca !== "production" && ca !== "staging" && ca !== "custom") {
+    throw new TypeError("인증서 ACME 계정 종류가 올바르지 않습니다.");
+  }
+  readInstant(readText(recordedAt, "acmeAccount.recordedAt"));
+  return {
+    email: readText(email, "acmeAccount.email"),
+    ca,
+    directoryHost: directoryHost === undefined ? undefined : readText(directoryHost, "acmeAccount.directoryHost"),
+    recordedAt,
+  };
+}
+
+function stoppedDnsDetail(entries: readonly IssueLogEntry[], lastError: string | null) {
+  if (!lastError || entries.at(-1)?.msg !== lastError) return null;
+  return [...entries].reverse().find(({ detail }) =>
+    typeof detail === "object" && detail !== null
+    && "schemaVersion" in detail && detail.schemaVersion === 1
+    && "kind" in detail && detail.kind === "dnsCheck"
+    && "stopped" in detail && detail.stopped === true
+  )?.detail;
+}
+
+export function dnsCheckStopped(entries: readonly IssueLogEntry[], lastError: string | null): boolean {
+  return Boolean(stoppedDnsDetail(entries, lastError));
+}
+
+export function stoppedDnsNames(entries: readonly IssueLogEntry[], lastError: string | null): string[] {
+  const detail = stoppedDnsDetail(entries, lastError);
+  if (!detail || typeof detail !== "object" || !("names" in detail) || !Array.isArray(detail.names)) return [];
+  return detail.names.flatMap((item: unknown) => item !== null && typeof item === "object"
+    && "classification" in item && item.classification === "none"
+    && "name" in item && typeof item.name === "string" ? [item.name] : []);
+}
 import type { NodeActionState } from "@/lib/node-action-state";
 
 /**
@@ -342,6 +382,9 @@ export interface CertificateDetailVM {
   failureCount: number;
   lastError: string | null;
   issueLog: IssueLogLineVM[];
+  acmeAccount?: AcmeAccount | null;
+  dnsCheckStopped?: boolean;
+  stoppedDnsNames?: string[];
   dnsOrder: DnsOrderVM | null;
   linkedServers: LinkedServerVM[];
 }

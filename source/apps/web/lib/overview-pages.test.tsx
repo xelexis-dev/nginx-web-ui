@@ -1,6 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-const mocks = vi.hoisted(() => ({ read: vi.fn(), optional: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), optional: vi.fn(), readSession: vi.fn(), apiRead: vi.fn() }));
+vi.mock("@/lib/api-client", async (original) => ({
+  ...await original<typeof import("@/lib/api-client")>(),
+  readSession: mocks.readSession,
+  apiRead: mocks.apiRead,
+}));
 vi.mock("@/lib/api-page", () => ({ readPageView: mocks.read }));
 vi.mock("@/lib/optional-read", () => ({ readOptionalView: mocks.optional }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -14,6 +19,7 @@ import History from "@/app/(app)/history/page";
 import HistoryDetail from "@/app/(app)/history/[id]/page";
 beforeEach(() => vi.clearAllMocks());
 it("dashboard renders API counts and unavailable metrics without database access; secondary panels fail on their own", async () => {
+  mocks.readSession.mockResolvedValue({ user: { role: "viewer" } });
   mocks.read.mockResolvedValue({ email:"viewer@example.test",serverTotal:7,serverActive:3,streamTotal:2,streamActive:1,audit24h:1200,metrics:null });
   const servers = { canWrite:false, canApply:false, upstreams:[], servers:[{ id:"s1", serverName:"api.example.test", listen:80, enabled:true, upstreamId:null, certificateId:null, config:{ proxyPass:"http://10.0.0.1:3000" } }], pending:{ count:0, hasBaseline:true, diff:{ servers:[], streams:[], upstreams:[], hasChanges:false } } };
   const byPath: Record<string, unknown> = {
@@ -27,6 +33,7 @@ it("dashboard renders API counts and unavailable metrics without database access
   const html=renderToStaticMarkup(await Dashboard());
   // The required read is the dashboard view, once; the rest are secondary reads of existing views.
   expect(mocks.read).toHaveBeenCalledExactlyOnceWith("/");
+  expect(mocks.apiRead).not.toHaveBeenCalled();
   expect(mocks.optional.mock.calls.map((c) => c[0]).sort()).toEqual(["/audit", "/certificates", "/history", "/nodes", "/reverse-proxy"]);
   expect(html).toContain("3 / 7");expect(html).toContain("1,200");expect(html).toContain("nginx 수치를 아직 수집하지 못했습니다");
   // Server status: saved-config basis, the no-problem label is 활성 (not 정상), a viewer gets no 새 서버.

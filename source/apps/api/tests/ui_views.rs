@@ -278,3 +278,154 @@ async fn paired_node_history_view_preserves_snapshot_and_comparison_states() {
     assert_eq!(unreachable["nodeError"]["failure"]["kind"], "unreachable");
     assert_eq!(unreachable["nodeError"]["retryHref"], path);
 }
+
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn reverse_proxy_list_echoes_only_applied_filters() {
+    let db = test_db().await;
+    insert_user(&db.client, UserRow::default(), None).await;
+    db.client.batch_execute(
+        "INSERT INTO nginx_servers(id,server_name,listen,config,enabled)
+         VALUES('one','main.test WWW.test.',8080,'{}',false),('two','www.test',8081,'{}',true);"
+    ).await.unwrap();
+    let claims = json!({"id":"u1","sv":3});
+    for (query, status, ids, echo) in [
+        ("", 200, &["one", "two"][..], None),
+        ("&serverName=www.test&port=8081", 200, &["two"], Some(json!({"serverName":"www.test","port":8081}))),
+        ("&serverName=missing.test", 200, &[], Some(json!({"serverName":"missing.test"}))),
+        ("&port=8080&port=8081", 400, &[], None),
+    ] {
+        let url = format!("/api/ui/v1/views?path=%2Freverse-proxy{query}");
+        let reply = request(&db, &url, Some(claims.clone())).await;
+        assert_eq!(reply.status(), status);
+        let body:serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(reply.into_body(), 1 << 20).await.unwrap()).unwrap();
+        assert_eq!(body.get("filter"), echo.as_ref());
+        if status == 200 {
+            let mut actual = body["servers"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>();
+            actual.sort_unstable();
+            assert_eq!(actual, ids);
+            assert!(body["pending"].is_object());
+        } else {
+            assert_eq!(body["error"]["code"], "invalid_query");
+            assert!(body["error"]["fieldErrors"]["port"].is_string());
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL and a temporary nginx access log"]
+async fn recent_clients_uses_applied_server_name_and_ports_with_a_read_only_session() {
+    use chrono::Utc;
+    let directory = tempfile::tempdir().unwrap();
+    let access_log = directory.path().join("access.log");
+    let path = "/api/ui/v1/views?path=%2Freverse-proxy%2Fs%2Frecent-clients";
+    let db = test_db_with(&[("NGINX_ACCESS_LOG", access_log.to_str().unwrap())]).await;
+    insert_user(&db.client, UserRow { role: "viewer", ..UserRow::default() }, None).await;
+    db.client.batch_execute(
+        "INSERT INTO nginx_servers(id, server_name, listen) VALUES('s','saved.test',8080);
+         INSERT INTO applied_config(id,data) VALUES ('current','{\"servers\":[
+           {\"id\":\"s\",\"serverName\":\".applied.test\",\"listen\":80,\"enabled\":true}
+         ]}');"
+    ).await.unwrap();
+    let stamp = Utc::now().format("%d/%b/%Y:%H:%M:%S %z");
+    std::fs::write(&access_log, format!(
+        "192.0.2.1 - - [{stamp}] \"GET / HTTP/2.0\" 200 48 \"-\" \"fixture\" \"other.test\" nv=1 rt=0.000 rid=00000000000000000000000000000000 sn=applied.test sp=80 peer=192.0.2.50 us=- uct=- urt=- ua=-\n"
+    )).unwrap();
+
+    assert_eq!(request(&db, path, None).await.status(), StatusCode::UNAUTHORIZED);
+    let claims = json!({"id":"u1","sv":3});
+    let response = request(&db, path, Some(claims.clone())).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body = recent_body(response).await;
+    assert_eq!(body["basis"], json!({"name":"applied.test","ports":[80]}));
+    assert_eq!(body["savedBasis"], json!({"name":"saved.test","ports":[8080]}));
+    assert_eq!(body["clients"][0]["address"], "192.0.2.1");
+    assert_eq!(body["clients"][0]["peers"], json!(["192.0.2.50"]));
+    let doc: serde_json::Value = serde_json::from_str(include_str!("../../../packages/contracts/openapi.json")).unwrap();
+    let schema = json!({"$ref":"#/components/schemas/RecentClients","components":doc["components"]});
+    let checker = jsonschema::draft202012::options().build(&schema).unwrap();
+    assert!(checker.is_valid(&body), "{body}");
+
+    db.client.execute("UPDATE applied_config SET data='{}',updated_at=now() WHERE id='current'", &[]).await.unwrap();
+    let body = recent_body(request(&db, path, Some(claims)).await).await;
+    assert_eq!(body["reason"], "not_found");
+    assert_eq!(body["savedBasis"], json!({"name":"saved.test","ports":[8080]}));
+    assert!(checker.is_valid(&body), "{body}");
+}
+
+async fn recent_body(response: axum::response::Response) -> serde_json::Value {
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL and a mock paired node"]
+async fn recent_clients_relays_only_to_supported_nodes_and_differentiates_missing_servers() {
+    use axum::{Json, Router, extract::State, http::{HeaderMap, HeaderValue, Uri}, response::IntoResponse};
+    use std::sync::{Arc, Mutex};
+    struct Node {
+        version: Option<&'static str>,
+        server_present: bool,
+        calls: Vec<String>,
+    }
+    let node = Arc::new(Mutex::new(Node { version: Some("2.2.1"), server_present: false, calls: vec![] }));
+    let app = Router::new().fallback(
+        |State(node): State<Arc<Mutex<Node>>>, uri: Uri, headers: HeaderMap| async move {
+            assert_eq!(headers["x-gateway-version"], "2.3.0");
+            assert_eq!(headers["authorization"], "Bearer fixture-only");
+            let mut node = node.lock().unwrap();
+            node.calls.push(uri.path().into());
+            let mut headers = HeaderMap::new();
+            if let Some(version) = node.version {
+                headers.insert("x-node-version", HeaderValue::from_static(version));
+            }
+            let (status, body) = match uri.path() {
+                "/api/v1/info" => (StatusCode::OK, json!({"instanceId":"target-instance","semver":node.version})),
+                "/api/v1/servers/s/recent-clients" if node.server_present => (
+                    StatusCode::OK,
+                    json!({"basis":{"name":"node.test","ports":[443]},"savedBasis":null,"status":"unavailable","nodeVersion":null,"reason":"no_log"}),
+                ),
+                _ => (StatusCode::NOT_FOUND, json!({"error":{"code":"not_found"}})),
+            };
+            (status, headers, Json(body)).into_response()
+        }
+    ).with_state(node.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let mut db = test_db().await;
+    db.state.node_http = nwui_api::nodes::client::NodeHttp::new("2.3.0", &db.state.config).unwrap();
+    insert_user(&db.client, UserRow { role: "viewer", ..UserRow::default() }, None).await;
+    let sealed = db.state.secrets.seal("fixture-only").unwrap();
+    db.client.execute(
+        "INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+         VALUES('n','Target',$1,$2,'viewer','target-instance','2.2.1')",
+        &[&address, &sealed],
+    ).await.unwrap();
+    let path = "/api/ui/v1/views?path=%2Fnodes%2Fn%2Freverse-proxy%2Fs%2Frecent-clients";
+    let query = || async { recent_body(request(&db, path, Some(json!({"id":"u1","sv":3}))).await).await };
+    let calls = || std::mem::take(&mut node.lock().unwrap().calls);
+    assert_eq!(query().await["reason"], "node_too_old");
+    assert_eq!(calls(), ["/api/v1/info"]);
+
+    node.lock().unwrap().version = Some("2.3.0");
+    assert_eq!(query().await["reason"], "not_found");
+    assert_eq!(calls(), ["/api/v1/info", "/api/v1/servers/s/recent-clients"]);
+
+    db.client.execute("UPDATE nodes SET last_version='2.3.0' WHERE id='n'", &[]).await.unwrap();
+    node.lock().unwrap().server_present = true;
+    assert_eq!(query().await["basis"]["name"], "node.test");
+    assert_eq!(calls(), ["/api/v1/servers/s/recent-clients"]);
+
+    node.lock().unwrap().server_present = false;
+    node.lock().unwrap().version = Some("2.2.1");
+    assert_eq!(query().await["reason"], "node_too_old");
+    assert_eq!(calls(), ["/api/v1/servers/s/recent-clients"]);
+
+    node.lock().unwrap().version = None;
+    assert_eq!(query().await["reason"], "unreadable");
+    assert_eq!(calls(), ["/api/v1/servers/s/recent-clients"]);
+    server.abort();
+}

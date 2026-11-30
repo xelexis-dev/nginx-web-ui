@@ -113,3 +113,19 @@
   width: 480px;
   max-width: 100%;
 }
+
+.dnsStopNotice {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.accountNote {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.restoreTxt {
+  overflow-wrap: anywhere;
+}

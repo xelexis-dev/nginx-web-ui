@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { IconButton } from "./button";
 import { Icon } from "./icon";
 import styles from "./modal.module.css";
@@ -15,6 +16,8 @@ export const modalTargetClassName = styles.target;
  */
 export interface ModalProps {
   open: boolean;
+  /** Mount outside a table cell or another ancestor that styles the dialog. */
+  portal?: boolean;
   size?: "default" | "review";
   dismissible?: boolean;
   onClose: () => void;
@@ -22,21 +25,30 @@ export interface ModalProps {
   /** Optional semantic warning for risky or destructive actions; informational dialogs omit it. */
   icon?: "warning" | "danger";
   description?: ReactNode;
+  /** Controls fixed beneath the review title and description. */
+  headerEnd?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
 }
 
+const subscribe = () => () => {};
+const getDocumentBody = () => document.body;
+const noPortal = () => null;
+
 export function Modal({
   open,
+  portal = false,
   size = "default",
   dismissible = true,
   onClose,
   title,
   icon,
   description,
+  headerEnd,
   children,
   footer,
 }: ModalProps) {
+  const portalTarget = useSyncExternalStore(subscribe, portal ? getDocumentBody : noPortal, noPortal);
   const ref = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -62,16 +74,16 @@ export function Modal({
     if (body.nextElementSibling) observer.observe(body.nextElementSibling);
     for (const child of body.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [open, children]);
+  }, [open, children, portalTarget]);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
-  }, [open]);
+  }, [open, portalTarget]);
 
-  return (
+  const dialog = (
     <dialog
       ref={ref}
       className={styles.dialog}
@@ -126,6 +138,7 @@ export function Modal({
         >
           <Icon name="close" />
         </IconButton>
+        {headerEnd ? <div className={styles.headerEnd}>{headerEnd}</div> : null}
       </div>
       <div
         ref={bodyRef}
@@ -137,4 +150,5 @@ export function Modal({
       {footer ? <div className={styles.footer}>{footer}</div> : null}
     </dialog>
   );
+  return portal ? portalTarget && createPortal(dialog, portalTarget) : dialog;
 }

@@ -5,6 +5,15 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
         let args=std::env::args().skip(2).collect::<Vec<_>>();
         return Ok(nwui_api::upgrade::fdholder_passback(&args));
     }
+    if let [_, action, scope, leaf] = std::env::args().collect::<Vec<_>>().as_slice() {
+        if action == "access-probe" && scope == "backup" {
+            return Ok(if nwui_api::backup::check_access_probe(leaf).is_ok() {
+                std::process::ExitCode::SUCCESS
+            } else {
+                std::process::ExitCode::FAILURE
+            });
+        }
+    }
     // Docker HEALTHCHECK: decided before any configuration is read, because the runtime
     // secrets that configuration requires are not in the healthcheck's environment.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
@@ -33,6 +42,8 @@ async fn run() -> anyhow::Result<()> {
         Some("access-probe") => return nwui_api::nonroot::access_probe::run().await.map_err(Into::into),
         Some("auto-status") => std::process::exit(nwui_api::upgrade::auto_status(&args[1..]).await),
         Some("upgrade-runner") => return nwui_api::upgrade::run().await.map_err(Into::into),
+        Some("backup-service") => return nwui_api::backup::run_service().await,
+        Some("backup") => std::process::exit(i32::from(nwui_api::backup::run_cli(&args[1..]).await)),
         Some("publisher") => return publisher_result(nwui_api::publisher::run().await),
         Some("gate-outcome") => {
             let selection = nwui_api::upgrade::read_selection()?;

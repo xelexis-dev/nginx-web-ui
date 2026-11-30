@@ -102,6 +102,48 @@ pub fn parse_access_line(line: &str) -> Option<AccessEntry> {
     })
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+pub struct AccessSuffix<'a> {
+    pub rt: &'a str,
+    pub rid: &'a str,
+    pub sn: &'a str,
+    pub sp: u16,
+    pub peer: Option<&'a str>,
+    pub us: Option<&'a str>,
+    pub uct: Option<&'a str>,
+    pub urt: Option<&'a str>,
+    pub ua: Option<&'a str>,
+}
+
+pub(super) fn access_suffix_text(line: &str) -> Option<&str> {
+    let (end, _) = line.match_indices('"').nth(7)?;
+    Some(&line[end + 1..])
+}
+
+pub fn parse_access_suffix(line: &str) -> Option<AccessSuffix<'_>> {
+    static SUFFIX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\A nv=1 rt=([0-9]+\.[0-9]{3}) rid=([a-f0-9]{32}) sn=([^\s="]*) sp=([0-9]+) peer=([^\s="]+) us=([^="\r\n]+) uct=([^="\r\n]+) urt=([^="\r\n]+) ua=([^"\r\n]+)\z"#).unwrap()
+    });
+    let captures = SUFFIX.captures(access_suffix_text(line)?)?;
+    let field = |index| captures.get(index).unwrap().as_str();
+    let optional = |index| {
+        let value = field(index);
+        (value != "-").then_some(value)
+    };
+    let sp = field(4).parse().ok().filter(|port| *port != 0)?;
+    Some(AccessSuffix {
+        rt: field(1),
+        rid: field(2),
+        sn: field(3),
+        sp,
+        peer: optional(5),
+        us: optional(6),
+        uct: optional(7),
+        urt: optional(8),
+        ua: optional(9),
+    })
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Counts {
     pub requests: i64,
@@ -194,4 +236,42 @@ pub fn parse_stub_status(text: &str) -> Option<NginxMetrics> {
         writing: c[6].parse().ok()?,
         waiting: c[7].parse().ok()?,
     })
+}
+
+#[cfg(test)]
+mod suffix_tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn shared_suffix_vectors_keep_the_combined_metrics_prefix() {
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../../packages/presentation/src/nginx/access-log.cases.json"
+        )).unwrap();
+        let mut counts = Vec::new();
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let line = case["line"].as_str().unwrap();
+            assert_eq!(serde_json::to_value(parse_access_suffix(line)).unwrap(), case["expected"], "{name}");
+            let e = parse_access_line(line).expect(name);
+            assert_eq!(e.host, if name == "6-quote combined" { "__no_host_field__" } else { "example.test" });
+            counts.push((e.time_ms, e.status, e.bytes_sent));
+        }
+        assert!(counts.windows(2).all(|pair| pair[0] == pair[1]));
+    }
+
+    #[test]
+    fn deployed_format_keeps_exactly_eight_prefix_quotes_and_appends_unquoted_values() {
+        let config = include_str!("../../../../docker/nginx.conf");
+        let (_, tail) = config.split_once("log_format combined_host ").unwrap();
+        let format: String = tail.split_once(';').unwrap().0.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(format.matches('"').count(), 8);
+        assert_eq!(format, concat!(
+            "$remote_addr - $remote_user [$time_local] \"$request\" ",
+            "$status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" \"$host\" ",
+            "nv=1 rt=$request_time rid=$request_id sn=$server_name sp=$server_port ",
+            "peer=$realip_remote_addr us=$upstream_status uct=$upstream_connect_time ",
+            "urt=$upstream_response_time ua=$upstream_addr"
+        ));
+    }
 }

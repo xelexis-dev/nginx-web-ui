@@ -7,7 +7,7 @@ use crate::{
     },
     contracts::FormResult,
     error::ApiError,
-    http_policy::read_form,
+    http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
     state::AppState,
 };
@@ -185,12 +185,12 @@ async fn form(
         .next()
         .unwrap_or("")
         .to_owned();
-    let input = read_form(request).await?;
+    let detailed = session.is_token();
+    let input = read_control_form(request, detailed).await?;
     if !input.args.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_arguments",
-            "잘못된 요청입니다.",
+        return Err(form_arity_error(
+            ApiError::new(StatusCode::BAD_REQUEST, "invalid_arguments", "잘못된 요청입니다."),
+            &command, &[0], detailed,
         ));
     }
     let actor = session.actor(&ctx);

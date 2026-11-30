@@ -100,7 +100,7 @@ it("mirrors every real page in every shell, without slot catch-alls or extra pag
     }
   }
   expect(Object.keys(breadcrumbRoutes).sort()).toEqual(patterns.sort());
-  expect(patterns).toHaveLength(91);
+  expect(patterns).toHaveLength(102);
 });
 
 const modules = import.meta.glob("../app/**/page.tsx");
@@ -110,6 +110,7 @@ const params = {
   cid: "cert-1",
   upstreamId: "upstream-1",
   streamId: "stream-1",
+  action: "download",
   logId: "log-1",
 };
 const query = {
@@ -282,5 +283,23 @@ it("renders the separate password page breadcrumb without any data read", async 
   expect(html).toContain('href="/account"');
   expect(html).toContain('aria-current="page"');
   expect(html).toContain("비밀번호 변경");
+  expect(state.reads).toEqual([]);
+});
+
+it.each([
+  ["/admin/backups/keys/[id]", null],
+  ["/admin/backups/keys/[id]/export", "내보내기"],
+  ["/admin/backups/keys/[id]/retire", "폐기"],
+] as const)("uses the visible backup key ID for %s without an API read", async (pattern, action) => {
+  const id = "3894a104-689c-4388-875d-17b13d8206ed";
+  const html = renderToStaticMarkup(
+    await renderBreadcrumbs(pattern, { params: Promise.resolve({ id }) }),
+  );
+  if (action) {
+    expect(html).toContain(`<a title="${id}" href="/admin/backups/keys/${id}">${id}</a>`);
+    expect(html).toContain(`aria-current="page" title="${action}">${action}</span>`);
+  } else {
+    expect(html).toContain(`aria-current="page" title="${id}">${id}</span>`);
+  }
   expect(state.reads).toEqual([]);
 });

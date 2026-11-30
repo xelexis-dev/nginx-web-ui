@@ -7,13 +7,64 @@ use crate::{
         principal::{UserPrincipal, db_unavailable},
         rbac::Action,
     },
-    control::pending::{diff_config, snapshot_from_value},
+    control::{pending::{diff_config, snapshot_from_value}, server_filter::ServerFilter},
     error::ApiError,
     state::AppState,
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 use tokio::time::Instant;
+
+use crate::observability::recent_clients::{Reason, RecentClients};
+
+fn supports_recent_clients(version: Option<&str>) -> Option<bool> {
+    let version = crate::auth::node_version::parse_semver(version?)?;
+    Some((version.major, version.minor) >= (2, 3))
+}
+
+fn recent_clients_failure(kind: FailureKind, version: Option<String>) -> RecentClients {
+    let reason = match (supports_recent_clients(version.as_deref()), kind) {
+        (Some(false), _) => Reason::NodeTooOld,
+        (Some(true), FailureKind::NotFound) => Reason::NotFound,
+        _ => Reason::Unreadable,
+    };
+    RecentClients::unavailable(reason, version)
+}
+
+async fn recent_clients(
+    state: &AppState,
+    session: &UserPrincipal,
+    node_id: &str,
+    id: &str,
+) -> Result<RecentClients, ApiError> {
+    let mut access = match service::resolve(state, session, node_id, Action::ConfigRead).await {
+        Err(error) if error.status == axum::http::StatusCode::NOT_FOUND =>
+            return Ok(RecentClients::unavailable(Reason::NotFound, None)),
+        result => result?,
+    };
+    if supports_recent_clients(access.target.node_version.as_deref()) != Some(true) {
+        let result = state.node_http.negotiate_info(
+            &state.secrets, &access.target, &access.node.instance_id,
+        ).await;
+        match result {
+            NodeResult::Success { node_version, .. } if supports_recent_clients(node_version.as_deref()) == Some(true) =>
+                access.target.node_version = node_version,
+            NodeResult::Success { node_version, .. } =>
+                return Ok(recent_clients_failure(FailureKind::NodeError, node_version)),
+            NodeResult::Failure { kind, node_version, .. } =>
+                return Ok(recent_clients_failure(kind, node_version)),
+        }
+    }
+    let path = format!("/api/v1/servers/{}/recent-clients", segment(id));
+    let result = state.node_http.call(
+        &state.secrets, &access.target, reqwest::Method::GET, &path, None, client::DEFAULT_TIMEOUT,
+    ).await;
+    Ok(match result {
+        NodeResult::Success { value, .. } => serde_json::from_value(value)
+            .unwrap_or_else(|_| RecentClients::unavailable(Reason::Unreadable, None)),
+        NodeResult::Failure { kind, node_version, .. } => recent_clients_failure(kind, node_version),
+    })
+}
 
 fn visible_node(mut node: service::NodeView, session: &UserPrincipal) -> service::NodeView {
     if !session.can(Action::ConfigWrite) && !session.can(Action::UserManage) {
@@ -29,12 +80,25 @@ pub async fn view(
     path: &str,
     query: &BTreeMap<String, String>,
 ) -> Result<Option<Value>, ApiError> {
+    view_with_filter(state, session, path, query, None).await
+}
+
+pub(crate) async fn view_with_filter(
+    state: &AppState,
+    session: &UserPrincipal,
+    path: &str,
+    query: &BTreeMap<String, String>,
+    filter: Option<&ServerFilter>,
+) -> Result<Option<Value>, ApiError> {
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     if parts.first() != Some(&"nodes") {
         return Ok(None);
     }
     if !session.can(Action::ConfigRead) {
         return Err(ApiError::forbidden());
+    }
+    if let ["nodes", node_id, "reverse-proxy", id, "recent-clients"] = parts.as_slice() {
+        return Ok(Some(json!(recent_clients(state, session, node_id, id).await?)));
     }
     let can_write = session.can(Action::UserManage);
     if parts.len() == 1 {
@@ -77,6 +141,9 @@ pub async fn view(
     // Layout reads never probe; remote content is dispatched separately below.
     if parts.len() == 3 && parts[2] == "layout" {
         return Ok(Some(json!({"node":visible_node(service::get(state,parts[1]).await?, session)})));
+    }
+    if let ["nodes", node_id, "apply", "rendered-diff"] = parts.as_slice() {
+        return read_rendered_diff(state, session, node_id).await.map(Some);
     }
     let Some(plan) = remote_plan(&parts[2..], query) else {
         return Ok(None);
@@ -146,7 +213,12 @@ pub async fn view(
         let mut tasks = tokio::task::JoinSet::new();
         for (index, request) in plan.requests.iter().enumerate() {
             let state = state.clone();
-            let path = request.path.clone();
+            let mut path = request.path.clone();
+            if parts.last() == Some(&"edit") && supports_rendered_diff(access.target.node_version.as_deref()) == Some(true)
+                && ["/api/v1/servers/", "/api/v1/upstreams/", "/api/v1/streams/"].iter().any(|prefix| path.starts_with(prefix))
+            {
+                path.push_str("?settingsOnly=true");
+            }
             let target = super::client::NodeTarget {
                 base_url: access.target.base_url.clone(),
                 node_version: access.target.node_version.clone(),
@@ -193,7 +265,20 @@ pub async fn view(
     let mut data = serde_json::Map::new();
     let mut single = Value::Null;
     for (request, result) in plan.requests.iter().zip(results) {
-        match result.unwrap() {
+        let result = result.unwrap();
+        let result = match (filter, request.key, result) {
+            (Some(filter), "servers", NodeResult::Success { mut value, node_version, ok }) => {
+                match value.get_mut("servers").and_then(Value::as_array_mut) {
+                    Some(rows) if rows.iter().all(|row| row["serverName"].is_string() && row["listen"].as_u64().is_some()) => {
+                        filter.apply(rows);
+                        NodeResult::Success { value, node_version, ok }
+                    }
+                    _ => NodeResult::failure(FailureKind::NodeError, "노드가 예상치 못한 응답을 보냈습니다.", node_version),
+                }
+            }
+            (_, _, result) => result,
+        };
+        match result {
             super::client::NodeResult::Success { value, .. } => {
                 if plan.aggregate {
                     data.insert(request.key.into(), value);
@@ -264,6 +349,9 @@ pub async fn view(
         }
     }
     let mut result = json!({"ok":true,"node":access.node,"effectiveRole":access.effective_role,"data":single,"canManage":can_write,"canWrite":can_write_config,"canApply":can_apply});
+    if let Some(filter) = filter {
+        result["filter"] = json!(filter);
+    }
     if let Some(status) = runtime_dns {
         result["runtimeDns"] = status;
     }
@@ -421,6 +509,30 @@ async fn history_detail(
         "comparison":comparison,
         "canRollback":can_rollback,
     }))
+}
+
+fn supports_rendered_diff(version: Option<&str>) -> Option<bool> {
+    let version = crate::auth::node_version::parse_semver(version?)?;
+    Some((version.major, version.minor) >= (2, 3))
+}
+
+async fn read_rendered_diff(state: &AppState, session: &UserPrincipal, node_id: &str) -> Result<Value, ApiError> {
+    let mut access = service::resolve(state, session, node_id, Action::ConfigRead).await?;
+    let unavailable = || Ok(json!({"status":"unavailable"}));
+    if supports_rendered_diff(access.target.node_version.as_deref()) != Some(true) {
+        if service::probe_access(state, &mut access).await.is_err() { return unavailable(); }
+        match supports_rendered_diff(access.target.node_version.as_deref()) {
+            Some(false) => return Ok(json!({"status":"node_too_old","nodeVersion":access.target.node_version})),
+            None => return unavailable(),
+            Some(true) => {}
+        }
+    }
+    match state.node_http.call(&state.secrets, &access.target, reqwest::Method::GET,
+        crate::control::rendered_diff::NODE_PATH, None, client::DEFAULT_TIMEOUT).await
+    {
+        NodeResult::Success { value, .. } if matches!(value["status"].as_str(), Some("ready" | "busy")) => Ok(value),
+        _ => unavailable(),
+    }
 }
 
 /// Best effort and target-only: older nodes, transport errors and invalid payloads

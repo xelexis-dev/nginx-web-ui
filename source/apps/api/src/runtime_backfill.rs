@@ -82,7 +82,7 @@ async fn certificates(pool: &deadpool_postgres::Pool, secrets: &SecretBox) -> Re
     let mut orders = 0;
     for row in tx
         .query(
-            "SELECT id,key_pem,dns_order FROM certificates ORDER BY id FOR UPDATE",
+            "SELECT id,key_pem,CASE WHEN NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=certificates.id AND h.released_at IS NULL) THEN dns_order END FROM certificates ORDER BY id FOR UPDATE",
             &[],
         )
         .await?
@@ -109,7 +109,7 @@ async fn certificates(pool: &deadpool_postgres::Pool, secrets: &SecretBox) -> Re
             orders += 1;
         }
         tx.execute(
-            "UPDATE certificates SET key_pem=$2,dns_order=$3 WHERE id=$1",
+            "UPDATE certificates SET key_pem=$2,dns_order=CASE WHEN EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=certificates.id AND h.released_at IS NULL) THEN dns_order ELSE $3 END WHERE id=$1",
             &[&id, &key.or(old_key), &order],
         )
         .await?;

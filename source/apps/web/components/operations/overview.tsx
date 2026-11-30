@@ -29,7 +29,7 @@ import layout from "@/components/page-layout.module.css";
  * 순수 표시 컴포넌트다(읽기는 페이지의 `readOverview`). 그래서 Storybook 이 같은 컴포넌트를
  * 예시 값으로 그린다.
  */
-export function OperationsOverview({ vm }: { vm: OverviewVM }) {
+export function OperationsOverview({ vm, notice }: { vm: OverviewVM; notice?: ReactNode }) {
   const { counts, gauge } = vm;
   const metric = (v: number | undefined) =>
     v === undefined ? "—" : v.toLocaleString("ko-KR");
@@ -48,6 +48,7 @@ export function OperationsOverview({ vm }: { vm: OverviewVM }) {
         }
       />
 
+      {notice}
       <div className={styles.sections}>
         <Surface
           variant="boxed"

@@ -15,7 +15,8 @@ type Name =
   | "mail"
   | "user"
   | "token"
-  | "passkey";
+  | "passkey"
+  | "backup";
 interface BreadcrumbRoute {
   items: readonly (readonly [string, string | null])[];
   name?: Name;
@@ -27,6 +28,9 @@ export interface BreadcrumbPageProps {
   params?: Promise<Record<string, string>>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
+const BACKUP_CRUMBS = [["설정", null], ["관리자", "/admin/settings/general"], ["백업", "/admin/backups"]] as const;
+const KEY_CRUMBS = [...BACKUP_CRUMBS, ["백업 키", "/admin/backups/keys"]] as const;
+
 export const breadcrumbRoutes = {
   "/account/password": {
     items: [
@@ -439,6 +443,21 @@ export const breadcrumbRoutes = {
       ["관리자", "/admin/settings/general"],
     ],
   },
+  "/admin/backups": { items: BACKUP_CRUMBS },
+  "/admin/backups/new": { items: BACKUP_CRUMBS, action: "지금 백업" },
+  "/admin/backups/[id]": { items: BACKUP_CRUMBS, name: "backup", source: "/api/ui/v1/admin/backups/[id]" },
+  "/admin/backups/[id]/[action]": {
+    items: BACKUP_CRUMBS,
+    name: "backup",
+    source: "/api/ui/v1/admin/backups/[id]",
+  },
+  "/admin/backups/settings": { items: BACKUP_CRUMBS, action: "자동 백업 설정" },
+  "/admin/backups/restore": { items: BACKUP_CRUMBS, action: "복원 방법" },
+  "/admin/backups/keys": { items: KEY_CRUMBS },
+  "/admin/backups/keys/new": { items: KEY_CRUMBS, action: "새 키 만들기" },
+  "/admin/backups/keys/[id]": { items: KEY_CRUMBS },
+  "/admin/backups/keys/[id]/export": { items: KEY_CRUMBS, action: "내보내기" },
+  "/admin/backups/keys/[id]/retire": { items: KEY_CRUMBS, action: "폐기" },
   "/admin/pending": {
     items: [
       ["설정", null],
@@ -717,6 +736,10 @@ function nameFrom(kind: Name, value: unknown): ReactNode {
         ) : undefined)
       );
     }
+    case "backup": {
+      const iso = text(field(value, "createdAt"));
+      return iso && Number.isFinite(Date.parse(iso)) ? <HistoryTime iso={iso} /> : undefined;
+    }
     case "audit":
       return text(field(value, "log.action"));
     case "mail":
@@ -762,6 +785,9 @@ export async function renderBreadcrumbs(
       href: href ? expand(href, params) : undefined,
     })),
   );
+  if (pattern.startsWith("/admin/backups/keys/[id]") && params.id) {
+    items.push({ label: params.id, href: expand("/admin/backups/keys/[id]", params) });
+  }
   let resource: ReactNode;
   if (route.source && route.name) {
     try {
@@ -786,11 +812,17 @@ export async function renderBreadcrumbs(
     if (resource)
       items.push({
         label: resource,
-        href: expand(pattern.replace(/\/edit$/, ""), params),
+        href: expand(pattern.replace(/\/(?:edit|\[action\])$/, ""), params),
       });
   }
-  if (route.action && (!route.name || resource || pattern === "/nodes/[id]/history/[sid]"))
+  if (route.name === "backup" && !resource) {
+    items.push({ label: "백업 상세", href: expand("/admin/backups/[id]", params) });
+  }
+  if (pattern === "/admin/backups/[id]/[action]") {
+    items.push({ label: params.action === "delete" ? "삭제" : "내려받기" });
+  } else if (route.action && (!route.name || resource || pattern === "/nodes/[id]/history/[sid]")) {
     items.push({ label: route.action });
+  }
   return (
     <nav aria-label="경로">
       <ol>

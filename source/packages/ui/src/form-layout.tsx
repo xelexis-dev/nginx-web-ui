@@ -113,7 +113,9 @@ export function Blocks({ children }: { children: ReactNode }) {
 
 export interface BlockProps {
   id: string;
-  number: number;
+  number?: number;
+  readOnly?: boolean;
+  loading?: boolean;
   title: ReactNode;
   tag?: ReactNode;
   summary?: ReactNode;
@@ -127,6 +129,8 @@ export interface BlockProps {
 export function Block({
   id,
   number,
+  readOnly = false,
+  loading = false,
   title,
   tag,
   summary,
@@ -140,10 +144,12 @@ export function Block({
       id={id}
       className={styles.block}
       aria-labelledby={`${id}-heading`}
+      data-read-only={readOnly ? "" : undefined}
+      aria-busy={loading || undefined}
       data-error={errorCount > 0 ? "" : undefined}
     >
       <header className={styles.blockHead}>
-        <span className={styles.blockNumber}>{number}</span>
+        {number === undefined ? null : <span className={styles.blockNumber}>{number}</span>}
         <h3 id={`${id}-heading`} className={styles.blockTitle}>
           {title}
         </h3>

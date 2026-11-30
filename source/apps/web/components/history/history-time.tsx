@@ -10,10 +10,12 @@ const formats = {
   full: { dateStyle: "medium", timeStyle: "medium" },
   date: { dateStyle: "medium" },
   time: { timeStyle: "short" },
+  clock: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  calendar: { year: "numeric", month: "2-digit", day: "2-digit" },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
 function format(iso: string, timeZone: string, precision: keyof typeof formats): string {
-  return new Intl.DateTimeFormat("ko-KR", { ...formats[precision], timeZone }).format(new Date(iso));
+  return new Intl.DateTimeFormat(precision === "calendar" ? "sv-SE" : "ko-KR", { ...formats[precision], timeZone }).format(new Date(iso));
 }
 
 /**

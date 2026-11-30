@@ -18,7 +18,7 @@
   font-weight: 500;
 }
 .targetName {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -134,4 +134,68 @@
 
 :global([data-size="review"]) > :has(> .progress) {
   position: relative;
+}
+
+.tabs {
+  display: flex;
+  gap: var(--sp-6);
+  overflow-x: auto;
+}
+
+@media (max-width: 768px) {
+  .tabs {
+    gap: var(--sp-5);
+  }
+}
+
+.tabs button {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1-5);
+  flex: none;
+  height: var(--size-tab);
+  padding: 0;
+  border: 0;
+  border-block-end: var(--bw-2) solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected="true"] {
+  border-block-end-color: var(--accent);
+  color: var(--text-1);
+  font-weight: var(--fw-medium);
+}
+
+.tabs button:focus-visible {
+  outline: var(--bw-2) solid var(--focus);
+  outline-offset: calc(-1 * var(--bw-2));
+}
+
+.tabs button:disabled {
+  cursor: default;
+}
+
+.tabs span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.body:has(.panel) {
+  padding-top: 0;
+  gap: 0;
+}
+
+.panel {
+  min-width: 0;
+  padding-block-start: var(--sp-3);
+}
+
+.panel > .lead {
+  margin-block-end: var(--sp-4);
 }

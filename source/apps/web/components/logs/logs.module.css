@@ -112,3 +112,23 @@
   .viewport td[data-cell="meta"] { overflow: hidden; }
   .viewport td[data-cell="meta"][data-truncate] { white-space: nowrap; text-overflow: ellipsis; }
 }
+
+.factTerm {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.factKey {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.requestId {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  overflow-wrap: anywhere;
+}

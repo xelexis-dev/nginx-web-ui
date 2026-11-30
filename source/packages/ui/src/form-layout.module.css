@@ -357,3 +357,21 @@
     grid-column: 1 / -1;
   }
 }
+
+.block[data-read-only] .blockBody {
+  gap: var(--sp-3);
+}
+.block[data-read-only] .blockSummary {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+}
+.block[data-read-only][aria-busy="true"] .blockHead {
+  border-block-end: var(--size-progress) solid var(--accent);
+}
+@media (max-width: 768px) {
+  .block[data-read-only] .blockBody {
+    padding: var(--sp-3);
+  }
+}

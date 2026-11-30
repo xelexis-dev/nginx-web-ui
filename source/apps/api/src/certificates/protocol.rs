@@ -1,5 +1,5 @@
 use super::{
-    CertificateError, Result,
+    CertificateError, Result, acme_validation::Capture,
     pem::{certificate_expiry, create_csr, csr_der},
     validation::validate_domains,
 };
@@ -88,7 +88,7 @@ impl Cancellation {
     pub fn is_cancelled(&self) -> bool {
         *self.0.borrow()
     }
-    async fn cancelled(&self) {
+    pub(super) async fn cancelled(&self) {
         let mut rx = self.0.subscribe();
         loop {
             if *rx.borrow_and_update() {
@@ -165,7 +165,7 @@ pub trait HttpChallengeStore: Sync {
 type OrderExpiries = Arc<Mutex<BTreeMap<String, Value>>>;
 // Allow ample room for PEM chains and ACME JSON while bounding upstream memory use.
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-struct BoundedHttp(reqwest::Client, Option<OrderExpiries>);
+struct BoundedHttp(reqwest::Client, Option<OrderExpiries>, Capture);
 impl HttpClient for BoundedHttp {
     fn request(
         &self,
@@ -179,13 +179,17 @@ impl HttpClient for BoundedHttp {
     > {
         let client = self.0.clone();
         let expiries = self.1.clone();
+        let validation = self.2.clone();
         Box::pin(async move {
             tokio::time::timeout(Duration::from_secs(30), async move {
                 let (parts, body) = request.into_parts();
                 let request_url = parts.uri.to_string();
+                let authenticated = parts.method == axum::http::Method::POST
+                    && parts.headers.get(axum::http::header::CONTENT_TYPE).is_some_and(|content| content == "application/jose+json");
                 let body = axum::body::to_bytes(axum::body::Body::new(body), 2 * 1024 * 1024)
                     .await
                     .map_err(|e| instant_acme::Error::Other(Box::new(e)))?;
+                let authenticated_body = authenticated.then(|| body.clone());
                 let mut response = client
                     .request(parts.method, parts.uri.to_string())
                     .headers(parts.headers)
@@ -219,6 +223,10 @@ impl HttpClient for BoundedHttp {
                         return Err("ACME 응답이 너무 큽니다.".into());
                     }
                     bytes.extend_from_slice(&chunk);
+                }
+                if success && let Some(request) = authenticated_body {
+                    validation.observe(&request_url, &bytes, &request,
+                        response.headers().get("Replay-Nonce").and_then(|nonce| nonce.to_str().ok()));
                 }
                 if success
                     && let Some(expiries) = expiries
@@ -335,6 +343,8 @@ fn format_acme_problem(kind: Option<&str>, detail: Option<&str>) -> Option<Strin
 
 #[derive(Default)]
 pub(crate) struct IssuanceTrace {
+    pub(super) preflight_entries: Vec<Value>,
+    pub(super) validation: Capture,
     pub(crate) order_url: Option<String>,
     pub(crate) secrets: Vec<String>,
 }
@@ -379,6 +389,7 @@ impl AcmeClient {
         pem: &str,
         email: Option<&str>,
         expiries: Option<OrderExpiries>,
+        validation: Capture,
     ) -> Result<Account> {
         let der = PrivatePkcs8KeyDer::from_pem_slice(pem.as_bytes()).map_err(|_| {
             CertificateError::Invalid("ACME 계정키는 P-256 PKCS#8 PEM이어야 합니다.".into())
@@ -389,7 +400,7 @@ impl AcmeClient {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| CertificateError::Callback(e.to_string()))?;
-        let builder = Account::builder_with_http(Box::new(BoundedHttp(http, expiries)));
+        let builder = Account::builder_with_http(Box::new(BoundedHttp(http, expiries, validation)));
         let (account, _) = if email.is_some() {
             builder
                 .create_from_key((key, der.into()), self.directory_url.clone())
@@ -412,8 +423,9 @@ impl AcmeClient {
         email: &str,
         domains: &[String],
         expiries: Option<OrderExpiries>,
+        validation: Capture,
     ) -> Result<Order> {
-        let account = self.account(key, Some(email), expiries).await?;
+        let account = self.account(key, Some(email), expiries, validation).await?;
         let ids: Vec<_> = domains.iter().cloned().map(Identifier::Dns).collect();
         Ok(account.new_order(&NewOrder::new(&ids)).await?)
     }
@@ -438,8 +450,10 @@ impl AcmeClient {
         validate_domains(domains, true)?;
         self.bounded(cancel,Instant::now() + self.timeout, async {
             let expiries=OrderExpiries::default();
-            let mut order=self.new_order(account_key_pem,email,domains,Some(expiries.clone())).await?;
+            trace.validation = Capture::default();
+            let mut order=self.new_order(account_key_pem,email,domains,Some(expiries.clone()),trace.validation.clone()).await?;
             trace.order_url = Some(order.url().to_owned());
+            trace.validation.track(&mut order, &self.directory_url);
             let mut records=Vec::new();
             let mut authorizations=order.authorizations();
             while let Some(auth)=authorizations.next().await {
@@ -488,8 +502,10 @@ impl AcmeClient {
             })?;
         let deadline = Instant::now() + self.timeout;
         self.bounded(cancel, deadline, async {
-            let account = self.account(account_key_pem, None, None).await?;
+            trace.validation = Capture::default();
+            let account = self.account(account_key_pem, None, None, trace.validation.clone()).await?;
             let mut order = account.order(url.into()).await?;
+            trace.validation.track(&mut order, &self.directory_url);
             if order.state().status == OrderStatus::Pending {
                 let mut auths = order.authorizations();
                 while let Some(auth) = auths.next().await {
@@ -602,10 +618,12 @@ impl AcmeClient {
         let deadline = Instant::now() + self.timeout;
         let result = self
             .bounded(cancel, deadline, async {
+                trace.validation = Capture::default();
                 let mut order = self
-                    .new_order(account_key_pem, email, domains, None)
+                    .new_order(account_key_pem, email, domains, None, trace.validation.clone())
                     .await?;
                 trace.order_url = Some(order.url().to_owned());
+                trace.validation.track(&mut order, &self.directory_url);
                 let names = domains.to_vec();
                 let csr = tokio::task::spawn_blocking(move || create_csr(&names))
                     .await
@@ -774,7 +792,7 @@ mod response_body_tests {
             .unwrap();
         let result = tokio::time::timeout(
             Duration::from_secs(2),
-            BoundedHttp(reqwest::Client::new(), None).request(request),
+            BoundedHttp(reqwest::Client::new(), None, Capture::default()).request(request),
         )
         .await
         .expect("must reject oversized headers without waiting for the body");

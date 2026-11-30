@@ -631,7 +631,7 @@ async fn unconfirmed_cloudflare_create_ends_failed_after_limit_with_original_err
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].get::<_, String>(0), "cert.failed");
     assert_eq!(sent[0].get::<_, Option<String>>(1).as_deref(), Some(original.as_str()));
-    service::retry(&t.state, &id, &actor()).await.unwrap();
+    service::retry(&t.state, &id, &actor(), false).await.unwrap();
     cf.abort();
     ca.abort();
 }
@@ -969,7 +969,7 @@ async fn refused_cloudflare_cleanup_is_given_up_after_its_limit_and_keeps_the_re
     assert_eq!(notices[0].get::<_, serde_json::Value>(1)["records"][0]["recordId"], "rec-1");
     assert_no_secrets(&t).await;
     // The job slot is free: a retry is accepted.
-    service::retry(&t.state, &id, &actor()).await.unwrap();
+    service::retry(&t.state, &id, &actor(), false).await.unwrap();
     server.abort();
 }
 
@@ -1043,7 +1043,7 @@ async fn unopenable_snapshot_still_ends_cleanup_and_keeps_the_record() {
     assert_eq!(deletes.load(Ordering::SeqCst), 0);
     assert_eq!(cleanup_notices(&t, &id).await.len(), 1);
     assert_no_secrets(&t).await;
-    service::retry(&t.state, &id, &actor()).await.unwrap();
+    service::retry(&t.state, &id, &actor(), false).await.unwrap();
     server.abort();
 }
 
@@ -1080,7 +1080,7 @@ async fn queued_job_with_unopenable_snapshot_fails_its_certificate() {
     let cert = t.client.query_one("SELECT status::text,last_error FROM certificates WHERE id=$1", &[&id]).await.unwrap();
     assert_eq!(cert.get::<_, String>(0), "failed");
     assert!(cert.get::<_, Option<String>>(1).is_some_and(|m| m.contains("봉인 데이터")));
-    service::retry(&t.state, &id, &actor()).await.unwrap();
+    service::retry(&t.state, &id, &actor(), false).await.unwrap();
 }
 
 /// Due certificates (soonest expiry first), all issued, none with a job in progress. The
@@ -1175,7 +1175,7 @@ async fn a_renewal_queued_while_the_sweep_failed_is_not_overwritten() {
     let manual = {
         let state = t.state.clone();
         let id = id.clone();
-        tokio::spawn(async move { service::renew(&state, &id, &actor()).await })
+        tokio::spawn(async move { service::renew(&state, &id, &actor(), false).await })
     };
     let _ = manual.await.unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;

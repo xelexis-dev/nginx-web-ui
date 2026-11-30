@@ -217,6 +217,8 @@ async fn enrolling_and_signing_in_with_a_code_carry_the_proof() {
     assert_eq!(send(&app, "GET", "/api/ui/v1/account", &proved, None).await.status, StatusCode::OK);
 
     // A password sign-in proves the code on its own step, and that session carries the proof.
+    let epoch = uuid::Uuid::new_v4();
+    db.client.execute("UPDATE app_settings SET restore_epoch=$1 WHERE id='current'", &[&epoch]).await.unwrap();
     let login = send(&app, "POST", "/api/ui/v1/forms/login.loginAction", "", Some("email=u1%40example.test&password=Passw0rd-x")).await;
     assert_eq!(login.body, json!({"redirectTo": "/login/2fa"}));
     assert!(login.session.is_none(), "no session before the code");
@@ -225,7 +227,9 @@ async fn enrolling_and_signing_in_with_a_code_carry_the_proof() {
     let verified = send(&app, "POST", "/api/ui/v1/forms/login.verifyTwoFactor", &challenge, Some(&format!("totp={next}"))).await;
     assert_eq!(verified.body, json!({"redirectTo": "/"}));
     let signed_in = verified.session.expect("a session cookie");
-    assert_eq!(claims_of(&signed_in)["mfaVerified"], json!(true));
+    let claims = claims_of(&signed_in);
+    assert_eq!(claims["mfaVerified"], json!(true));
+    assert_eq!(claims["restoreEpoch"], json!(epoch));
     assert_eq!(send(&app, "GET", "/api/ui/v1/account", &signed_in, None).await.status, StatusCode::OK);
 }
 

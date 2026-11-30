@@ -13,6 +13,7 @@ import {
   Icon,
   EmptyState,
   Facts,
+  type FactsProps,
   Table,
   Td,
   Th,
@@ -29,6 +30,7 @@ import {
   PageHeader,
   Surface,
 } from "@repo/ui";
+import { parseAccessSuffix } from "@repo/presentation/nginx/access-log";
 import styles from "./logs.module.css";
 
 type LogFile = "access" | "error";
@@ -123,6 +125,48 @@ function parseAccessTime(value: string): number | null {
     Number(m[6]),
   );
   return asUtc - offsetMinutes * 60_000;
+}
+
+function processingFacts(
+  line: string,
+  address: string,
+  copy: (text: string) => void,
+): FactsProps["items"] {
+  const suffix = parseAccessSuffix(line);
+  if (!suffix) {
+    return [{
+      term: "처리 정보",
+      value: "2.3 이전 형식 줄이라 처리 시간·요청 ID·업스트림 값이 기록되지 않았습니다.",
+      wide: true,
+    }];
+  }
+  const term = (label: string, key: string) =>
+    <span className={styles.factTerm}><span>{label}</span>{" "}<span className={styles.factKey}>{key}</span></span>;
+  const seconds = (value: string | null) => value === null ? "없음" : `${value}초`;
+  const upstream = suffix.us || suffix.ua || suffix.uct || suffix.urt
+    ? [
+        { term: term("업스트림 상태", "us"), value: suffix.us ?? "없음" },
+        { term: term("업스트림 주소", "ua"), value: suffix.ua ?? "없음" },
+        { term: term("업스트림 연결 시간", "uct"), value: seconds(suffix.uct) },
+        { term: term("업스트림 응답 시간", "urt"), value: seconds(suffix.urt) },
+      ]
+    : [{ term: "업스트림", value: "업스트림 없음 — nginx가 직접 응답했습니다(캐시, 리다이렉트, 접근 거부 등).", wide: true }];
+  return [
+    { term: term("처리 시간", "rt"), value: seconds(suffix.rt) },
+    {
+      term: term("요청 ID", "rid"),
+      value: <span className={styles.requestId}>{suffix.rid} <Button
+        size="sm"
+        variant="ghost"
+        aria-label="요청 ID 복사"
+        onClick={() => copy(suffix.rid)}
+      ><Icon name="copy" />복사</Button></span>,
+    },
+    ...upstream,
+    ...(suffix.peer && suffix.peer !== address
+      ? [{ term: term("직접 연결한 주소", "peer"), value: suffix.peer }]
+      : []),
+  ];
 }
 
 function parseLine(file: LogFile, text: string, offset: number | null = null): Rec {
@@ -664,10 +708,11 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
                 const r = line.rec;
                 const open = expanded === line.id;
                 const title = r.kind === "access" ? r.path : r.kind === "error" ? r.message : line.text;
-                const facts = r.kind === "access" ? [
+                const facts = !open ? [] : r.kind === "access" ? [
                   { term: "전체 경로", value: `${r.method} ${r.path} ${r.proto}`, wide: true },
                   { term: "도메인", value: r.host || "—" }, { term: "IP", value: r.ip },
                   { term: "일시", value: `${formatAt(r)} (${timeZone})` }, { term: "크기", value: `${size(r.bytes)} bytes` },
+                  ...processingFacts(line.text, r.ip, copy),
                   { term: "Referer", value: r.referer || "—", wide: true }, { term: "User-Agent", value: r.ua || "—", wide: true },
                 ] : r.kind === "error" ? [{ term: "일시", value: `${formatAt(r)} (${timeZone})` }, { term: "레벨", value: r.level }, { term: "전체 메시지", value: r.message, wide: true }] : [];
                 return <Fragment key={line.id}>

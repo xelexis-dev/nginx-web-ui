@@ -69,6 +69,15 @@
     font-family: var(--font);
   }
 
+  code:not(pre code, [data-rendered-code] code) {
+    padding: 0 var(--sp-1);
+    border-radius: var(--r-1);
+    background: var(--bg-active);
+    color: var(--text-1);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
   table {
     font-variant-numeric: tabular-nums;
   }

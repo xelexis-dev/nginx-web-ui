@@ -17,6 +17,7 @@ import {
 } from "@repo/ui";
 import type { RealIpHeader } from "@repo/presentation/nginx";
 import type { CertificateOption, LocationInput } from "../server-form-vm";
+import { RecentClientsPanel, type RecentClientsProps } from "../recent-clients";
 import { FormDisclosure } from "../directive-editor";
 import layout from "@/components/page-layout.module.css";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
@@ -321,6 +322,7 @@ function AccessFields({
   customRangesEmpty,
   edgeWithoutCertificate,
   fieldErrors,
+  recentClients,
 }: {
   access: AccessSectionState;
   headerOptions: readonly RealIpHeader[];
@@ -330,6 +332,7 @@ function AccessFields({
   /** 엣지 모드인데 인증서 미연결 — 오리진이 HTTP로 서빙된다. */
   edgeWithoutCertificate: boolean;
   fieldErrors?: Record<string, string>;
+  recentClients?: RecentClientsProps;
 }) {
   return (
     <>
@@ -383,6 +386,7 @@ function AccessFields({
             />
           </Field>
         ) : null}
+        {recentClients ? <RecentClientsPanel {...recentClients} /> : null}
         {!access.ipMode && fieldErrors?.ipAccess ? (
           <Banner tone="error" role="alert" title={fieldErrors.ipAccess} />
         ) : null}
@@ -488,6 +492,7 @@ export function ProtectView({
   fieldErrors,
   locations,
   onRoute,
+  recentClients,
 }: {
   certificates: CertificateOption[];
   certificateBaseHref: string;
@@ -498,6 +503,7 @@ export function ProtectView({
   fieldErrors?: Record<string, string>;
   locations: LocationInput[];
   onRoute: (index: number) => void;
+  recentClients?: RecentClientsProps;
 }) {
   return (
     <>
@@ -564,6 +570,7 @@ export function ProtectView({
           </div>
           <AccessFields
             access={access}
+            recentClients={recentClients}
             headerOptions={["CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"]}
             whitelistEmpty={
               access.ipMode === "whitelist" && !access.ipEntries.trim()

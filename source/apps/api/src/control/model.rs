@@ -49,6 +49,7 @@ pub struct RenderOutcome {
     pub skipped: Vec<SkippedRecord>,
     pub notices: Vec<String>,
     pub unresolved_paths: BTreeMap<String, Vec<String>>,
+    pub(crate) unresolved_upstreams: BTreeSet<String>,
 }
 impl RenderOutcome {
     pub(crate) fn summary(&self)->String {
@@ -164,14 +165,21 @@ pub async fn load_certificate_refs(client:&impl deadpool_postgres::GenericClient
 }
 pub fn render_preview(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[CertificateRef]) -> super::Result<RenderOutcome> {
     let dns = crate::dns_guard::Descriptor::unavailable(&config.target_dns, "Preview descriptor was not supplied");
-    render_preview_inner(config, data, certs, &dns, true)
+    render_preview_inner(config, data, certs, &dns, true, &|| false)
 }
 
 pub fn render_preview_with_context(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[CertificateRef],dns:&crate::dns_guard::Descriptor) -> super::Result<RenderOutcome> {
-    render_preview_inner(config, data, certs, dns, false)
+    render_preview_inner(config, data, certs, dns, false, &|| false)
 }
 
-fn render_preview_inner(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[CertificateRef],dns:&crate::dns_guard::Descriptor,missing_descriptor:bool) -> super::Result<RenderOutcome> {
+pub(crate) fn render_preview_until(
+    config: &RuntimeConfig, data: &ConfigSnapshotData, certs: &[CertificateRef],
+    dns: &crate::dns_guard::Descriptor, stop: &dyn Fn() -> bool,
+) -> super::Result<RenderOutcome> {
+    render_preview_inner(config, data, certs, dns, false, stop)
+}
+
+fn render_preview_inner(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[CertificateRef],dns:&crate::dns_guard::Descriptor,missing_descriptor:bool,stop:&dyn Fn()->bool) -> super::Result<RenderOutcome> {
     let unanswered = std::cell::RefCell::new(BTreeSet::new());
     let resolve = |host:&str,port:u16| {
         // localhost is a fixed local classification, not an unanswered custom name.
@@ -181,9 +189,10 @@ fn render_preview_inner(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[C
         unanswered.borrow_mut().insert((host.to_ascii_lowercase(), port));
         Vec::new()
     };
-    let mut outcome = super::model_render::render_with_context(config, data, certs, &super::model_render::RenderContext {
+    let mut outcome = super::model_render::render_with_stop(config, data, certs, &super::model_render::RenderContext {
         runtime_dns: dns, resolve: &resolve, is_local_addr: &super::internal_targets::is_local_addr,
-    });
+    }, stop);
+    if stop() { return Ok(outcome); }
     let unanswered = unanswered.into_inner();
     let asked = |target:&str| {
         let target = if target.contains("://") {target.to_owned()} else {format!("http://{}",target.split_whitespace().next().unwrap_or(""))};
@@ -192,7 +201,16 @@ fn render_preview_inner(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[C
         })
     };
     let mut paths = BTreeMap::<String,BTreeSet<String>>::new();
+    for row in &data.upstreams {
+        if stop() { return Ok(outcome); }
+        let Some(id) = row["id"].as_str() else { continue; };
+        if row["resolveAtRuntime"] != true && row["servers"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).any(asked) {
+            outcome.unresolved_upstreams.insert(id.to_owned());
+        }
+    }
     for row in data.servers.iter().filter(|row|row["enabled"]==true) {
+        if stop() { return Ok(outcome); }
         let Some(resource_id)=row["id"].as_str() else {continue;};
         let cfg = &row["config"];
         let explicit = cfg["locations"].as_array().is_some_and(|rows|!rows.is_empty());
@@ -202,14 +220,16 @@ fn render_preview_inner(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[C
             let upstream = super::internal_targets::referenced_upstream(&data.upstreams,id,target);
             let runtime = location["resolveAtRuntime"]==true || upstream.is_some_and(|u|u["resolveAtRuntime"]==true);
             let unresolved = target.is_some_and(asked) || upstream.is_some_and(|u|u["servers"].as_array().into_iter().flatten().filter_map(Value::as_str).any(asked));
-            if unresolved || missing_descriptor && runtime {
+            if !runtime && unresolved || missing_descriptor && runtime {
                 paths.entry(resource_id.to_owned()).or_default().insert(location["path"].as_str().unwrap_or("/").to_owned());
             }
         }
     }
     for row in data.streams.iter().filter(|row|row["enabled"]==true) {
+        if stop() { return Ok(outcome); }
         let Some(resource_id)=row["id"].as_str() else {continue;};
-        if row["proxyPass"].as_str().is_some_and(asked) || missing_descriptor && row["resolveAtRuntime"]==true {
+        let runtime = row["resolveAtRuntime"] == true;
+        if !runtime && row["proxyPass"].as_str().is_some_and(asked) || missing_descriptor && runtime {
             paths.entry(resource_id.to_owned()).or_default().insert("stream".into());
         }
     }

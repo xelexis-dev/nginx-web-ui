@@ -258,6 +258,14 @@ export function ServerForm({
             recursive: realIpRecursive,
           }
         : undefined;
+  const savedRealIp = defaultValues?.realIp;
+  const staleClients = realIp?.preset !== savedRealIp?.preset || (
+    realIp?.preset === "custom" && (
+      realIp.header !== (savedRealIp?.header ?? "X-Forwarded-For")
+      || realIp.recursive !== (savedRealIp?.recursive ?? false)
+      || (realIp.trustedRanges ?? []).join("\n") !== (savedRealIp?.trustedRanges ?? []).join("\n")
+    )
+  );
   const selectedCert = certificates.find((c) => c.id === certificateId);
   const uncovered = selectedCert
     ? serverName
@@ -634,6 +642,11 @@ export function ServerForm({
             fieldErrors={fieldErrors}
           />
           <ProtectView
+            recentClients={defaultValues?.id && ipAccess ? {
+              path: `${target?.kind === "node" ? `/nodes/${target.id}` : ""}/reverse-proxy/${defaultValues.id}/recent-clients`,
+              stale: staleClients,
+              ...ipAccess,
+            } : undefined}
             certificateBaseHref={`${cancelHref.split("/reverse-proxy")[0]}/certificates`}
             certificates={certificates}
             tls={{

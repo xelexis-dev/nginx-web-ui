@@ -1,6 +1,7 @@
 //! Validated configuration CRUD. All writes share the apply owner and commit the audit atomically.
 use super::{
     performance as perf,
+    server_patch::ServerPatch,
     reserved_ports::{ListenContext, NGINX_BASE_LISTEN_PORTS, ReservedPorts},
     validation as valid,
 };
@@ -30,6 +31,7 @@ pub enum Mutation {
     Update,
     Delete,
     Toggle,
+    PatchServer,
 }
 impl Resource {
     pub fn table(self) -> &'static str {
@@ -147,7 +149,7 @@ fn has_nul(value: &Value) -> bool {
         _ => false,
     }
 }
-fn object(raw: &Value) -> Result<(), ApiError> {
+pub(super) fn object(raw: &Value) -> Result<(), ApiError> {
     let fields=raw.as_object().ok_or_else(||validation_error(BTreeMap::new()))?;
     for (field,value) in fields {
         if field.contains('\0') || has_nul(value) {
@@ -871,7 +873,7 @@ fn check_save_sizes(kind: Resource, built: &Value, before: Option<&Value>) -> Re
     }
     Ok(())
 }
-fn listener_ports(server: &Value) -> [(&'static str, Option<u64>); 2] {
+pub(crate) fn listener_ports(server: &Value) -> [(&'static str, Option<u64>); 2] {
     let tls = server["certificateId"].as_str().filter(|id| !id.is_empty())
         .map(|_| server["config"]["tlsPort"].as_u64().unwrap_or(443));
     [("listen", server["listen"].as_u64()), ("tlsPort", tls)]
@@ -928,7 +930,7 @@ fn sql_error(e: tokio_postgres::Error) -> ApiError {
     }
 }
 
-fn expected_version(raw: &Value) -> Result<Option<i64>, ApiError> {
+pub(super) fn expected_version(raw: &Value) -> Result<Option<i64>, ApiError> {
     let Some(value) = raw.get("version") else {
         return Ok(None);
     };
@@ -999,6 +1001,16 @@ fn check_new_upstream_loops(
 
 /// Update is full validated replacement, like the former PATCH DTO, not a partial JSON merge.
 /// Missing optional config fields clear their previous value; enabled is retained separately.
+fn require_dns_if_needed(state: &AppState, config: &Value) -> Result<(), ApiError> {
+    if config["resolveAtRuntime"] == true
+        || config["locations"].as_array().into_iter().flatten().any(|row| row["resolveAtRuntime"] == true)
+    {
+        crate::dns_guard::require_runtime_dns(&state.config)
+            .map_err(|message| field_error("resolveAtRuntime", message))?;
+    }
+    Ok(())
+}
+
 pub async fn mutate(
     state: &AppState,
     kind: Resource,
@@ -1018,6 +1030,14 @@ pub async fn mutate(
     })?;
     if id.is_some_and(|value|value.contains('\0')) { return Err(field_error("id","NUL 문자는 사용할 수 없습니다.")); }
     if matches!(operation,Mutation::Create|Mutation::Update) { object(&raw)?; }
+    let patch = if operation == Mutation::PatchServer {
+        if kind != Resource::Server {
+            return Err(ApiError::not_found());
+        }
+        Some(ServerPatch::parse(&raw)?)
+    } else {
+        None
+    };
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     let id = if operation == Mutation::Create {
@@ -1034,7 +1054,11 @@ pub async fn mutate(
     } else {
         None
     };
-    let version = if operation == Mutation::Update { expected_version(&raw)? } else { None };
+    let version = match operation {
+        Mutation::Update => expected_version(&raw)?,
+        Mutation::PatchServer => patch.as_ref().and_then(ServerPatch::version),
+        _ => None,
+    };
     if let Some(version) = version {
         if before.as_ref().and_then(|row|row["version"].as_str()).and_then(|s|s.parse::<i64>().ok()) != Some(version) {
             return Err(edit_conflict());
@@ -1047,6 +1071,13 @@ pub async fn mutate(
             if used {return Err(ApiError::new(StatusCode::CONFLICT,"conflict","이 upstream을 사용하는 location이 있습니다. 해당 경로를 먼저 변경한 뒤 이름 변경·삭제를 다시 시도하세요."));}
         }
     }
+    let patch_revision = if patch.is_some() {
+        Some(before.as_ref().and_then(|row| row["version"].as_str())
+            .and_then(|value| value.parse::<i64>().ok()).ok_or_else(ApiError::internal)?)
+    } else {
+        None
+    };
+    let enabled_only = patch.as_ref().is_some_and(ServerPatch::enabled_only);
     let result = match operation {
         Mutation::Delete => {
             let sql = format!("DELETE FROM {} WHERE id=$1", kind.table());
@@ -1058,21 +1089,7 @@ pub async fn mutate(
                 return Err(ApiError::not_found());
             }
             if let Some(row) = before.as_ref().filter(|r| r["enabled"] != true) {
-                let dynamic = if kind == Resource::Server {
-                    &row["config"]
-                } else {
-                    row
-                };
-                if dynamic["resolveAtRuntime"] == true
-                    || dynamic["locations"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|l| l["resolveAtRuntime"] == true)
-                {
-                    crate::dns_guard::require_runtime_dns(&state.config)
-                        .map_err(|m| field_error("resolveAtRuntime", m))?;
-                }
+                require_dns_if_needed(state, if kind == Resource::Server { &row["config"] } else { row })?;
             }
             let sql = format!(
                 "UPDATE {} SET enabled=NOT enabled WHERE id=$1 RETURNING enabled",
@@ -1081,14 +1098,31 @@ pub async fn mutate(
             let r = tx.query_one(&sql, &[&id]).await.map_err(sql_error)?;
             json!({"enabled":r.get::<_,bool>(0)})
         }
-        Mutation::Create | Mutation::Update => {
+        Mutation::PatchServer if enabled_only => {
+            let row = before.as_ref().unwrap();
+            let enabled = patch.as_ref().unwrap().enabled(row);
+            if enabled && row["enabled"] != true {
+                require_dns_if_needed(state, &row["config"])?;
+            }
+            if tx.execute("UPDATE nginx_servers SET enabled=$2 WHERE id=$1 AND row_version=$3", &[&id, &enabled, &patch_revision])
+                .await.map_err(sql_error)? == 0
+            {
+                return Err(edit_conflict());
+            }
+            get(&*tx, kind, &id).await?
+        }
+        Mutation::Create | Mutation::Update | Mutation::PatchServer => {
             let mut resolved_upstreams=vec![];
-            let built = match kind {
+            let mut built = match kind {
                 Resource::Upstream => parse_upstream_unbounded(&raw)?,
                 Resource::Stream => parse_stream_unbounded(&raw, &reserved_ports(&*tx, state).await?)?,
                 Resource::Server => {
                     let reserved = reserved_ports_except(&*tx, state, Some(&id)).await?;
-                    let mut b = parse_server_for_save(raw.clone(), reserved, valid::assert_valid_server_config, before.clone()).await?;
+                    let input = match &patch {
+                        Some(patch) => patch.input(before.as_ref().unwrap())?,
+                        None => raw.clone(),
+                    };
+                    let mut b = parse_server_for_save(input, reserved, valid::assert_valid_server_config, before.clone()).await?;
                     resolved_upstreams=resolve_server(&*tx, &mut b).await?;
                     b
                 }
@@ -1100,16 +1134,7 @@ pub async fn mutate(
             } else {
                 &built
             };
-            let needs_dns = dynamic["resolveAtRuntime"] == true
-                || dynamic["locations"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|l| l["resolveAtRuntime"] == true);
-            if needs_dns {
-                crate::dns_guard::require_runtime_dns(&state.config)
-                    .map_err(|m| field_error("resolveAtRuntime", m))?;
-            }
+            require_dns_if_needed(state, dynamic)?;
             if kind == Resource::Upstream {
                 let name = built["name"].as_str().unwrap();
                 let unchanged = before.as_ref().and_then(|v| v["name"].as_str()) == Some(name);
@@ -1136,6 +1161,9 @@ pub async fn mutate(
                 }
                 Ok::<_, ApiError>(())
             }).await??;
+            if let Some(patch) = &patch {
+                patch.preserve(before.as_ref().unwrap(), &mut built)?;
+            }
             let create = operation == Mutation::Create;
             match kind {
                 Resource::Upstream => {
@@ -1171,20 +1199,29 @@ pub async fn mutate(
                     let upstream = built["upstreamId"].as_str();
                     let cert = built["certificateId"].as_str();
                     let cfg = &built["config"];
-                    let sql = if create {
-                        "INSERT INTO nginx_servers (id,server_name,listen,upstream_id,certificate_id,config) VALUES ($1,$2,$3,$4,$5,$6)"
+                    if let Some(patch) = &patch {
+                        let enabled = patch.enabled(before.as_ref().unwrap());
+                        if tx.execute("UPDATE nginx_servers SET certificate_id=$2,config=$3,enabled=$4 WHERE id=$1 AND row_version=$5",
+                            &[&id, &cert, cfg, &enabled, &patch_revision]).await.map_err(sql_error)? == 0
+                        {
+                            return Err(edit_conflict());
+                        }
                     } else {
-                        "UPDATE nginx_servers SET server_name=$2,listen=$3,upstream_id=$4,certificate_id=$5,config=$6 WHERE id=$1 AND ($7::bigint IS NULL OR row_version=$7)"
-                    };
-                    let mut parameters: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&id, &name, &port, &upstream, &cert, cfg];
-                    if !create { parameters.push(&version); }
-                    if tx.execute(sql, &parameters).await.map_err(sql_error)? == 0 { return Err(edit_conflict()); }
+                        let sql = if create {
+                            "INSERT INTO nginx_servers (id,server_name,listen,upstream_id,certificate_id,config) VALUES ($1,$2,$3,$4,$5,$6)"
+                        } else {
+                            "UPDATE nginx_servers SET server_name=$2,listen=$3,upstream_id=$4,certificate_id=$5,config=$6 WHERE id=$1 AND ($7::bigint IS NULL OR row_version=$7)"
+                        };
+                        let mut parameters: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&id, &name, &port, &upstream, &cert, cfg];
+                        if !create { parameters.push(&version); }
+                        if tx.execute(sql, &parameters).await.map_err(sql_error)? == 0 { return Err(edit_conflict()); }
+                    }
                 }
             }
             get(&*tx, kind, &id).await?
         }
     };
-    if operation != Mutation::Delete {
+    if operation != Mutation::Delete && !enabled_only {
         let upstreams = list(&*tx, Resource::Upstream).await?;
         let servers = list(&*tx, Resource::Server).await?;
         super::render::validate_http_group_names(&upstreams, &servers).map_err(|m| {
@@ -1205,7 +1242,7 @@ pub async fn mutate(
     };
     let verb = match operation {
         Mutation::Create => "create",
-        Mutation::Update => "update",
+        Mutation::Update | Mutation::PatchServer => "update",
         Mutation::Delete => "delete",
         Mutation::Toggle => "toggle",
     };
@@ -1307,6 +1344,10 @@ fn form_runtime_dns(form: &FormInput) -> Result<bool, ApiError> {
 
 fn form_directives(raw:Option<&Value>,context:valid::DirectiveContext)->super::Result<Value>{
     match raw{Some(Value::Null)=>Ok(Value::Null),Some(value)if value.is_array()=>directives(value,context),Some(value)if value.is_object()=>editor_directives(value,context),None=>editor_directives(&Value::Null,context),_=>Err("디렉티브 형식이 올바르지 않습니다.".into())}
+}
+
+pub fn patch_server_form(form: &FormInput) -> Result<(Value, Vec<String>), ApiError> {
+    ServerPatch::from_form(form).map(ServerPatch::into_form_body)
 }
 
 pub fn form_body(kind: Resource, form: &FormInput) -> Result<Value, ApiError> {
@@ -1516,3 +1557,6 @@ mod stored_admin_header_save_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod server_patch_tests;

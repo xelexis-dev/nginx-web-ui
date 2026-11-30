@@ -31,6 +31,7 @@ pub struct RuntimeConfig {
     /// Running in the product image (`NWUI_CONTAINER`), where loopback is the container itself.
     pub in_container: bool,
     pub acme_directory_url: Option<String>,
+    pub acme_dns_check_servers: Option<String>,
     pub cloudflare_api_base: String,
     pub acme_timeout: std::time::Duration,
     pub dns_propagation_timeout: std::time::Duration,
@@ -108,6 +109,7 @@ impl RuntimeConfig {
             auth_url,
             in_container: matches!(get("NWUI_CONTAINER").as_deref(), Some("1" | "true")),
             acme_directory_url: get("ACME_DIRECTORY_URL"),
+            acme_dns_check_servers: get("NWUI_ACME_DNS_CHECK_SERVERS").filter(|value| !value.trim().is_empty()),
             cloudflare_api_base: default("CF_API_BASE", "https://api.cloudflare.com/client/v4"),
             acme_timeout: timeout("API_ACME_TIMEOUT_SECS", "120")?,
             dns_propagation_timeout: timeout("API_DNS_PROPAGATION_TIMEOUT_SECS", "180")?,

@@ -6,6 +6,7 @@ import { Modal, modalTargetClassName } from "./modal";
 
 export interface ConfirmDialogProps {
   open: boolean;
+  portal?: boolean;
   onClose: () => void;
   title: string;
   description: ReactNode;
@@ -19,6 +20,7 @@ export interface ConfirmDialogProps {
 
 export function ConfirmDialog({
   open,
+  portal,
   onClose,
   title,
   description,
@@ -31,6 +33,7 @@ export function ConfirmDialog({
   return (
     <Modal
       open={open}
+      portal={portal}
       dismissible={!pending}
       onClose={onClose}
       title={title}

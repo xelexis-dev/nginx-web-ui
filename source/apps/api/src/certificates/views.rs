@@ -26,6 +26,10 @@ fn instant(value: &Value) -> Value {
         .unwrap_or(Value::Null)
 }
 pub fn certificate_view(raw: &Value, email: Option<&str>) -> Value {
+    project_fields(raw, email, Some(&directory_for(raw, None)))
+}
+
+fn project_fields(raw: &Value, email: Option<&str>, detail_directory: Option<&str>) -> Value {
     let mut safe = json!({});
     for (target, source) in [
         ("id", "id"),
@@ -61,7 +65,26 @@ pub fn certificate_view(raw: &Value, email: Option<&str>) -> Value {
     safe["acmeEmail"] = json!(email);
     safe["dnsRecords"]=raw["dns_order"]["records"].as_array().map(|rows|json!(rows.iter().map(|r|json!({"domain":text(&r["domain"]),"recordName":text(&r["recordName"]),"recordValue":text(&r["recordValue"])})).collect::<Vec<_>>())).unwrap_or(Value::Null);
     safe["dnsSubmittedAt"] = text(&raw["dns_order"]["submittedAt"]);
-    safe["issueLog"]=json!(raw["issue_log"].as_array().into_iter().flatten().filter(|v|v["at"].is_string()&&v["msg"].is_string()).map(|v|json!({"at":v["at"],"level":if v["level"]=="error"{"error"}else{"info"},"msg":v["msg"]})).collect::<Vec<_>>());
+    safe["issueLog"] = json!(raw["issue_log"].as_array().into_iter().flatten()
+        .filter(|row| row["at"].is_string() && row["msg"].is_string()).map(|row| {
+            let level = match row["level"].as_str() {
+                Some("error") => "error",
+                _ => "info",
+            };
+            let mut entry = json!({"at":row["at"],"level":level,"msg":row["msg"]});
+            let detail = &row["detail"];
+            if let Some(directory) = detail_directory
+                && detail["schemaVersion"] == 1
+                && let Some(detail) = match detail["kind"].as_str() {
+                    Some("acmeValidation") => super::acme_validation::project(detail, directory),
+                    Some("dnsCheck") => super::preflight::project(detail),
+                    _ => None,
+                }
+            {
+                entry["detail"] = detail;
+            }
+            entry
+        }).collect::<Vec<_>>());
     safe
 }
 async fn emails(
@@ -75,16 +98,32 @@ async fn emails(
         .map(|r| (r.get(0), r.get(1)))
         .collect())
 }
-fn project(state: &AppState, raw: &Value, emails: &BTreeMap<String, String>) -> Value {
-    let directory = super::protocol::resolve_directory_url(
-        raw["staging"].as_bool().unwrap_or(false),
-        state.config.acme_directory_url.as_deref(),
-    );
-    certificate_view(raw, emails.get(&directory).map(String::as_str))
+fn directory_for(raw: &Value, override_url: Option<&str>) -> String {
+    super::protocol::resolve_directory_url(raw["staging"].as_bool().unwrap_or(false), override_url)
 }
+
+fn acme_account(directory: &str, email: &str, recorded_at: chrono::DateTime<chrono::Utc>) -> Value {
+    let ca = if directory == super::protocol::resolve_directory_url(false, None) {
+        "production"
+    } else if directory == super::protocol::resolve_directory_url(true, None) {
+        "staging"
+    } else {
+        "custom"
+    };
+    let mut account = json!({"email":email,"ca":ca,
+        "recordedAt":recorded_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)});
+    if ca == "custom"
+        && let Ok(url) = reqwest::Url::parse(directory)
+        && let Some(host) = url.host_str()
+    {
+        account["directoryHost"] = json!(host);
+    }
+    account
+}
+
 /// Columns used by the view; the sealed DNS token is reduced to a presence marker.
 pub const VIEW_COLUMNS: &str = "id,domains,alias,status,source,staging,challenge_type,dns_provider,\
-CASE WHEN dns_provider_token_enc IS NOT NULL THEN '' END AS dns_provider_token_enc,dns_order,\
+CASE WHEN dns_provider_token_enc IS NOT NULL THEN '' END AS dns_provider_token_enc,CASE WHEN NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=certificates.id AND h.released_at IS NULL) THEN dns_order END AS dns_order,\
 issued_at,expires_at,last_attempt_at,renewal_notice_sent_at,created_at,last_error,failure_count,issue_log";
 
 pub async fn list(state: &AppState) -> Result<Vec<Value>, ApiError> {
@@ -99,7 +138,11 @@ pub async fn list(state: &AppState) -> Result<Vec<Value>, ApiError> {
         .map_err(|_| db_unavailable())?;
     Ok(rows
         .into_iter()
-        .map(|r| project(state, &r.get::<_, Value>(0), &emails))
+        .map(|row| {
+            let raw: Value = row.get(0);
+            let directory = directory_for(&raw, state.config.acme_directory_url.as_deref());
+            project_fields(&raw, emails.get(&directory).map(String::as_str), None)
+        })
         .collect())
 }
 pub async fn detail(state: &AppState, id: &str) -> Result<Value, ApiError> {
@@ -110,8 +153,14 @@ pub async fn detail(state: &AppState, id: &str) -> Result<Value, ApiError> {
         .map_err(|_| db_unavailable())?
         .ok_or_else(ApiError::not_found)?
         .get::<_, Value>(0);
-    let emails = emails(&**client).await?;
-    Ok(project(state, &raw, &emails))
+    let directory = directory_for(&raw, state.config.acme_directory_url.as_deref());
+    let account = client.query_opt(
+        "SELECT email,created_at FROM acme_accounts WHERE directory_url=$1", &[&directory],
+    ).await.map_err(|_| db_unavailable())?;
+    let mut detail = project_fields(&raw, account.as_ref().map(|row| row.get::<_, &str>(0)), Some(&directory));
+    detail["acmeAccount"] = account.as_ref().filter(|_| raw["source"] == "acme")
+        .map_or(Value::Null, |row| acme_account(&directory, row.get(0), row.get(1)));
+    Ok(detail)
 }
 fn domains(values: &Value) -> Value {
     let names = values
@@ -212,7 +261,11 @@ pub async fn view(
     } else {
         Value::Null
     };
-    data["issueLog"]=json!(certificate["issueLog"].as_array().into_iter().flatten().map(|r|json!({"at":r["at"].as_str().unwrap_or("").replace('T'," ").chars().take(19).collect::<String>(),"level":r["level"],"msg":r["msg"]})).collect::<Vec<_>>());
+    if let Some(entries) = data["issueLog"].as_array_mut() {
+        for entry in entries {
+            entry["at"] = json!(entry["at"].as_str().unwrap_or("").replace('T', " ").chars().take(19).collect::<String>());
+        }
+    }
     let uncovered = query
         .get("uncovered")
         .map(|s| s.split(',').filter(|s| !s.is_empty()).collect::<Vec<_>>())

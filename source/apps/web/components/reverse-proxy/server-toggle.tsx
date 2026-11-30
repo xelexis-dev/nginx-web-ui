@@ -48,7 +48,7 @@ export function ServerToggle({
         </div>
       ) : null}
       {state.nodeError ? (
-        <Modal open={detailOpen} onClose={() => setDetailOpen(false)} title={`${serverName} — 반영하지 못했습니다`}>
+        <Modal portal open={detailOpen} onClose={() => setDetailOpen(false)} title={`${serverName} — 반영하지 못했습니다`}>
           <NodeErrorCard {...state.nodeError} />
         </Modal>
       ) : null}

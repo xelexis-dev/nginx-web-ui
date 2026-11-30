@@ -1,3 +1,4 @@
+import type { TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { can } from "@/lib/permissions";
@@ -20,7 +21,7 @@ import { loadNodePage } from "@/lib/node-page";
 export const runtime = "nodejs";
 
 /** `GET /api/v1/upstreams/:id` 의 `upstream`. */
-interface NodeUpstreamDetailResponse {
+interface NodeUpstreamDetailResponse extends TargetNoticeData {
   upstream: {
     id: string;
     name: string;
@@ -46,8 +47,12 @@ export default async function NodeUpstreamDetailPage({
     retryHref: `${basePath}/${upstreamId}`,
     listHref: basePath,
     toViewModel: (raw) => {
-      const { upstream } = raw as NodeUpstreamDetailResponse;
+      const detail = raw as NodeUpstreamDetailResponse;
+      const { upstream } = detail;
       return {
+        unresolvedTargets: detail.unresolvedTargets,
+        uncheckedTargetCount: detail.uncheckedTargetCount,
+        uncheckedTargetPaths: detail.uncheckedTargetPaths,
         id: upstream.id,
         name: upstream.name,
         resolveAtRuntime: upstream.resolveAtRuntime,

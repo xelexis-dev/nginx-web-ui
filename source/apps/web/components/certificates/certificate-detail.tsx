@@ -14,6 +14,10 @@ import {
 } from "@repo/ui";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import type { RestoreRecord } from "@/app/admin/backups/restore-notice";
+import type { RestoreHold } from "./restore-hold-actions";
+import { RestoreHoldNotice } from "./restore-hold-notice";
+import { holdKind, holdStep } from "./restore-hold-labels";
 import { IssuancePoller } from "./issuance-poller";
 import { statusTone } from "./certificate-list";
 import { IssueLogPanel } from "./issue-log-panel";
@@ -44,6 +48,7 @@ import styles from "@/app/(app)/certificates/certificates.module.css";
 
 export interface CertificateDetailProps {
   data: CertificateDetailVM;
+  restore?: { holds: RestoreHold[]; record: RestoreRecord | null };
   /** `/certificates`(로컬) 또는 `/nodes/<id>/certificates`(노드) — 「← 인증서 목록」. */
   basePath: string;
   /**
@@ -85,9 +90,13 @@ export function CertificateDetail({
   uncovered,
   dnsPanel,
   actions,
+  restore,
 }: CertificateDetailProps) {
-  const live = isLiveIssuance(data);
-  const phase = data.dnsOrder?.phase ?? null;
+  const heldIssue = restore && data.status !== "issued";
+  const live = !restore && isLiveIssuance(data);
+  const phase = restore ? null : data.dnsOrder?.phase ?? null;
+  const account = data.source === "acme" ? data.acmeAccount : null;
+  const manualRenewalStopped = data.dnsCheckStopped && data.status === "issued";
 
   return (
     <section className={layout.page}>
@@ -96,9 +105,12 @@ export function CertificateDetail({
         title={data.alias ?? data.domains.primary ?? "인증서"}
         description={data.alias ? data.domains.primary : undefined}
         status={
-          <StatusBadge
-            tone={statusTone(data.status)}
-          >{`${statusLabel(data.status)}${data.staging ? " · STAGING" : ""}${phase === "verifying" ? " · TXT 확인·검증 중" : ""}${live ? " (자동 새로고침 중...)" : ""}`}</StatusBadge>
+          heldIssue
+            ? <StatusBadge tone="warning">보류 · 복원 후 확인</StatusBadge>
+            : <>
+                <StatusBadge tone={statusTone(data.status)}>{`${statusLabel(data.status)}${data.staging ? " · STAGING" : ""}${phase === "verifying" ? " · TXT 확인·검증 중" : ""}${live ? " (자동 새로고침 중...)" : ""}`}</StatusBadge>
+                {restore && <StatusBadge tone="warning" size="sm" dot={false}>{restore.holds.every((hold) => hold.step === "cleanup") ? "정리 보류" : "갱신 보류"}</StatusBadge>}
+              </>
         }
         actions={
           actions ? <div className={styles.headerActions}>{actions}</div> : null
@@ -110,6 +122,8 @@ export function CertificateDetail({
           </Link>
         }
       />
+
+      {restore && <RestoreHoldNotice data={data} {...restore} />}
 
       {uncovered.length > 0 ? (
         <Banner tone="warning" title="교체 완료 — 커버리지 경고">
@@ -140,43 +154,55 @@ export function CertificateDetail({
                       })`,
               },
 
-              {
-                term: "발급일",
-                value: fmtInstant(data.issuedAt),
-                mono: true,
-              },
-              {
-                term: "만료일",
-                value: fmtInstant(data.expiresAt),
-                mono: true,
-              },
-              ...(data.source === "acme"
-                ? [
-                    {
-                      term: "마지막 시도",
-                      value: fmtInstant(data.lastAttemptAt),
-                      mono: true,
-                    },
-                    {
-                      term: "실패 횟수",
-                      value: String(data.failureCount),
-                      mono: true,
-                    },
-                  ]
-                : []),
+              ...(!heldIssue || data.issuedAt ? [{ term: "발급일", value: fmtInstant(data.issuedAt), mono: true }] : []),
+              ...(!heldIssue || data.expiresAt ? [{ term: "만료일", value: fmtInstant(data.expiresAt), mono: true }] : []),
+              ...(data.source === "acme" && (!heldIssue || data.lastAttemptAt)
+                ? [{ term: "마지막 시도", value: fmtInstant(data.lastAttemptAt), mono: true }] : []),
+              ...(restore ? [{
+                term: "멈춘 작업",
+                value: restore.holds.map((hold) => `${holdKind(hold)} · ${holdStep(hold).replace(/\(수동 DNS\)$/, "")}(백업 당시)`).join(", "),
+              }] : []),
+              ...(data.source === "acme" ? [{ term: "실패 횟수", value: String(data.failureCount), mono: true }] : []),
+              ...(account ? [{
+                term: "ACME 계정",
+                wide: true,
+                value: <>
+                  {account.email} · {account.ca === "custom"
+                    ? account.directoryHost ? `사용자 지정 CA (${account.directoryHost})` : "사용자 지정 CA"
+                    : account.ca === "staging" ? "Let's Encrypt 스테이징" : "Let's Encrypt 운영"} · 이 서버에 처음 기록 {account.recordedAt.slice(0, 10)}
+                  <span className={styles.accountNote}>같은 인증기관을 쓰는 인증서는 이 계정을 함께 씁니다. 다른 이메일로 저장하면 그 인증서들 모두의 연락 이메일이 바뀝니다.</span>
+                </>,
+              }] : []),
             ]}
           />
         </Surface>
 
-        {data.source === "acme" && data.lastError ? (
-          <Banner
-            tone="error"
-            title="마지막 발급/갱신 실패"
-            output={data.lastError}
-          />
+        {!restore && data.source === "acme" && data.lastError ? (
+          data.dnsCheckStopped ? (
+            <Banner
+              tone={manualRenewalStopped ? "warning" : "error"}
+              title={manualRenewalStopped
+                ? "수동 갱신이 DNS 확인에서 멈췄습니다 — 지금 인증서는 그대로 쓰입니다"
+                : "DNS 확인에서 멈췄습니다 — 인증기관에 요청하지 않았습니다"}
+            >
+              <div className={styles.dnsStopNotice}>
+                {data.stoppedDnsNames?.length
+                  ? <p>이 서버의 DNS에서 <strong>{data.stoppedDnsNames.join(", ")}</strong>의 주소(A·AAAA)를
+                    {manualRenewalStopped
+                      ? " 찾지 못해 인증기관에 요청하지 않았습니다. 설치된 인증서와 만료일은 바뀌지 않았고, 자동 갱신은 DNS 확인 결과와 관계없이 그대로 시도합니다."
+                      : " 찾지 못했습니다. HTTP-01 발급은 인증기관이 이 이름으로 접속해야 하므로 요청하지 않았고, 실패 횟수는 늘지 않았습니다."}</p>
+                  : <p>{data.lastError}{manualRenewalStopped && " 설치된 인증서와 만료일은 바뀌지 않았고, 자동 갱신은 DNS 확인 결과와 관계없이 그대로 시도합니다."}</p>}
+                {!manualRenewalStopped && data.stoppedDnsNames?.length
+                  && data.lastError.includes("레코드를 방금 만들었다면") ? (
+                    <p>{data.lastError.slice(data.lastError.indexOf("레코드를 방금 만들었다면"))} 그 뒤에 다시 발급하세요.</p>
+                  ) : null}
+                <p>이 서버의 DNS가 공개 DNS와 다르게 답하는 환경이라면 「DNS 확인 없이 {manualRenewalStopped ? "갱신" : "다시 발급"}」을 쓰세요. 이번 한 번만 건너뜁니다.</p>
+              </div>
+            </Banner>
+          ) : <Banner tone="error" title="마지막 발급/갱신 실패" output={data.lastError} />
         ) : null}
 
-        {dnsPanel}
+        {!restore && dnsPanel}
         <Surface
           title="연결된 서버"
           tag={

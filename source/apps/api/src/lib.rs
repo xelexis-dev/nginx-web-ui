@@ -4,6 +4,7 @@ extern crate self as nwui_api;
 pub mod app;
 pub mod admin;
 pub mod auth;
+pub mod backup;
 pub mod certificates;
 pub mod config;
 pub mod dns_guard;

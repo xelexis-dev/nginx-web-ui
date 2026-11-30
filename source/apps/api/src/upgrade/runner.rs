@@ -84,6 +84,7 @@ async fn start(identity:Option<String>,unrecorded:Option<Marker>)->Result<Startu
         crate::db_upgrade::paths::startup_data_key_file(&read_roots.app).map_err(|e|startup_error(e.code,e.message))?;
         super::preflight::startup_ports()?;
         crate::db_upgrade::layout::validate_roots_unlocked(&read_roots).map_err(|e|StepError{code:e.code,message:e.message,detail:e.detail.map(str::to_owned)})?;
+        crate::db_upgrade::layout::admit_restored_boot(&read_roots).map_err(|e|startup_error(e.code,e.message))?;
         if replay {Ok(None)} else {initial_journal_hint(&read_roots.app)}
     }).await.map_err(|_|startup_error("io_error","시작 전 검사를 완료하지 못했습니다."))??;
     let need_d=before.as_ref().map(|j|boot_plan(j,identity.as_deref())!=BootPlan::Phase2).unwrap_or(true);
@@ -94,6 +95,7 @@ async fn start(identity:Option<String>,unrecorded:Option<Marker>)->Result<Startu
     let locks=custody.locks.clone();let owned_roots=roots.clone();let saved=before.clone();let boot=identity.clone();
     let (journal,plan)=custody.during(async move {
         tokio::task::spawn_blocking(move|| {
+            crate::db_upgrade::layout::admit_restored_boot(&owned_roots).map_err(|e|startup_error(e.code,e.message))?;
             super::legacy::admit(&owned_roots)?;
             let current=initial_journal(&owned_roots.app)?;
             if current.as_ref().is_some_and(|j|!super::journal::commands_settled(&j.records)){return Err(preparation_error());}

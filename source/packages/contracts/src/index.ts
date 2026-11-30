@@ -156,3 +156,7 @@ export type PasskeyRow = components["schemas"]["PasskeyRow"];
 export type PasskeyList = components["schemas"]["PasskeyList"];
 export type PasskeyDetail = components["schemas"]["PasskeyDetail"];
 export type PasskeyStartResult = components["schemas"]["PasskeyStartResult"];
+export type UnresolvedTarget = components["schemas"]["UnresolvedTarget"];
+export type RenderedDiffReady = components["schemas"]["RenderedDiffReady"];
+export type RenderedDiffFile = components["schemas"]["RenderedDiffFile"];
+export type RemoteRenderedDiffResult = components["schemas"]["RemoteRenderedDiffResult"];

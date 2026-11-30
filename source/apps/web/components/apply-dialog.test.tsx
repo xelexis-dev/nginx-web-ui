@@ -5,6 +5,9 @@ const hooks = vi.hoisted(() => ({ pending: false }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useId: () => "apply-form",
+  useState: (initial: unknown) => [initial, () => {}],
+  useRef: (initial: unknown) => ({ current: initial }),
+  useEffect: () => {},
   useActionState: () => [null, () => {}, hooks.pending],
 }));
 vi.mock("@/lib/use-api-action", () => ({
@@ -73,4 +76,14 @@ it("keeps apply for unknown baseline with zero items and never claims all applie
   expect(html).toContain('type="submit"');
   expect(html).toContain("적용 상태 확인 필요");
   expect(html).not.toContain("모두 적용됨");
+});
+
+it("offers two labelled tabs and starts with the field changes visible", () => {
+  const html = renderToStaticMarkup(<ApplyDialog {...props} />);
+  expect(html).toMatch(/role="tablist".*<form id="apply-form".*role="tabpanel"/);
+  expect(html).toContain('aria-controls="apply-form-changes-panel" aria-selected="true"');
+  expect(html).toContain('aria-controls="apply-form-rendered-panel" aria-selected="false"');
+  expect(html).toContain('role="tabpanel" id="apply-form-rendered-panel" aria-labelledby="apply-form-rendered" tabindex="0" hidden=""');
+  expect(html).toContain("nginx 설정 보기");
+  expect(html).not.toContain("nginx 설정을 비교하는 중");
 });

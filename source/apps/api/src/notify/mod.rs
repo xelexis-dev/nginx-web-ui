@@ -23,9 +23,10 @@ pub const CERT_EVENTS: [(&str, &str); 6] = [
     ("cert.renew_failed", "갱신 실패"),
     ("cert.dns_awaiting", "DNS TXT 추가 필요"),
 ];
-pub const SYSTEM_EVENTS: [(&str, &str); 2] = [
+pub const SYSTEM_EVENTS: [(&str, &str); 3] = [
     ("system.db_upgrade_backup_kept", "PG15 백업을 보관하고 있습니다"),
     ("system.db_upgrade_activation_failed", "업그레이드 후 서비스 시작에 실패했습니다"),
+    ("system.backup_failed", "백업 실패 또는 지연"),
 ];
 pub const TEMPLATE_VARIABLES: [&str; 12] = [
     "event", "severity", "title", "message", "link", "occurredAt", "domains", "daysLeft", "expiresAt", "certificateId", "staging", "json",

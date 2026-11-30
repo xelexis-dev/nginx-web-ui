@@ -67,6 +67,8 @@ pub async fn test_db_with_migrations(extra: &[(&str, &str)], directory: &Path) -
             .iter()
             .find(|(k, _)| *k == key)
             .map(|(_, v)| (*v).to_owned()),
+        // Fixture names should never be sent to external resolvers.
+        "NWUI_ACME_DNS_CHECK_SERVERS" => Some("fixture-no-dns".into()),
         "DATABASE_URL" => Some(url.clone()),
         "AUTH_SECRET" => Some(SECRET.to_owned()),
         "DATA_KEY_FILE" => Some(key_file.display().to_string()),

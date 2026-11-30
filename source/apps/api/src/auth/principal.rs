@@ -214,6 +214,30 @@ pub fn session_claims(state: &AppState, headers: &HeaderMap, ctx: &RequestContex
     session::decode(&token, &secrets, cookie_name, now).ok()
 }
 
+pub(super) async fn restore_epoch(db: &impl tokio_postgres::GenericClient) -> Result<Option<uuid::Uuid>, ApiError> {
+    Ok(db.query_opt("SELECT restore_epoch FROM app_settings WHERE id='current'", &[])
+        .await.map_err(|_| db_unavailable())?.and_then(|row| row.get(0)))
+}
+
+pub(super) async fn encode_login(
+    state: &AppState, db: &impl tokio_postgres::GenericClient, mut claims: session::Claims,
+    name: &str, now: i64,
+) -> Result<String, ApiError> {
+    if let Some(epoch) = restore_epoch(db).await? {
+        claims.insert("restoreEpoch".into(), Value::String(epoch.to_string()));
+    }
+    let secret = state.config.auth_secrets.first().ok_or_else(ApiError::internal)?;
+    session::encode(&claims, secret, name, now, session::SESSION_MAX_AGE_SECS).map_err(|_| ApiError::internal())
+}
+
+pub(super) fn epoch_matches(claims: &session::Claims, current: Option<uuid::Uuid>) -> bool {
+    match (claims.get("restoreEpoch"), current) {
+        (None, None) => true,
+        (Some(Value::String(claim)), Some(current)) => claim.parse::<uuid::Uuid>() == Ok(current),
+        _ => false,
+    }
+}
+
 /// Cookie + DB re-validation. `Ok(None)` = not signed in (or revoked). `Err` only for DB outage.
 pub async fn authenticate_session(state: &AppState, headers: &HeaderMap, ctx: &RequestContext, now: i64) -> Result<Option<SessionPrincipal>, ApiError> {
     let Some(claims) = session_claims(state, headers, ctx, now) else { return Ok(None) };
@@ -228,14 +252,14 @@ pub async fn authenticate_session(state: &AppState, headers: &HeaderMap, ctx: &R
     let client = state.db.get().await.map_err(|_| db_unavailable())?;
     let row = client
         .query_opt(
-            "SELECT email, role::text AS role, session_version, totp_enabled, enabled, approved FROM users WHERE id = $1",
+            "SELECT email, role::text AS role, session_version, totp_enabled, enabled, approved, (SELECT restore_epoch FROM app_settings WHERE id='current') AS restore_epoch FROM users WHERE id = $1",
             &[&user_id],
         )
         .await
         .map_err(|_| db_unavailable())?;
     let Some(row) = row else { return Ok(None) };
     let session_version: i32 = row.get("session_version");
-    if claimed_sv != Some(i64::from(session_version)) || !row.get::<_, bool>("enabled") || !row.get::<_, bool>("approved") {
+    if !epoch_matches(&claims, row.get("restore_epoch")) || claimed_sv != Some(i64::from(session_version)) || !row.get::<_, bool>("enabled") || !row.get::<_, bool>("approved") {
         return Ok(None);
     }
     let role = parse_role(row.get("role")).ok_or_else(ApiError::internal)?;

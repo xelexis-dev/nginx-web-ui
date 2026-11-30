@@ -152,9 +152,9 @@ async fn recover(state: &AppState) -> anyhow::Result<()> {
     // Only interrupted manual validations are resumable. A previous failure or
     // an unsubmitted TXT wait is not a new issuance request.
     let now = chrono::Utc::now();
-    let interrupted_jobs = tx.query("SELECT j.certificate_id,c.domains,j.payload_enc,c.dns_order FROM certificate_jobs j LEFT JOIN certificates c ON c.id=j.certificate_id WHERE j.state='active'",&[]).await?;
+    let interrupted_jobs = tx.query("SELECT j.certificate_id,c.domains,j.payload_enc,c.dns_order FROM certificate_jobs j LEFT JOIN certificates c ON c.id=j.certificate_id WHERE j.state='active' AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.job_id=j.id AND h.released_at IS NULL)",&[]).await?;
     let mut expired_orders = Vec::new();
-    let rows=tx.query("SELECT c.id,c.status::text,c.dns_order,c.last_attempt_at,c.created_at,EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.kind='dns_complete' AND j.state='active' AND NOT j.cancel_requested) AS interrupted,c.domains,c.last_error FROM certificates c WHERE c.dns_order IS NOT NULL AND c.dns_provider IS NULL AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND (j.state IN ('queued','cleanup') OR (j.state='active' AND (j.kind<>'dns_complete' OR j.cancel_requested)))) ORDER BY c.id FOR UPDATE OF c",&[]).await?;
+    let rows=tx.query("SELECT c.id,c.status::text,c.dns_order,c.last_attempt_at,c.created_at,EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.kind='dns_complete' AND j.state='active' AND NOT j.cancel_requested) AS interrupted,c.domains,c.last_error FROM certificates c WHERE c.dns_order IS NOT NULL AND c.dns_provider IS NULL AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.released_at IS NULL) AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND (j.state IN ('queued','cleanup') OR (j.state='active' AND (j.kind<>'dns_complete' OR j.cancel_requested)))) ORDER BY c.id FOR UPDATE OF c",&[]).await?;
     for row in rows {
         let id: String = row.get(0);
         let status: String = row.get(1);
@@ -194,11 +194,11 @@ async fn recover(state: &AppState) -> anyhow::Result<()> {
         }
     }
     let stopped_log = json!([{"at":now,"level":"error","msg":"API 재시작으로 발급이 중단되었습니다. 다시 시도하세요."}]);
-    tx.execute("UPDATE certificates c SET status=CASE WHEN c.status='issued' THEN c.status ELSE 'failed'::cert_status END,last_error='API 재시작으로 발급이 중단되었습니다.',last_attempt_at=now(),issue_log=issue_log||$1::jsonb WHERE EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state='active' AND j.kind<>'dns_complete')",&[&stopped_log]).await?;
-    tx.execute("UPDATE certificate_jobs SET state='cleanup',error=COALESCE(error,'API 재시작으로 발급이 중단되었습니다.'),updated_at=now()-interval '1 minute' WHERE state='active'",&[]).await?;
+    tx.execute("UPDATE certificates c SET status=CASE WHEN c.status='issued' THEN c.status ELSE 'failed'::cert_status END,last_error='API 재시작으로 발급이 중단되었습니다.',last_attempt_at=now(),issue_log=issue_log||$1::jsonb WHERE NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.released_at IS NULL) AND EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state='active' AND j.kind<>'dns_complete')",&[&stopped_log]).await?;
+    tx.execute("UPDATE certificate_jobs j SET state='cleanup',error=COALESCE(error,'API 재시작으로 발급이 중단되었습니다.'),updated_at=now()-interval '1 minute' WHERE state='active' AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.job_id=j.id AND h.released_at IS NULL)",&[]).await?;
     // Legacy TS jobs had no durable ownership row; unrecoverable issuing rows
     // become actionable failures with the same visible restart explanation.
-    tx.execute("UPDATE certificates c SET status='failed',last_error='API 재시작으로 발급이 중단되었습니다.',dns_order=NULL,issue_log=issue_log||$1::jsonb WHERE status='issuing' AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state IN ('queued','active','cleanup'))",&[&stopped_log]).await?;
+    tx.execute("UPDATE certificates c SET status='failed',last_error='API 재시작으로 발급이 중단되었습니다.',dns_order=NULL,issue_log=issue_log||$1::jsonb WHERE status='issuing' AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.released_at IS NULL) AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state IN ('queued','active','cleanup'))",&[&stopped_log]).await?;
     tx.execute("DELETE FROM acme_challenges a WHERE created_at<now()-interval '1 hour' AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.http_tokens ? a.token)",&[]).await?;
     tx.commit().await?;
     for row in interrupted_jobs {
@@ -293,7 +293,7 @@ async fn run_loop(
         }
         let attempt:anyhow::Result<()> = async {
         let db = state.db.get().await?;
-        let row=db.query_opt("SELECT id,certificate_id,kind,mode,state,payload_enc,actor FROM certificate_jobs WHERE state='queued' OR (state='cleanup' AND updated_at<now()-interval '30 seconds') ORDER BY created_at LIMIT 1",&[]).await?;
+        let row=db.query_opt("SELECT id,certificate_id,kind,mode,state,payload_enc,actor FROM certificate_jobs j WHERE (state='queued' OR (state='cleanup' AND updated_at<now()-interval '30 seconds')) AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=j.certificate_id AND h.released_at IS NULL) ORDER BY created_at LIMIT 1",&[]).await?;
         drop(db);
         if let Some(row) = row {
             let id: String = row.get(0);
@@ -373,6 +373,7 @@ async fn run_loop(
                 }
             };
             drop(work);
+            trace.secrets.extend(trace.validation.take_redaction_values());
             let result = result.map_err(|error| issuance_reason(&job.payload, &trace, &error.to_string()));
             let reason = if *stop.borrow() || *shutdown.borrow() {
                 Some(RESTARTED)
@@ -387,7 +388,7 @@ async fn run_loop(
             let mut finish_attempt=0u32;
             let mut final_attempt=false;
             loop {
-                match finish(state, &job, &result, cancel.is_cancelled(), reason, trace.order_url.as_deref()).await {
+                match finish(state, &job, &result, cancel.is_cancelled(), reason, &trace).await {
                     Ok(())=>break,
                     Err(error)=>{
                         if lock.is_closed() || *lost.borrow() || !transient_database_error(&error) || final_attempt {return Err(error);}
@@ -550,6 +551,7 @@ fn permanent(error: &anyhow::Error) -> bool {
 const CLEANUP_INCOMPLETE: &str = "발급 후 정리가 완료되지 않았습니다: ";
 const CLEANUP_RETRY: &str = "발급 후 정리를 재시도합니다: ";
 enum Outcome {
+    DnsStopped(String),
     Pending(Value),
     Issued {
         cert: String,
@@ -666,6 +668,7 @@ async fn execute(
     trace: &mut IssuanceTrace,
 ) -> anyhow::Result<Outcome> {
     let db = state.db.get().await?;
+    super::restore_holds::guarded(&**db, &job.certificate_id).await?;
     if db
         .query_one(
             "SELECT cancel_requested FROM certificate_jobs WHERE id=$1",
@@ -680,6 +683,17 @@ async fn execute(
     check(cancel)?;
     let client = AcmeClient::new(&job.payload.directory, state.config.acme_timeout)?;
     if job.kind == "http" {
+        let preflight = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => anyhow::bail!(CANCELLED),
+            report = super::preflight::check(&job.payload.domains, &job.mode, &job.payload.dns_check,
+                state.config.acme_dns_check_servers.as_deref()) => report,
+        };
+        check(cancel)?;
+        trace.preflight_entries = preflight.entries;
+        if let Some(reason) = preflight.refusal {
+            return Ok(Outcome::DnsStopped(reason));
+        }
         let store = DatabaseChallengeStore::new(state.clone(), job.id.clone());
         let result = client
             .issue_http_traced(
@@ -816,7 +830,7 @@ async fn finish(
     result: &Result<Outcome, String>,
     cancelled: bool,
     reason: Option<&str>,
-    order_url: Option<&str>,
+    trace: &IssuanceTrace,
 ) -> anyhow::Result<()> {
     let mut db = state.db.get().await?;
     let tx = db.transaction().await?;
@@ -885,9 +899,11 @@ async fn finish(
                 )
                 .await?;
             }
-            Err(e) => {
+            Err(e) | Ok(Outcome::DnsStopped(e)) => {
+                let stopped = matches!(result, Ok(Outcome::DnsStopped(_)));
+                let additional_failure = i32::from(!stopped);
                 error = Some(e.clone());
-                tx.execute("UPDATE certificates SET status=CASE WHEN status='issued' THEN status ELSE 'failed'::cert_status END,dns_order=NULL,last_error=$2,last_attempt_at=COALESCE(last_attempt_at,now()),failure_count=failure_count+1 WHERE id=$1",&[&job.certificate_id,&error]).await?;
+                tx.execute("UPDATE certificates SET status=CASE WHEN status='issued' THEN status ELSE 'failed'::cert_status END,dns_order=NULL,last_error=$2,last_attempt_at=COALESCE(last_attempt_at,now()),failure_count=failure_count+$3 WHERE id=$1",&[&job.certificate_id,&error,&additional_failure]).await?;
                 store::audit(
                     &*tx,
                     &job.actor,
@@ -897,7 +913,8 @@ async fn finish(
                         "cert:issue-result"
                     },
                     &job.certificate_id,
-                    json!({"ok":false,"error":error}),
+                    if stopped { json!({"ok":false,"code":"dns_preflight_stopped"}) }
+                    else { json!({"ok":false,"error":error}) },
                 )
                 .await?;
             }
@@ -911,7 +928,15 @@ async fn finish(
     } else {
         "인증서 발급이 중단되었거나 실패했습니다."
     };
-    let issue_log = finish_issue_entry(message, error.as_deref(), cancelled);
+    let mut entries = if cancelled { Vec::new() } else { trace.preflight_entries.clone() };
+    entries.push(finish_issue_entry(message, error.as_deref(), cancelled)[0].clone());
+    if !cancelled && result.is_err() && trace.order_url.is_some() {
+        let detail = trace.validation.detail(&job.payload.directory, |text| issuance_reason(&job.payload, trace, text));
+        entries.extend(super::acme_validation::lines(&detail, &job.payload.domains)
+            .into_iter().map(|line| issue_entry("error", &line)[0].clone()));
+        entries.last_mut().expect("failure entry")["detail"] = detail;
+    }
+    let issue_log = json!(entries);
     tx.execute("UPDATE certificates SET issue_log=issue_log||$2::jsonb WHERE id=$1",&[&job.certificate_id,&issue_log]).await?;
     if !cancelled && !issued {
         let kind = if pending {
@@ -959,7 +984,12 @@ async fn finish(
     }
     tx.commit().await?;
     let event = if let Some(error) = error.as_deref() {
-        IssuanceEvent::Failure { reason: error, order_url }
+        IssuanceEvent::Failure {
+            reason: if !cancelled && matches!(result, Ok(Outcome::DnsStopped(_))) {
+                "DNS 확인에서 발급을 중단했습니다."
+            } else { error },
+            order_url: trace.order_url.as_deref(),
+        }
     } else if let Ok(Outcome::Issued { expires, .. }) = result {
         IssuanceEvent::Success(*expires)
     } else {
@@ -1336,7 +1366,7 @@ async fn prune_finished(state: &AppState) -> anyhow::Result<u64> {
     let db = state.db.get().await?;
     Ok(db.execute("DELETE FROM certificate_jobs WHERE state IN ('succeeded','failed','cancelled') AND updated_at<now()-interval '90 days'",&[]).await?)
 }
-const RENEWAL_DUE: &str = "source='acme' AND status='issued' AND expires_at<now()+interval '30 days' AND (last_attempt_at IS NULL OR last_attempt_at<now()-interval '12 hours') AND (challenge_type='http-01' OR dns_provider='cloudflare') AND dns_order IS NULL AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state IN ('queued','active','cleanup'))";
+const RENEWAL_DUE: &str = "source='acme' AND status='issued' AND expires_at<now()+interval '30 days' AND (last_attempt_at IS NULL OR last_attempt_at<now()-interval '12 hours') AND (challenge_type='http-01' OR dns_provider='cloudflare') AND dns_order IS NULL AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.released_at IS NULL) AND NOT EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state IN ('queued','active','cleanup'))";
 /// Every due certificate is attempted: one that cannot be queued is reported and the sweep
 /// goes on. Refusals that only mean the certificate stopped being due since the sweep read it
 /// (a job started, it was changed or deleted) are not failures.
@@ -1369,7 +1399,7 @@ async fn renew_due(state: &AppState) -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join(", ");
         let Err(error) =
-            super::service::queue(state, &id, &actor, "renew", challenge == "dns-01").await
+            super::service::queue(state, &id, &actor, "renew", challenge == "dns-01", Default::default()).await
         else {
             continue;
         };
@@ -1464,6 +1494,7 @@ mod issuance_feedback_tests {
     #[test]
     fn issuance_lines_cover_start_success_failure_and_dns_wait() {
         let payload = JobPayload {
+            dns_check: Default::default(),
             directory: "https://reader:directory-secret@ca.example.test/directory?q=directory-secret".into(),
             account_key: "private-test-key".into(),
             email: "account@example.test".into(),
@@ -1489,6 +1520,7 @@ mod issuance_feedback_tests {
         let trace = IssuanceTrace {
             order_url: Some("https://ca.example.test/order/123?token=order-test-token".into()),
             secrets: vec!["challenge-test-token".into(), "challenge-test-token.thumbprint".into(), "eab-test-value".into()],
+            ..IssuanceTrace::default()
         };
         let reason = issuance_reason(&payload, &trace, "dns — NXDOMAIN\naccount@example.test\tchallenge-test-token.thumbprint challenge-test-token eab-test-value private-test-key provider-test-token dns-test-value");
         let failure = issuance_line(id, names, IssuanceEvent::Failure {

@@ -1,0 +1,57 @@
+[
+  {
+    "name": "retry and internal redirect lists, with an opaque Unix target",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\" \"example.test\" nv=1 rt=0.184 rid=4f1c9a7e2b6d4c03a8e1f5b2d9c07e46 sn=example.test sp=443 peer=192.0.2.50 us=502, 200 : 201 uct=0.001, 0.002 : 0.004 urt=0.060, 0.118 : 0.010 ua=192.0.2.10:8080, 192.0.2.11:8080 : unix:/app/upstream key=1.sock",
+    "expected": {
+      "rt": "0.184",
+      "rid": "4f1c9a7e2b6d4c03a8e1f5b2d9c07e46",
+      "sn": "example.test",
+      "sp": 443,
+      "peer": "192.0.2.50",
+      "us": "502, 200 : 201",
+      "uct": "0.001, 0.002 : 0.004",
+      "urt": "0.060, 0.118 : 0.010",
+      "ua": "192.0.2.10:8080, 192.0.2.11:8080 : unix:/app/upstream key=1.sock"
+    }
+  },
+  {
+    "name": "empty server name and no upstream",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\" \"example.test\" nv=1 rt=0.184 rid=4f1c9a7e2b6d4c03a8e1f5b2d9c07e46 sn= sp=443 peer=- us=- uct=- urt=- ua=-",
+    "expected": {
+      "rt": "0.184",
+      "rid": "4f1c9a7e2b6d4c03a8e1f5b2d9c07e46",
+      "sn": "",
+      "sp": 443,
+      "peer": null,
+      "us": null,
+      "uct": null,
+      "urt": null,
+      "ua": null
+    }
+  },
+  {
+    "name": "6-quote combined",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\"",
+    "expected": null
+  },
+  {
+    "name": "8-quote combined_host",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\" \"example.test\"",
+    "expected": null
+  },
+  {
+    "name": "unknown version",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\" \"example.test\" nv=2 rt=0.184 rid=4f1c9a7e2b6d4c03a8e1f5b2d9c07e46 sn=example.test sp=443 peer=192.0.2.50 us=502, 200 : 201 uct=0.001, 0.002 : 0.004 urt=0.060, 0.118 : 0.010 ua=192.0.2.10:8080, 192.0.2.11:8080 : unix:/app/upstream key=1.sock",
+    "expected": null
+  },
+  {
+    "name": "wrong key order",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\" \"example.test\" nv=1 rt=0.184 rid=4f1c9a7e2b6d4c03a8e1f5b2d9c07e46 sp=443 sn=example.test peer=192.0.2.50 us=502, 200 : 201 uct=0.001, 0.002 : 0.004 urt=0.060, 0.118 : 0.010 ua=192.0.2.10:8080, 192.0.2.11:8080 : unix:/app/upstream key=1.sock",
+    "expected": null
+  },
+  {
+    "name": "invalid port",
+    "line": "192.0.2.1 - - [28/Nov/2026:14:02:11 +0900] \"GET /api/orders HTTP/2.0\" 200 1284 \"-\" \"fixture\" \"example.test\" nv=1 rt=0.184 rid=4f1c9a7e2b6d4c03a8e1f5b2d9c07e46 sn=example.test sp=65536 peer=192.0.2.50 us=502, 200 : 201 uct=0.001, 0.002 : 0.004 urt=0.060, 0.118 : 0.010 ua=192.0.2.10:8080, 192.0.2.11:8080 : unix:/app/upstream key=1.sock",
+    "expected": null
+  }
+]

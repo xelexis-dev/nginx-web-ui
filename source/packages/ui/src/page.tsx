@@ -131,6 +131,8 @@ export interface EmptyStateProps {
   description?: ReactNode;
   action?: ReactNode;
   align?: "start" | "center";
+  /** An already padded panel or review view. */
+  compact?: boolean;
 }
 
 export function EmptyState({
@@ -138,9 +140,10 @@ export function EmptyState({
   description,
   action,
   align = "center",
+  compact = false,
 }: EmptyStateProps) {
   return (
-    <div className={styles.empty} data-align={align}>
+    <div className={styles.empty} data-align={align} data-compact={compact ? "" : undefined}>
       {title != null ? <p className={styles.emptyTitle}>{title}</p> : null}
       {description ? <p className={styles.emptyText}>{description}</p> : null}
       {action ? <div className={styles.emptyAction}>{action}</div> : null}

@@ -76,8 +76,8 @@ export function Banner({
             {output}
           </pre>
         ) : null}
+        {action ? <div className={styles.bannerAction}>{action}</div> : null}
       </div>
-      {action ? <div className={styles.bannerAction}>{action}</div> : null}
       {onDismiss ? (
         <IconButton
           label={dismissLabel}
@@ -100,12 +100,14 @@ export interface CodePaneProps {
   code?: string;
   /** Replaces the code, e.g. when the preview could not be rendered. */
   error?: ReactNode;
+  /** Optional header controls alongside the copy button. */
+  actions?: ReactNode;
   /** Copy button label; false for none. Default "복사". */
   copyLabel?: string | false;
   /** Beside other content at ≥1024px: stays in view while the page scrolls. */
   sticky?: boolean;
   variant?: "code" | "secret";
-  headingLevel?: 2 | 3;
+  headingLevel?: 2 | 3 | 4;
 }
 
 export function CodePane({
@@ -114,6 +116,7 @@ export function CodePane({
   description,
   code,
   error,
+  actions,
   copyLabel = "복사",
   sticky = false,
   variant = "code",
@@ -134,7 +137,7 @@ export function CodePane({
     observer.observe(element);
     return () => observer.disconnect();
   }, [code, error, variant]);
-  const Heading = headingLevel === 3 ? "h3" : "h2";
+  const Heading = `h${headingLevel}` as const;
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   useEffect(() => {
     if (copied === "idle" || (variant === "secret" && copied === "failed")) return;
@@ -143,6 +146,29 @@ export function CodePane({
   }, [copied, variant]);
   const lines = code?.split("\n");
   const canCopy = copyLabel !== false && code !== undefined && !error;
+  const copyButton = canCopy ? (
+    <Button
+      variant={variant === "secret" && actions ? "ghost" : "secondary"}
+      size="sm"
+      onClick={() => {
+        if (variant === "secret") setCopied("idle");
+        const done = navigator.clipboard?.writeText(code!);
+        if (!done) setCopied("failed");
+        else
+          done.then(
+            () => setCopied("done"),
+            () => setCopied("failed"),
+          );
+      }}
+    >
+      {copied === "done" ? <Icon name="check" /> : <Icon name="copy" />}
+      {copied === "done"
+        ? "복사됨"
+        : copied === "failed"
+          ? "복사할 수 없음"
+          : copyLabel}
+    </Button>
+  ) : null;
   return (
     <section
       className={styles.pane}
@@ -165,29 +191,9 @@ export function CodePane({
             <div className={styles.paneDescription}>{description}</div>
           ) : null}
         </div>
-        {canCopy ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              if (variant === "secret") setCopied("idle");
-              const done = navigator.clipboard?.writeText(code!);
-              if (!done) setCopied("failed");
-              else
-                done.then(
-                  () => setCopied("done"),
-                  () => setCopied("failed"),
-                );
-            }}
-          >
-            {copied === "done" ? <Icon name="check" /> : <Icon name="copy" />}
-            {copied === "done"
-              ? "복사됨"
-              : copied === "failed"
-                ? "복사할 수 없음"
-                : copyLabel}
-          </Button>
-        ) : null}
+        {actions ? <div className={styles.paneActions}>
+          {variant === "secret" ? <>{copyButton}{actions}</> : <>{actions}{copyButton}</>}
+        </div> : copyButton}
       </div>
       {error ? (
         <p className={styles.paneError} role="alert">

@@ -1,5 +1,5 @@
 //! Authenticated apply/history commands and read-only history presentation.
-use super::{model::{ApplyResult,RollbackKind},pending};
+use super::{model::{ApplyResult,RollbackKind},pending,rendered_diff};
 use crate::{
     auth::{
         principal::{
@@ -9,7 +9,7 @@ use crate::{
     },
     contracts::FormResult,
     error::ApiError,
-    http_policy::read_form,
+    http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
     state::AppState,
 };
@@ -27,6 +27,7 @@ pub fn router() -> Router<AppState> {
     let mut router = Router::new()
         .route("/api/v1/status", get(node_status))
         .route("/api/v1/pending", get(node_pending))
+        .route("/api/v1/pending/rendered-diff", get(node_rendered_diff))
         .route("/api/v1/apply", post(node_apply))
         .route("/api/v1/history", get(node_history))
         .route("/api/v1/history/{id}", get(node_detail))
@@ -94,6 +95,14 @@ async fn node_pending(
 ) -> Result<Json<pending::PendingStatus>, ApiError> {
     require_gateway(&state, request.headers(), &ctx, &[Action::ConfigRead]).await?;
     Ok(Json(pending::status(&state).await?))
+}
+async fn node_rendered_diff(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<RequestContext>,
+    request: Request,
+) -> Result<Json<Value>, ApiError> {
+    require_gateway(&state, request.headers(), &ctx, &[Action::ConfigRead]).await?;
+    Ok(Json(rendered_diff::read(&state).await?))
 }
 async fn node_apply(
     State(state): State<AppState>,
@@ -196,7 +205,8 @@ async fn form(
     if command == "history.rollback" && !session.can(Action::ConfigWrite) {
         return Err(ApiError::forbidden());
     }
-    let input = read_form(request).await?;
+    let detailed = session.is_token();
+    let input = read_control_form(request, detailed).await?;
     let invalid = || {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -207,7 +217,7 @@ async fn form(
     let result = match command.as_str() {
         "apply.applyConfig" => {
             if !input.args.is_empty() {
-                return Err(invalid());
+                return Err(form_arity_error(invalid(), &command, &[0], detailed));
             }
             json!(
                 crate::publisher_client::apply_saved(&state, &session.actor(&ctx), None)
@@ -216,8 +226,11 @@ async fn form(
             )
         }
         "history.rollback" => {
-            if input.args.len() != 1 || input.args[0].is_empty() {
-                return Err(invalid());
+            if input.args.len() != 1 {
+                return Err(form_arity_error(invalid(), &command, &[1], detailed));
+            }
+            if input.args[0].is_empty() {
+                return Err(if detailed { invalid().with_field("_apiArgs[0]", "스냅샷 ID를 입력하세요.") } else { invalid() });
             }
             json!(
                 crate::publisher_client::rollback_snapshot(&state, &input.args[0], &session.actor(&ctx))
@@ -240,6 +253,12 @@ pub async fn view(
     path: &str,
     _query: &BTreeMap<String, String>,
 ) -> Result<Option<Value>, ApiError> {
+    if path == rendered_diff::VIEW_PATH {
+        if !session.can(Action::ConfigRead) {
+            return Err(ApiError::forbidden());
+        }
+        return Ok(Some(rendered_diff::read(state).await?));
+    }
     if path != "/history" && !path.starts_with("/history/") {
         return Ok(None);
     }

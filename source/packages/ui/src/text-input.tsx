@@ -18,11 +18,17 @@ export type TextInputType = "text" | "email" | "password" | "number" | "url" | "
 export type TextInputProps = Omit<ComponentProps<"input">, "type" | "children"> & {
   /** Default "text". */
   type?: TextInputType;
+  /** A short unit displayed inside the control. */
+  suffix?: string;
 };
 
-export function TextInput({ type = "text", className, ...rest }: TextInputProps) {
+export function TextInput({ type = "text", className, suffix, ...rest }: TextInputProps) {
   // `rest` first: a caller cannot turn this into another kind of input or drop its styles.
-  return <input {...rest} type={type} className={[styles.control, className].filter(Boolean).join(" ")} />;
+  const control = <input {...rest} type={type} className={[styles.control, className].filter(Boolean).join(" ")} />;
+  return suffix ? <span className={styles.withSuffix}>
+    {control}
+    <span className={styles.suffix} aria-hidden="true">{suffix}</span>
+  </span> : control;
 }
 
 export type TextAreaProps = Omit<ComponentProps<"textarea">, "children"> & {

@@ -3,8 +3,8 @@ import Link from "next/link";
 import type {
   RuntimeDnsStatus,
   NodeLocation,
-  ServerDetailView,
 } from "@repo/contracts";
+import { TargetNotice, type TargetNoticeData } from "./target-notice";
 import { RuntimeDnsNotice } from "./runtime-dns";
 import { runtimeDnsModeLabel } from "./runtime-dns-state";
 import {
@@ -59,10 +59,7 @@ export interface ServerDetailCertVM {
   tlsReady: boolean;
 }
 
-export interface ServerDetailVM extends Pick<
-  ServerDetailView,
-  "selfProxyUncheckedPaths"
-> {
+export interface ServerDetailVM extends TargetNoticeData {
   preview?: ConfigPreview;
   id: string;
   serverName: string;
@@ -75,15 +72,7 @@ export interface ServerDetailVM extends Pick<
   /** 이 게이트웨이/노드의 upstream **전부**. `http://<name>` 로 참조된 것까지 블록에 싣는다. */
   upstreams: ServerDetailUpstreamVM[];
   cert: ServerDetailCertVM | null;
-  /**
-   * 「이 서버가 관리 UI 자기 자신을 가리킨다」 안내를 띄울지.
-   *
-   * **로컬 화면만 `true` 를 줄 수 있다.** 판정에 그 인스턴스의 「집계 제외 도메인」
-   * 설정이 필요한데(이미 제외해 둔 운영자에게 계속 잔소리하지 않으려고), 그 값은
-   * `/api/v1` 어디에도 없다 — 노출하면 계약 변경이다. 게다가 안내 문구가 가리키는
-   * 「사이트 설정 → 일반」은 **게이트웨이 자신의** 설정 화면이라, 노드 화면에서
-   * 띄우면 엉뚱한 서버의 설정을 고치라고 말하게 된다. 그래서 노드는 항상 `false`다.
-   */
+  /** Computed by the instance that owns the server and its metrics settings. */
   selfProxyNotice: boolean;
 }
 
@@ -287,22 +276,7 @@ export function ServerDetail({
         </Banner>
       ) : null}
 
-      {data.selfProxyUncheckedPaths?.length ? (
-        <Banner
-          tone="info"
-          title="일부 경로는 아직 확인하지 않았습니다"
-          role="status"
-        >
-          <p>관리 화면을 가리키는지 확인하지 않은 경로입니다.</p>
-          <ul className={styles.opsTargets}>
-            {data.selfProxyUncheckedPaths.map((path, index) => (
-              <li key={index} className={styles.opsTarget}>
-                <code>{path}</code>
-              </li>
-            ))}
-          </ul>
-        </Banner>
-      ) : null}
+      <TargetNotice data={data} resource="server" />
 
       {data.selfProxyNotice ? (
         <Banner
@@ -313,9 +287,13 @@ export function ServerDetail({
           그러면 요청이 nginx 를 두 번 지나{" "}
           <strong>접속 지표에서 이 도메인의 요청 수가 약 두 배로</strong>{" "}
           잡힙니다.{" "}
-          <Link href="/admin/settings/general" className={linkClassName()}>
-            사이트 설정 → 일반
-          </Link>
+          {configOrigin === "remote-node" ? (
+            <>노드의 사이트 설정 → 일반</>
+          ) : (
+            <Link href="/admin/settings/general" className={linkClassName()}>
+              사이트 설정 → 일반
+            </Link>
+          )}
           의 「집계 제외 도메인」에 <code>{data.serverName}</code> 을 넣으면
           정확해집니다. 로그·차단·설정에는 영향이 없고, 지표 집계에만
           해당합니다.

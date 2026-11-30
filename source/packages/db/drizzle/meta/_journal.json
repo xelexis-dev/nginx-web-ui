@@ -274,6 +274,27 @@
       "when": 1793102406000,
       "tag": "0038_record_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1793102407000,
+      "tag": "0039_builtin_backup",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1793102408000,
+      "tag": "0040_backup_restore",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1793102409000,
+      "tag": "0041_backup_operation_proofs",
+      "breakpoints": true
     }
   ]
 }

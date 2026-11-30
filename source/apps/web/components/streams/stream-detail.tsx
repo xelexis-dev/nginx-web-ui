@@ -9,6 +9,7 @@ import {
 } from "@repo/ui";
 import Link from "next/link";
 import type { RuntimeDnsStatus } from "@repo/contracts";
+import { TargetNotice, type TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { RuntimeDnsNotice } from "@/components/reverse-proxy/runtime-dns";
 import { runtimeDnsModeLabel } from "@/components/reverse-proxy/runtime-dns-state";
 import { configPreview, type ConfigPreview } from "@/lib/config-preview";
@@ -18,7 +19,7 @@ import layout from "@/components/page-layout.module.css";
 import styles from "./stream.module.css";
 
 /** Shared local/node detail. nginx previews are rendered by the target API. */
-export interface StreamDetailVM {
+export interface StreamDetailVM extends TargetNoticeData {
   resolveAtRuntime?: boolean;
   preview?: ConfigPreview;
   id: string;
@@ -84,6 +85,7 @@ export function StreamDetail({
         }
       />
 
+      <TargetNotice data={data} resource="stream" />
       <RuntimeDnsNotice
         status={runtimeDns}
         active={data.resolveAtRuntime === true}

@@ -71,21 +71,22 @@ async fn audit_actor_snapshot_upgrades_the_5de48a33_prefix_and_a_fresh_database(
     assert_eq!(previous.last().unwrap()["when"],1793102401000i64);
     let baseline=fixture(serde_json::json!(previous));
     for entry in &previous {let name=format!("{}.sql",entry["tag"].as_str().unwrap());fs::copy(root.join(&name),baseline.path().join(name)).unwrap();}
+    let packaged = read_migrations(&root).await.unwrap();
     let db=auth_support::test_db_with_migrations(&[],baseline.path()).await;
     let latest:i64=db.client.query_one("SELECT max(created_at) FROM drizzle.__drizzle_migrations",&[]).await.unwrap().get(0);
     assert_eq!(latest,1793102401000);
     auth_support::insert_user(&db.client,auth_support::UserRow::default(),None).await;
     db.client.batch_execute("INSERT INTO audit_logs(id,actor_id,actor_label,action) VALUES('pre-upgrade','u1',NULL,'integration:renumber')").await.unwrap();
-    assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),5);
+    assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),packaged.len()-previous.len());
     assert_eq!(db.client.query_one("SELECT actor_label FROM audit_logs WHERE id='pre-upgrade'",&[]).await.unwrap().get::<_,String>(0),"u1@example.test");
     assert_eq!(db.client.query_one("SELECT count(*) FROM drizzle.__drizzle_migrations WHERE created_at=1793102402000",&[]).await.unwrap().get::<_,i64>(0),1);
     assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),0);
-    eprintln!("UPGRADED DB: exact 5de48a33 prefix (34 migrations, latest1793102401000) -> applied0034 through0038 once, backfill verified, repeat0");
+    eprintln!("UPGRADED DB: exact 5de48a33 prefix (34 migrations, latest1793102401000) -> applied remaining migrations once, backfill verified, repeat0");
     let fresh=auth_support::test_db().await;
-    assert_eq!(fresh.client.query_one("SELECT count(*),max(created_at) FROM drizzle.__drizzle_migrations",&[]).await.unwrap().get::<_,i64>(0),39);
-    assert_eq!(fresh.client.query_one("SELECT max(created_at) FROM drizzle.__drizzle_migrations",&[]).await.unwrap().get::<_,i64>(0),1793102406000);
+    assert_eq!(fresh.client.query_one("SELECT count(*),max(created_at) FROM drizzle.__drizzle_migrations",&[]).await.unwrap().get::<_,i64>(0),packaged.len() as i64);
+    assert_eq!(fresh.client.query_one("SELECT max(created_at) FROM drizzle.__drizzle_migrations",&[]).await.unwrap().get::<_,i64>(0),packaged.last().unwrap().timestamp);
     assert_eq!(nwui_api::migrations::run(&fresh.state.db,&root).await.unwrap(),0);
-    eprintln!("FRESH DB: all39 migrations applied, latest1793102406000, repeat0");
+    eprintln!("FRESH DB: all packaged migrations applied, repeat0");
 }
 
 #[tokio::test]
@@ -103,7 +104,7 @@ async fn audit_chronology_index_on_the_0034_prefix_and_fresh() {
         fs::copy(root.join(&name), baseline.path().join(name)).unwrap();
     }
     let upgraded = auth_support::test_db_with_migrations(&[], baseline.path()).await;
-    assert_eq!(nwui_api::migrations::run(&upgraded.state.db, &root).await.unwrap(), 4);
+    assert_eq!(nwui_api::migrations::run(&upgraded.state.db, &root).await.unwrap(), read_migrations(&root).await.unwrap().len() - previous.len());
     let fresh = auth_support::test_db().await;
     for (label, db) in [("35-entry prefix", &upgraded), ("fresh", &fresh)] {
         let definition: String = db.client.query_one(
@@ -134,7 +135,7 @@ async fn passkey_migration_preserves_the_0035_users_and_starts_with_no_credentia
     for entry in &previous { let name=format!("{}.sql",entry["tag"].as_str().unwrap()); fs::copy(root.join(&name),baseline.path().join(name)).unwrap(); }
     let db=auth_support::test_db_with_migrations(&[],baseline.path()).await;
     auth_support::insert_user(&db.client,auth_support::UserRow::default(),Some("unchanged-password-hash")).await;
-    assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),3);
+    assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),read_migrations(&root).await.unwrap().len()-previous.len());
     let row=db.client.query_one("SELECT password_hash,passkey_user_handle FROM users WHERE id='u1'",&[]).await.unwrap();
     assert_eq!(row.get::<_,Option<String>>(0).as_deref(),Some("unchanged-password-hash"));
     assert!(row.get::<_,Option<Vec<u8>>>(1).is_none());
@@ -153,7 +154,7 @@ async fn user_token_migration_retires_only_live_user_tokens() {
     let db=auth_support::test_db_with_migrations(&[],baseline.path()).await;
     auth_support::insert_user(&db.client,auth_support::UserRow::default(),None).await;
     db.client.batch_execute("INSERT INTO access_tokens(id,kind,owner_user_id,name,token_hash,token_suffix,scopes,revoked_at) VALUES ('live','user','u1','live','hash-live','live','[]',NULL),('old','user','u1','old','hash-old','old1','[]','2020-01-01T00:00:00Z'),('server','server',NULL,'server','hash-server','serv','[]',NULL); INSERT INTO gateway_tokens(id,name,token_hash,role) VALUES('gateway','gateway','hash-gateway','admin'); INSERT INTO audit_logs(id,action) VALUES('browser','integration:browser')").await.unwrap();
-    assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),2);
+    assert_eq!(nwui_api::migrations::run(&db.state.db,&root).await.unwrap(),read_migrations(&root).await.unwrap().len()-37);
     assert!(db.client.query_one("SELECT revoked_at IS NOT NULL FROM access_tokens WHERE id='live'",&[]).await.unwrap().get::<_,bool>(0));
     assert_eq!(db.client.query_one("SELECT revoked_at::text FROM access_tokens WHERE id='old'",&[]).await.unwrap().get::<_,String>(0),"2020-01-01 00:00:00+00");
     assert!(db.client.query_one("SELECT revoked_at IS NULL FROM access_tokens WHERE id='server'",&[]).await.unwrap().get::<_,bool>(0));
@@ -178,7 +179,7 @@ async fn retention_migration_leaves_0037_records_and_both_policies_untouched() {
          INSERT INTO audit_logs (id,created_at,action) VALUES('audit-before-upgrade', now()-interval '200 days','test:event');
          INSERT INTO config_snapshots (id,created_at,data) VALUES('snapshot-before-upgrade', now()-interval '200 days','{}')",
     ).await.unwrap();
-    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), 1);
+    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), read_migrations(&root).await.unwrap().len() - 38);
     let row = db.client.query_one(
         "SELECT audit_retention_days, history_retention_days, metrics_retention_days,
          (SELECT id FROM audit_logs), (SELECT id FROM config_snapshots),
@@ -192,4 +193,92 @@ async fn retention_migration_leaves_0037_records_and_both_policies_untouched() {
     assert_eq!(row.get::<_, String>(4), "snapshot-before-upgrade");
     assert_eq!(row.get::<_, i64>(5), 2);
     assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn backup_migration_subscribes_only_complete_system_subscribers() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/drizzle");
+    let mut journal: serde_json::Value = serde_json::from_slice(&fs::read(root.join("meta/_journal.json")).unwrap()).unwrap();
+    let previous = journal["entries"].as_array_mut().unwrap();
+    previous.truncate(39);
+    assert_eq!(previous.last().unwrap()["tag"], "0038_record_retention");
+    let baseline = fixture(serde_json::json!(previous));
+    for entry in previous {
+        let name = format!("{}.sql", entry["tag"].as_str().unwrap());
+        fs::copy(root.join(&name), baseline.path().join(name)).unwrap();
+    }
+    let db = auth_support::test_db_with_migrations(&[], baseline.path()).await;
+    let kept = "system.db_upgrade_backup_kept";
+    let failed = "system.db_upgrade_activation_failed";
+    let new = "system.backup_failed";
+    for (id, items) in [("all", vec![kept, failed, "cert.issued"]), ("partial", vec![kept]), ("already", vec![kept, failed, new])] {
+        let events = serde_json::json!(items);
+        db.client.execute("INSERT INTO mail_recipients(id,address,events) VALUES($1,'test@example.test',$2)", &[&id, &events]).await.unwrap();
+        db.client.execute("INSERT INTO webhook_targets(id,name,url_enc,events) VALUES($1,$1,'fixture',$2)", &[&id, &events]).await.unwrap();
+    }
+    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), read_migrations(&root).await.unwrap().len() - 39);
+    for table in ["mail_recipients", "webhook_targets"] {
+        let rows = db.client.query(&format!("SELECT id,events FROM {table} WHERE id IN ('all','partial','already') ORDER BY id"), &[]).await.unwrap();
+        assert_eq!(rows[0].get::<_, serde_json::Value>(1), serde_json::json!([kept, failed, "cert.issued", new]));
+        assert_eq!(rows[1].get::<_, serde_json::Value>(1), serde_json::json!([kept, failed, new]));
+        assert_eq!(rows[2].get::<_, serde_json::Value>(1), serde_json::json!([kept]));
+    }
+    let settings = db.client.query_one("SELECT enabled,local_time,keep_scheduled FROM backup_settings", &[]).await.unwrap();
+    assert!(!settings.get::<_, bool>(0));
+    assert_eq!(settings.get::<_, chrono::NaiveTime>(1), chrono::NaiveTime::from_hms_opt(3, 0, 0).unwrap());
+    assert_eq!(settings.get::<_, i32>(2), 7);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn backup_baseline_distinguishes_sealed_broken_row_identity() {
+    let db = auth_support::test_db().await;
+    let secret = nwui_api::crypto::SecretBox::from_key([17; 32]);
+    let broken = nwui_api::crypto::SecretBox::from_key([18; 32]).seal("fixture").unwrap();
+    let good = secret.seal("fixture").unwrap();
+    db.client.execute("INSERT INTO smtp_settings(id,host,port,from_email,password_enc) VALUES
+        ('old','localhost',25,'test@example.test',$1),('new','localhost',25,'test@example.test',$2)", &[&broken, &good]).await.unwrap();
+    let before = nwui_api::backup::snapshot::baseline(&db.client, &secret).await.unwrap();
+    db.client.execute("UPDATE smtp_settings SET password_enc=CASE id WHEN 'old' THEN $1 ELSE $2 END", &[&good, &broken]).await.unwrap();
+    let after = nwui_api::backup::snapshot::baseline(&db.client, &secret).await.unwrap();
+    assert_eq!(before.sealed_broken_counts["smtp_settings.password_enc"], 1);
+    assert_eq!(before.sealed_broken_counts, after.sealed_broken_counts);
+    assert_eq!(before.table_row_counts, after.table_row_counts);
+    assert_ne!(before.sealed_broken_sha256, after.sealed_broken_sha256);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn restore_migration_creates_objects_in_public_under_the_offline_search_path() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/drizzle");
+    let migrations = read_migrations(&root).await.unwrap();
+    let migration = migrations.iter().find(|m| m.tag == "0040_backup_restore").unwrap();
+    let journal: serde_json::Value = serde_json::from_slice(&fs::read(root.join("meta/_journal.json")).unwrap()).unwrap();
+    let entries: Vec<_> = journal["entries"].as_array().unwrap().iter()
+        .take_while(|e| e["when"].as_i64().unwrap() < migration.timestamp).cloned().collect();
+    let baseline = fixture(serde_json::json!(entries));
+    for entry in &entries {
+        let name = format!("{}.sql", entry["tag"].as_str().unwrap());
+        fs::copy(root.join(&name), baseline.path().join(name)).unwrap();
+    }
+    let db = auth_support::test_db_with_migrations(&[], baseline.path()).await;
+    let role = format!("nwui_restore_{}", uuid::Uuid::new_v4().simple());
+    db.client.batch_execute(&format!("CREATE ROLE {role} NOLOGIN;
+        GRANT USAGE,CREATE ON SCHEMA public TO {role};
+        ALTER TABLE public.app_settings OWNER TO {role};
+        ALTER TABLE public.certificate_jobs OWNER TO {role};
+        ALTER TABLE public.backup_settings OWNER TO {role};
+        SET ROLE {role}; SET search_path=pg_catalog,public;")).await.unwrap();
+    let result = async {
+        for statement in &migration.statements {
+            db.client.batch_execute(statement).await?;
+        }
+        db.client.query_one("SELECT to_regclass('public.certificate_restore_holds') IS NOT NULL,
+            to_regprocedure('public.require_backup_restore_schedule_confirmation()') IS NOT NULL", &[]).await
+    }.await;
+    db.client.batch_execute(&format!("RESET ROLE; DROP OWNED BY {role} CASCADE; DROP ROLE {role}")).await.unwrap();
+    let row = result.unwrap();
+    assert!(row.get::<_, bool>(0));
+    assert!(row.get::<_, bool>(1));
 }

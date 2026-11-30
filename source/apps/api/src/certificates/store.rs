@@ -125,6 +125,23 @@ pub async fn account(
         .ok_or_else(ApiError::internal)?;
     Ok((directory, key))
 }
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trigger {
+    Manual,
+    #[default]
+    Automatic,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DnsCheckOptions {
+    #[serde(default)]
+    pub trigger: Trigger,
+    #[serde(default)]
+    pub skip_dns_check: bool,
+}
+
 /// Plaintext exists only in memory; the entire snapshot is sealed in payload_enc.
 #[derive(Serialize, Deserialize)]
 pub struct JobPayload {
@@ -134,6 +151,8 @@ pub struct JobPayload {
     pub domains: Vec<String>,
     pub dns_token: Option<String>,
     pub dns_order: Option<Value>,
+    #[serde(flatten)]
+    pub dns_check: DnsCheckOptions,
 }
 pub async fn payload(
     db: &impl GenericClient,
@@ -160,6 +179,7 @@ pub async fn payload(
         domains: cert.names(),
         dns_token: state.secrets.open(cert.dns_provider_token_enc.as_deref()),
         dns_order: cert.dns_order.clone(),
+        dns_check: DnsCheckOptions::default(),
     })
 }
 pub fn job_kind(input: &CertificateInput) -> &'static str {
@@ -187,16 +207,20 @@ pub async fn enqueue(
     kind: &str,
     mode: &str,
     actor: &Actor,
+    dns_check: DnsCheckOptions,
 ) -> Result<String, ApiError> {
+    super::restore_holds::guarded(db, &cert.id).await?;
     if active(db, &cert.id).await? {
         return Err(super::service::conflict("발급이 진행 중입니다."));
     }
-    let payload = payload(db, state, cert).await?;
+    let mut payload = payload(db, state, cert).await?;
+    payload.dns_check = dns_check;
     let sealed = state
         .secrets
         .seal(&serde_json::to_string(&payload).map_err(|_| ApiError::internal())?)
         .map_err(|_| ApiError::internal())?;
     let id = uuid::Uuid::new_v4().to_string();
-    db.execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,payload_enc,actor) VALUES($1,$2,$3,$4,$5,$6)",&[&id,&cert.id,&kind,&mode,&sealed,&json!(actor)]).await.map_err(|e|if e.code()==Some(&tokio_postgres::error::SqlState::UNIQUE_VIOLATION){super::service::conflict("발급이 진행 중입니다.")}else{db_unavailable()})?;
+    let name = cert.alias.clone().or_else(|| cert.names().into_iter().next());
+    db.execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,payload_enc,actor,certificate_name) VALUES($1,$2,$3,$4,$5,$6,$7)",&[&id,&cert.id,&kind,&mode,&sealed,&json!(actor),&name]).await.map_err(|e|if e.code()==Some(&tokio_postgres::error::SqlState::UNIQUE_VIOLATION){super::service::conflict("발급이 진행 중입니다.")}else{db_unavailable()})?;
     Ok(id)
 }

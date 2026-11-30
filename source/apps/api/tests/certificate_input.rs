@@ -63,3 +63,23 @@ fn present_non_string_challenge_and_provider_are_not_silently_defaulted() {
     assert!(fields.contains_key("challengeType"));
     assert!(fields.contains_key("dnsProvider"));
 }
+
+#[test]
+fn skip_dns_check_accepts_only_explicit_boolean_values() {
+    use nwui_api::certificates::service::{form_dns_skip, parse_dns_skip};
+    assert!(!parse_dns_skip(&json!({})).unwrap());
+    assert!(!parse_dns_skip(&json!({"skipDnsCheck":false})).unwrap());
+    assert!(parse_dns_skip(&json!({"skipDnsCheck":true})).unwrap());
+    for value in [json!(null), json!("true"), json!(1)] {
+        assert!(parse_dns_skip(&json!({"skipDnsCheck":value})).unwrap_err().field_errors.unwrap()
+            .contains_key("skipDnsCheck"));
+    }
+    let mut form = FormInput::default();
+    assert!(!form_dns_skip(&form).unwrap());
+    for (value, expected) in [("", false), ("false", false), ("true", true)] {
+        form.fields.insert("skipDnsCheck".into(), vec![value.into()]);
+        assert_eq!(form_dns_skip(&form).unwrap(), expected);
+    }
+    form.fields.insert("skipDnsCheck".into(), vec!["on".into()]);
+    assert!(form_dns_skip(&form).unwrap_err().field_errors.unwrap().contains_key("skipDnsCheck"));
+}

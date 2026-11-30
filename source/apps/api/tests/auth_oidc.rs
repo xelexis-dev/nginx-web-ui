@@ -266,7 +266,9 @@ async fn a_new_identity_waits_for_approval_then_signs_in() {
     assert_eq!(audit_rows(&h.db.client, "account:oauth-signup").await.len(), 1, "no second account");
 
     h.db.client.execute("UPDATE users SET approved = true WHERE id = $1", &[&id]).await.unwrap();
-    h.db.client.execute("INSERT INTO app_settings (id, require_2fa_oauth) VALUES ('current', true) ON CONFLICT (id) DO UPDATE SET require_2fa_oauth = true", &[]).await.unwrap();
+    let epoch = uuid::Uuid::new_v4();
+    h.db.client.execute("INSERT INTO app_settings (id, require_2fa_oauth, restore_epoch) VALUES ('current', true, $1)
+        ON CONFLICT (id) DO UPDATE SET require_2fa_oauth = true, restore_epoch = $1", &[&epoch]).await.unwrap();
     let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
     let reply = send(&h.app, "GET", &callback, &cookie, None).await;
     assert_eq!(reply.location.as_deref(), Some("/"));
@@ -274,6 +276,7 @@ async fn a_new_identity_waits_for_approval_then_signs_in() {
     let token = reply.cookie(session::COOKIE_NAME_PLAIN).unwrap();
     let now = nwui_api::auth::principal::now_unix_ms() / 1000;
     let claims = session::decode(&token, &[auth_support::SECRET], session::COOKIE_NAME_PLAIN, now).unwrap();
+    assert_eq!(claims["restoreEpoch"], json!(epoch));
     assert_eq!((claims["id"].as_str(), claims["role"].as_str(), &claims["requires2fa"]), (Some(id.as_str()), Some("viewer"), &json!(true)), "the OAuth 2FA switch, not the role");
     assert_eq!(h.db.client.query_one("SELECT count(*) FROM users", &[]).await.unwrap().get::<_, i64>(0), 1, "the same identity is the same account");
     assert_eq!(audit_rows(&h.db.client, "login").await[0].get::<_, Option<String>>("actor_id").as_deref(), Some(id.as_str()));

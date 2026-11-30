@@ -33,6 +33,7 @@ export const CERT_EVENTS: readonly WebhookEventDef[] = [
 export const SYSTEM_EVENTS: readonly WebhookEventDef[] = [
   { type: "system.db_upgrade_backup_kept", label: "PG15 백업을 보관하고 있습니다" },
   { type: "system.db_upgrade_activation_failed", label: "업그레이드 후 서비스 시작에 실패했습니다" },
+  { type: "system.backup_failed", label: "백업 실패", hint: "실패하는 동안 24시간에 한 번, 자동 백업이 48시간 성공하지 못하면 한 번" },
 ];
 
 /** 폼이 렌더하는 그룹. 계열이 늘면 여기에 추가한다. */

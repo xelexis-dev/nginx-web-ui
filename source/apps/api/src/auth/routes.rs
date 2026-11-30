@@ -234,12 +234,10 @@ async fn login_action(State(state): State<AppState>, Extension(ctx): Extension<R
         LoginOutcome::Success(user) => {
             let cookie_name = session::cookie_name(ctx.secure);
             let now = now_ms / 1000;
-            let secret = state.config.auth_secrets.first().ok_or_else(ApiError::internal)?;
-            let token = session::encode(&user.session_claims(), secret, cookie_name, now, session::SESSION_MAX_AGE_SECS)
-                .map_err(|_| ApiError::internal())?;
+            let client = state.db.get().await.map_err(|_| db_unavailable())?;
+            let token = principal::encode_login(&state, &**client, user.session_claims(), cookie_name, now).await?;
             let cookies = session::issue_cookies(cookie_name, &token, &present, ctx.secure, now + session::SESSION_MAX_AGE_SECS);
             // Auth.js `events.signIn`: the login row is part of signing in.
-            let client = state.db.get().await.map_err(|_| db_unavailable())?;
             let entry = AuditEntry { actor_id: Some(user.id.clone()), action: "login".into(), ip: ctx.ip.clone(), ..AuditEntry::default() };
             audit::write(&**client, &entry).await.map_err(|_| db_unavailable())?;
             return respond("/", cookies);
@@ -416,8 +414,8 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
 
     let cookie_name = session::cookie_name(ctx.secure);
     let now = now_ms / 1000;
-    let secret = state.config.auth_secrets.first().ok_or_else(ApiError::internal)?;
-    let token = session::encode(&user.session_claims(), secret, cookie_name, now, session::SESSION_MAX_AGE_SECS).map_err(|_| ApiError::internal())?;
+    let client = state.db.get().await.map_err(|_| db_unavailable())?;
+    let token = principal::encode_login(&state, &**client, user.session_claims(), cookie_name, now).await?;
     let mut cookies = session::issue_cookies(cookie_name, &token, &present, ctx.secure, now + session::SESSION_MAX_AGE_SECS);
     cookies.extend(clear());
     form_response("/", cookies)
@@ -459,7 +457,7 @@ async fn sign_out(State(state): State<AppState>, Extension(ctx): Extension<Reque
             Some(value) => value.as_i64(),
         };
         if let (Some(user_id), Some(sv)) = (user_id, sv.and_then(|sv| i32::try_from(sv).ok()))
-            && revoke_sessions(&state, user_id, sv, &ctx).await.is_err()
+            && revoke_sessions(&state, user_id, sv, &claims, &ctx).await.is_err()
         {
             return with_cookies(db_unavailable().into_response(), cleared);
         }
@@ -468,10 +466,13 @@ async fn sign_out(State(state): State<AppState>, Extension(ctx): Extension<Reque
 }
 
 /// `UPDATE … WHERE session_version = <the cookie's>` and the `logout` audit, together.
-async fn revoke_sessions(state: &AppState, user_id: &str, sv: i32, ctx: &RequestContext) -> Result<(), ApiError> {
+async fn revoke_sessions(state: &AppState, user_id: &str, sv: i32, claims: &session::Claims, ctx: &RequestContext) -> Result<(), ApiError> {
     let failed = |_| db_unavailable();
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(failed)?;
+    if !principal::epoch_matches(claims, principal::restore_epoch(&*tx).await?) {
+        return Ok(());
+    }
     let revoked = tx
         .execute("UPDATE users SET session_version = session_version + 1 WHERE id = $1 AND session_version = $2", &[&user_id, &sv])
         .await

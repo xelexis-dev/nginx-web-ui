@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useRef, useState, type ReactNode } from "react";
 import { Banner, Button, ConfirmDialog, buttonClassName } from "@repo/ui";
 // 로컬·노드가 같은 액션 행을 쓰므로 §9 카드가 이 안에 있어야 한다 —
 // `components/upstreams/upstream-form.tsx` 헤더와 같은 판단.
@@ -16,6 +16,7 @@ const INITIAL: NodeActionState = { ok: false };
 
 export interface CertificateDetailActionsProps {
   id: string;
+  holdActions?: ReactNode;
   targetName?: string;
   /**
    * 중단 버튼이 `POST` 할 경로. **여기서 `id` 로 조립하지 않는다** — 노드 상세는
@@ -45,6 +46,7 @@ export interface CertificateDetailActionsProps {
   dnsOrderInFlight: boolean;
   /** DNS-01 주문이 CA 검증 단계로 넘어간 상태 — TXT 패널이 없어 여기서 중단을 제공한다. */
   dnsVerifying: boolean;
+  dnsCheckStopReason?: string | null;
   /**
    * 넷 다 로컬 액션도 노드 액션도 그대로 들어간다 — **`ActionState` 로 되돌리지
    * 마라**(`NodeFormAction` 문서). 되돌리면 노드가 죽어도 §9 카드가 안 나온다.
@@ -67,6 +69,7 @@ export interface CertificateDetailActionsProps {
  */
 export function CertificateDetailActions({
   id,
+  holdActions,
   targetName,
   cancelPath,
   editHref,
@@ -78,6 +81,7 @@ export function CertificateDetailActions({
   dnsAutomated,
   dnsOrderInFlight,
   dnsVerifying,
+  dnsCheckStopReason,
   retryAction,
   renewAction,
   renewDnsAction,
@@ -107,7 +111,7 @@ export function CertificateDetailActions({
   return (
     <div className={styles.detailActions}>
       <div className={styles.actionsRow}>
-        {source === "manual" ? (
+        {holdActions ?? (source === "manual" ? (
           replaceHref ? (
             <Link
               href={replaceHref}
@@ -119,19 +123,29 @@ export function CertificateDetailActions({
         ) : (
           <>
             {status === "failed" ? (
-              <form action={retryFormAction}>
+              <form action={retryFormAction} className={styles.actionsRow}>
                 <input type="hidden" name="id" value={id} />
                 <Button type="submit" disabled={retryPending}>
                   {retryPending ? "요청 중..." : "다시 발급"}
                 </Button>
+                {dnsCheckStopReason && challengeType === "http-01" ? (
+                  <Button type="submit" name="skipDnsCheck" value="true" variant="secondary" disabled={retryPending}>
+                    DNS 확인 없이 다시 발급
+                  </Button>
+                ) : null}
               </form>
             ) : null}
             {status === "issued" && challengeType === "http-01" ? (
-              <form action={renewFormAction}>
+              <form action={renewFormAction} className={styles.actionsRow}>
                 <input type="hidden" name="id" value={id} />
                 <Button type="submit" disabled={renewPending}>
                   {renewPending ? "갱신 중..." : "지금 갱신"}
                 </Button>
+                {dnsCheckStopReason ? (
+                  <Button type="submit" name="skipDnsCheck" value="true" variant="secondary" disabled={renewPending}>
+                    DNS 확인 없이 갱신
+                  </Button>
+                ) : null}
               </form>
             ) : null}
             {status === "issued" &&
@@ -161,8 +175,8 @@ export function CertificateDetailActions({
               <CancelIssuanceButton cancelPath={cancelPath} label="갱신 중단" />
             ) : null}
           </>
-        )}
-        <form
+        ))}
+        {(!holdActions || status !== "issued") && <form
           ref={deleteForm}
           action={deleteFormAction}
           onSubmit={(e) => {
@@ -185,7 +199,7 @@ export function CertificateDetailActions({
                 ? "삭제 중..."
                 : "삭제"}
           </Button>
-        </form>
+        </form>}
         {/* 설정 수정은 ID를 유지하므로 연결된 서버가 끊기지 않는다. 발급 중에는
             값이 바뀌면 진행 중인 주문과 어긋나므로 숨긴다(액션도 거부한다). */}
         {source === "acme" && status !== "issuing" ? (
@@ -223,11 +237,10 @@ export function CertificateDetailActions({
           그 카드만 말해준다. 로컬 액션은 `nodeError` 를 채우는 일이 없어 지금까지와
           같은 배너로 그대로 떨어진다(동작 무변화). */}
       {[retryState, renewState, dnsRenewState, deleteState].map((s, i) =>
-        s.nodeError ? (
-          <NodeErrorCard key={i} {...s.nodeError} />
-        ) : s.error ? (
-          <Banner key={i} tone="error" title={s.error} />
-        ) : null,
+        s === renewState && dnsCheckStopReason && s.error === dnsCheckStopReason ? null
+          : s.nodeError ? <NodeErrorCard key={i} {...s.nodeError} />
+          : s.error ? <Banner key={i} tone="error" title={s.error} />
+          : null,
       )}
     </div>
   );

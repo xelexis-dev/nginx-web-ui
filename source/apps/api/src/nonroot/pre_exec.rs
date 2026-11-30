@@ -1,6 +1,6 @@
 //! Root validates the selected receipt and inherits write-only auth FD 4 before exec.
 use super::{handles, privilege::{Identity, API_GID, API_UID}, Receipt, RUNTIME_KEY, RECEIPT};
-use crate::upgrade::{StepError, read_selection};
+use crate::{backup::files as backup, upgrade::{StepError, read_selection}};
 use std::{io, os::{fd::AsRawFd, unix::process::CommandExt}, path::Path, process::Command};
 
 pub fn run() -> Result<(), StepError> {
@@ -21,16 +21,38 @@ pub fn run() -> Result<(), StepError> {
         handles::ensure_directory(Path::new(super::RUNTIME_TMP), API_UID, API_GID, 0o700)?;
         handles::atomic_write(Path::new(RUNTIME_KEY), &key, API_GID, 0o440)?;
         let log = handles::open_auth_log(&config.auth_log_file, &identity.groups)?;
+        let backup_dir = match backup::Directory::active() {
+            Ok(dir) => {
+                dir.probe(|file, leaf| super::access_probe::execute_backup(file, leaf, identity.clone()))
+                    .map_err(|_| handles::invalid("backup directory access probe failed"))?;
+                eprintln!("[backup] read-only backup FD 5 verified");
+                Some(backup::high_fd(dir.file())?)
+            }
+            Err(_) => {
+                eprintln!("[backup] backup_location_unavailable");
+                None
+            }
+        };
         let fd = log.as_raw_fd();
         let mut command = Command::new("/usr/local/bin/nwui-api");
         command.arg("serve").env("DATA_KEY_FILE", RUNTIME_KEY).env("TMPDIR", super::RUNTIME_TMP).env("NWUI_READY_FD", "3").env("NWUI_AUTH_LOG_FD", "4").env_remove("ADMIN_EMAIL").env_remove("ADMIN_PASSWORD");
+        command.env_remove("NWUI_BACKUP_FD");
+        let first_closed = if backup_dir.is_some() {
+            command.env("NWUI_BACKUP_FD", "5");
+            6u32
+        } else {
+            5u32
+        };
         unsafe { command.pre_exec(move || {
             if libc::dup2(fd, 4) == -1 || libc::fcntl(4, libc::F_SETFD, 0) == -1 { return Err(io::Error::last_os_error()); }
             // FD 3 is s6's already-open readiness pipe; neither handle is reopened by path.
             if libc::fcntl(3, libc::F_GETFD) == -1 { return Err(io::Error::last_os_error()); }
             if libc::fcntl(3, libc::F_SETFD, 0) == -1 { return Err(io::Error::last_os_error()); }
+            if let Some(backup_dir) = &backup_dir {
+                backup::inherit(backup_dir, backup::BACKUP_FD)?;
+            }
             identity.drop(API_UID, API_GID)?;
-            if libc::syscall(libc::SYS_close_range, 5u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) == -1 { return Err(io::Error::last_os_error()); }
+            if libc::syscall(libc::SYS_close_range, first_closed, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) == -1 { return Err(io::Error::last_os_error()); }
             Ok(())
         }); }
         Err(command.exec())

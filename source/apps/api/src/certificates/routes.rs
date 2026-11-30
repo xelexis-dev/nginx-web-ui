@@ -7,7 +7,7 @@ use crate::{
     },
     contracts::{Actor, FormResult},
     error::ApiError,
-    http_policy::read_form,
+    http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
     state::AppState,
 };
@@ -100,6 +100,9 @@ async fn public_challenge(
         .into_response())
 }
 async fn json_body(request: Request) -> Result<Value, ApiError> {
+    read_json_body(request, false).await
+}
+async fn read_json_body(request: Request, optional: bool) -> Result<Value, ApiError> {
     let bytes = axum::body::to_bytes(request.into_body(), 2 * 1024 * 1024)
         .await
         .map_err(|_| {
@@ -109,6 +112,7 @@ async fn json_body(request: Request) -> Result<Value, ApiError> {
                 "JSON 본문을 읽을 수 없습니다.",
             )
         })?;
+    if optional && bytes.is_empty() { return Ok(json!({})); }
     serde_json::from_slice::<Value>(&bytes)
         .ok()
         .filter(Value::is_object)
@@ -172,7 +176,11 @@ async fn node_update(
     let actor = principal::require_gateway(&state, request.headers(), &ctx, &[Action::ConfigWrite])
         .await?
         .actor(&ctx);
-    let input = service::parse_input(&json_body(request).await?)?;
+    let mut body = json_body(request).await?;
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("skipDnsCheck");
+    }
+    let input = service::parse_input(&body)?;
     service::update(&state, &id, &input, &actor).await?;
     Ok(Json(json!({"certificate":{"id":id}})))
 }
@@ -200,13 +208,14 @@ async fn operate(
     id: &str,
     operation: &str,
     actor: &Actor,
+    skip_dns_check: bool,
 ) -> Result<Value, ApiError> {
     match operation {
         "retry" => {
-            service::retry(state, id, actor).await?;
+            service::retry(state, id, actor, skip_dns_check).await?;
             Ok(json!({"retrying":true}))
         }
-        "renew" => service::renew(state, id, actor).await,
+        "renew" => service::renew(state, id, actor, skip_dns_check).await,
         "renew-dns" => {
             service::renew_dns(state, id, actor).await?;
             Ok(json!({"started":true}))
@@ -249,7 +258,10 @@ async fn node_operation(
         let input = service::parse_pem_input(&json_body(request).await?)?;
         replace_response(service::replace(&state, &id, &input, &actor).await?)?
     } else {
-        operate(&state, &id, &operation, &actor).await?
+        let skip = if matches!(operation.as_str(), "retry" | "renew") {
+            service::parse_dns_skip(&read_json_body(request, true).await?)?
+        } else { false };
+        operate(&state, &id, &operation, &actor, skip).await?
     };
     Ok(Json(result))
 }
@@ -310,18 +322,22 @@ async fn form(
     .await?;
     session.check_origin(request.headers(), &ctx)?;
     if operation == "replace" && session.is_token() { principal::authorize(&state, &session, &ctx, Action::ConfigWrite).await?; }
-    let input = read_form(request).await?;
+    let detailed = session.is_token();
+    let input = read_control_form(request, detailed).await?;
     if !input.args.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_arguments",
-            "잘못된 요청입니다.",
+        return Err(form_arity_error(
+            ApiError::new(StatusCode::BAD_REQUEST, "invalid_arguments", "잘못된 요청입니다."),
+            &name, &[0], detailed,
         ));
     }
     let id = input.get("id").unwrap_or("").trim();
     if !matches!(operation, "create" | "import") && id.is_empty() {
         return Ok(Json(FormResult {
-            result: Some(json!({"ok":false,"error":"잘못된 요청입니다."})),
+            result: Some(if detailed {
+                json!({"ok":false,"error":"잘못된 요청입니다.","code":"validation_failed","fieldErrors":{"id":"대상 ID를 입력하세요."}})
+            } else {
+                json!({"ok":false,"error":"잘못된 요청입니다."})
+            }),
             ..Default::default()
         }));
     }
@@ -330,7 +346,9 @@ async fn form(
         let mut output=FormResult{refresh:Some(true),..Default::default()};
         match operation{
             "create"|"update"=>{
-                let parsed=service::parse_input(&service::form_input(&input))?;
+                let mut raw=service::form_input(&input);
+                if operation=="create" && service::form_dns_skip(&input)? { raw["skipDnsCheck"]=json!(true); }
+                let parsed=service::parse_input(&raw)?;
                 let id=if operation=="create"{service::create(&state,&parsed,&actor).await?}else{service::update(&state,id,&parsed,&actor).await?;id.to_owned()};
                 output.redirect_to=Some(format!("/certificates/{}",crate::nodes::views::segment(&id)));
             },
@@ -348,7 +366,8 @@ async fn form(
             },
             "delete"=>{service::remove(&state,id,&actor).await?;output.redirect_to=Some("/certificates".into());},
             _=>{
-                let result=operate(&state,id,operation,&actor).await?;
+                let skip = matches!(operation, "retry" | "renew") && service::form_dns_skip(&input)?;
+                let result=operate(&state,id,operation,&actor,skip).await?;
                 output.result=Some(if result["notPropagated"]==true{
                     let names=result["pending"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
                     json!({"ok":false,"notPropagated":true,"pending":result["pending"],"error":format!("아직 TXT 레코드가 보이지 않습니다: {names} — 전파를 기다린 뒤 다시 확인하세요.")})
@@ -360,9 +379,13 @@ async fn form(
     match mutation {
         Ok(output) => Ok(Json(output)),
         Err(error) if error.status.is_client_error() => Ok(Json(FormResult {
-            result: Some(
-                json!({"ok":false,"error":error.message,"fieldErrors":error.field_errors}),
-            ),
+            result: Some({
+                let mut result = json!({"ok":false,"error":error.message,"fieldErrors":error.field_errors});
+                if detailed {
+                    result["code"] = json!(error.code);
+                }
+                result
+            }),
             refresh: if matches!(operation, "renew" | "dns-challenge") {
                 Some(true)
             } else {

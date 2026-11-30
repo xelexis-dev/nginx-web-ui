@@ -12,8 +12,9 @@ use crate::{
         rbac::Action,
     },
     contracts::{FormInput, FormResult},
+    control::{resources::patch_server_form, server_patch},
     error::ApiError,
-    http_policy::read_form,
+    http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
     state::AppState,
 };
@@ -40,6 +41,7 @@ pub const FORM_IDS: &[&str] = &[
     "node.deleteNodeUpstream",
     "node.createNodeServer",
     "node.updateNodeServer",
+    "node.patchNodeServer",
     "node.deleteNodeServer",
     "node.toggleNodeServer",
     "node.createNodeStream",
@@ -350,6 +352,7 @@ pub struct Command {
     pub envelope: Option<&'static str>,
     pub redirect: bool,
     pub title: Option<&'static str>,
+    ignored_fields: Vec<String>,
 }
 fn bad() -> ApiError {
     ApiError::new(
@@ -362,7 +365,9 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
     if !FORM_IDS.contains(&name) {
         return Err(ApiError::not_found());
     }
-    if form.get("nodeVersionFamily").is_some_and(|family| !matches!(family, "1.19" | "2.0")) { return Err(bad()); }
+    if form.get("nodeVersionFamily").is_some_and(|family| !matches!(family, "1.19" | "2.0")) {
+        return Err(bad().with_field("nodeVersionFamily", "지원하는 노드 버전 계열을 입력하세요."));
+    }
     let operation = name.strip_prefix("node.").unwrap();
     let root = format!("/nodes/{}", views::segment(node_id));
     let id = if operation == "rollbackNodeSnapshot" {
@@ -403,10 +408,12 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
         envelope: None,
         redirect: false,
         title: None,
+        ignored_fields: Vec::new(),
     };
     let creating = operation.starts_with("create") || operation == "importNodeCertificate";
     if !creating && resource != "apply" && (id.is_empty() || matches!(id, "." | "..")) {
-        return Err(bad());
+        let field = if operation == "rollbackNodeSnapshot" { "_apiArgs[1]" } else { "id" };
+        return Err(bad().with_field(field, "대상 ID를 입력하세요."));
     }
     let singular = match resource {
         "upstreams" => "upstream",
@@ -458,7 +465,7 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
         "updateNodeUpstream" => "upstream:update",
         "deleteNodeUpstream" => "upstream:delete",
         "createNodeServer" => "server:create",
-        "updateNodeServer" => "server:update",
+        "updateNodeServer" | "patchNodeServer" => "server:update",
         "deleteNodeServer" => "server:delete",
         "toggleNodeServer" => "server:toggle",
         "createNodeStream" => "stream:create",
@@ -486,17 +493,23 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
         c.path.push_str("/toggle");
     }
     match operation {
+        "patchNodeServer" => {
+            let (body, ignored) = patch_server_form(form)?;
+            c.method = Method::PATCH;
+            c.path.push_str("/fields");
+            c.ignored_fields = ignored;
+            c.body = Some(body);
+        }
         "applyNodeConfig" => {
             c.action = Action::NginxReload;
             c.timeout = CONFIG_APPLY_TIMEOUT;
-            let base = form.args.get(1).map(String::as_str).unwrap_or("");
-            if ![format!("{root}/reverse-proxy"), format!("{root}/stream")]
-                .contains(&base.to_string())
-            {
-                return Err(bad());
+            let default = format!("{root}/reverse-proxy");
+            let base = form.args.get(1).map(String::as_str).unwrap_or(&default);
+            if base != default && base != format!("{root}/stream") {
+                return Err(bad().with_field("_apiArgs[1]", "이 노드의 리버스 프록시 또는 스트림 목록 경로를 입력하세요."));
             }
             c.base = base.into();
-            c.retry = base.into();
+            c.retry = c.base.clone();
         }
         "rollbackNodeSnapshot" => {
             c.action = Action::NginxReload;
@@ -541,7 +554,11 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
         }
         _ => {}
     }
-    if let Some(body) = c.body.as_mut() {
+    if matches!(operation, "createNodeCertificate" | "retryNodeCertificate" | "renewNodeCertificate")
+        && crate::certificates::service::form_dns_skip(form)? {
+        c.body.get_or_insert_with(|| json!({}))["skipDnsCheck"] = json!(true);
+    }
+    if operation != "patchNodeServer" && let Some(body) = c.body.as_mut() {
         // Browser number inputs become JSON numbers on the gateway wire, including old nodes.
         for key in ["listen"] {
             if let Some(raw) = body[key].as_str() {
@@ -657,25 +674,33 @@ async fn bookkeeping(
         eprintln!("[nodes] audit write failed");
     }
 }
-fn form_failure(node: &str, c: &Command, failure: NodeResult) -> Value {
+fn form_failure(node: &str, c: &Command, failure: NodeResult, detailed: bool) -> Value {
+    let mut result = form_failure_body(node, c, &failure);
+    if detailed && let Some(code) = failure.code() {
+        result["code"] = json!(code);
+    }
+    result
+}
+
+fn form_failure_body(node: &str, c: &Command, failure: &NodeResult) -> Value {
     if let NodeResult::Failure {
         kind,
         message,
         field_errors,
         ..
-    } = &failure
+    } = failure
         && (matches!(kind, FailureKind::Validation) || field_errors.is_some())
     {
         if c.audit == "apply" {
-            return form_failure(
+            return form_failure_body(
                 node,
                 c,
-                NodeResult::failure(FailureKind::NodeError, message, None),
+                &NodeResult::failure(FailureKind::NodeError, message, None),
             );
         }
         return json!({"ok":false,"error":message,"fieldErrors":field_errors});
     }
-    let error = match &failure {
+    let error = match failure {
         NodeResult::Failure { message, .. } => message.as_str(),
         _ => "노드가 예상과 다른 응답을 보냈습니다.",
     };
@@ -712,17 +737,46 @@ pub fn check_http2_capability(name: &str, body: Option<&mut Value>, version: Opt
     let Some(body) = body else { return Ok(()); };
     if body["tls"]["tlsOptions"].get("http2").is_some_and(|value| !value.is_boolean()) {
         let message = "HTTP/2 설정은 true 또는 false여야 합니다.";
-        return Err(NodeResult::Failure { ok:false, kind:FailureKind::Validation, message:message.into(), node_version:version.map(str::to_owned), field_errors:Some(BTreeMap::from([("http2".into(), message.into())])) });
+        return Err(NodeResult::Failure { ok:false, kind:FailureKind::Validation, code:None, message:message.into(), node_version:version.map(str::to_owned), field_errors:Some(BTreeMap::from([("http2".into(), message.into())])) });
     }
     if !supports_http2(version) {
         if body["tls"]["tlsOptions"]["http2"] == true {
             let message = "이 노드는 HTTP/2 설정을 지원하지 않습니다. 노드를 2.1 이상으로 업데이트하세요.";
-            return Err(NodeResult::Failure { ok:false, kind:FailureKind::Conflict, message:message.into(), node_version:version.map(str::to_owned), field_errors:Some(BTreeMap::from([("http2".into(), message.into())])) });
+            return Err(NodeResult::Failure { ok:false, kind:FailureKind::Conflict, code:None, message:message.into(), node_version:version.map(str::to_owned), field_errors:Some(BTreeMap::from([("http2".into(), message.into())])) });
         }
     }
     // Canonical off also stays safe if a cached node version is stale.
     if body["tls"]["tlsOptions"]["http2"] == false {
         if let Some(options) = body["tls"].get_mut("tlsOptions").and_then(Value::as_object_mut) { options.remove("http2"); }
+    }
+    Ok(())
+}
+
+fn form_arity(name: &str) -> &'static [usize] {
+    match name {
+        "node.applyNodeConfig" => &[1, 2],
+        "node.rollbackNodeSnapshot" => &[2],
+        _ => &[1],
+    }
+}
+
+fn check_patch_capability(version: Option<&str>) -> Result<(), NodeResult> {
+    if version.and_then(crate::auth::node_version::parse_semver)
+        .is_some_and(|version| version.major > 2 || (version.major == 2 && version.minor >= 3))
+    {
+        return Ok(());
+    }
+    Err(NodeResult::failure(FailureKind::Conflict,
+        "부분 수정은 노드를 2.3 이상으로 업데이트한 뒤 사용할 수 있습니다.", version.map(str::to_owned)))
+}
+
+fn check_certificate_dns_skip(requested: bool, version: Option<&str>) -> Result<(), NodeResult> {
+    let supported = version.and_then(crate::auth::node_version::parse_semver)
+        .is_some_and(|v| (v.major, v.minor) >= (2, 3));
+    if requested && !supported {
+        return Err(NodeResult::failure(FailureKind::Conflict,
+            "이 노드는 발급 전 DNS 확인을 하지 않으므로 건너뛰기가 필요 없습니다. 건너뛰기 없이 다시 시도하세요.",
+            version.map(str::to_owned)));
     }
     Ok(())
 }
@@ -747,29 +801,28 @@ async fn form(
         .next()
         .unwrap_or("")
         .to_owned();
-    let input = read_form(request).await?;
-    let arity = if matches!(
-        name.as_str(),
-        "node.applyNodeConfig" | "node.rollbackNodeSnapshot"
-    ) {
-        2
-    } else {
-        1
-    };
-    if input.args.len() != arity {
-        return Err(bad());
+    let partial = name == "node.patchNodeServer";
+    let detailed = session.is_token() || partial;
+    let input = read_control_form(request, detailed).await?;
+    let arity = form_arity(&name);
+    if !arity.contains(&input.args.len()) {
+        return Err(form_arity_error(bad(), &name, arity, detailed));
     }
     let node = &input.args[0];
     if node.is_empty() {
-        return Err(bad());
+        return Err(if detailed { bad().with_field("_apiArgs[0]", "노드 ID를 입력하세요.") } else { bad() });
     }
     let mut c = match command(&name, node, &input) {
         Ok(c) => c,
-        Err(e) if e.status == StatusCode::BAD_REQUEST => {
-            return Ok(Json(FormResult {
-                result: Some(json!({"ok":false,"error":e.message,"fieldErrors":e.field_errors})),
-                ..Default::default()
-            }));
+        Err(mut e) if e.status == StatusCode::BAD_REQUEST => {
+            if !detailed && e.message == bad().message {
+                e.field_errors = None;
+            }
+            let mut result = json!({"ok":false,"error":e.message,"fieldErrors":e.field_errors});
+            if detailed {
+                result["code"] = json!(e.code);
+            }
+            return Ok(Json(FormResult { result: Some(result), ..Default::default() }));
         }
         Err(e) => return Err(e),
     };
@@ -785,7 +838,7 @@ async fn form(
                 result: Some(if name == "node.rollbackNodeSnapshot" {
                     serde_json::to_value(failure).unwrap()
                 } else {
-                    form_failure(node, &c, failure)
+                    form_failure(node, &c, failure, detailed)
                 }),
                 ..Default::default()
             }));
@@ -796,7 +849,8 @@ async fn form(
     let started = std::time::Instant::now();
     let previous_version = access.target.node_version.clone();
     let requested_http2 = http2_requested(&name, c.body.as_ref());
-    let prepared = if requested_http2 { service::probe_access(&state, &mut access).await }
+    let requested_dns_skip = c.body.as_ref().is_some_and(|body| body["skipDnsCheck"] == true);
+    let prepared = if requested_http2 || partial || requested_dns_skip { service::probe_access(&state, &mut access).await }
         else { service::prepare_access(&state, &mut access, true).await };
     let prepared = prepared.map_err(|mut failure| {
         if requested_http2 {
@@ -810,7 +864,9 @@ async fn form(
         failure
     });
     let prepared = prepared.and_then(|_| check_form_version(&name, &input, previous_version.as_deref(), access.target.node_version.as_deref()))
-        .and_then(|_| check_http2_capability(&name, c.body.as_mut(), access.target.node_version.as_deref()));
+        .and_then(|_| check_http2_capability(&name, c.body.as_mut(), access.target.node_version.as_deref()))
+        .and_then(|_| if partial { check_patch_capability(access.target.node_version.as_deref()) } else { Ok(()) })
+        .and_then(|_| check_certificate_dns_skip(requested_dns_skip, access.target.node_version.as_deref()));
     let sent = prepared.is_ok();
     let mut result = match prepared {
         Err(failure) => failure,
@@ -840,18 +896,24 @@ async fn form(
         .await;
     }
     if name == "node.rollbackNodeSnapshot" {
+        let mut serialized = json!(result);
+        if detailed && let Some(code) = result.code() {
+            serialized["code"] = json!(code);
+        }
         return Ok(Json(FormResult {
-            result: Some(serde_json::to_value(result).unwrap()),
+            result: Some(serialized),
             refresh: Some(true),
             ..Default::default()
         }));
     }
+    let refresh = result.is_ok() || (name == "node.renewNodeCertificate"
+        && matches!(result, NodeResult::Failure { kind: FailureKind::DomainFailure, .. }));
     let mut output = FormResult {
-        refresh: if result.is_ok() { Some(true) } else { None },
+        refresh: refresh.then_some(true),
         ..Default::default()
     };
     let NodeResult::Success { value, .. } = result else {
-        output.result = Some(form_failure(node, &c, result));
+        output.result = Some(form_failure(node, &c, result, detailed));
         return Ok(Json(output));
     };
     let unexpected = || {
@@ -863,9 +925,19 @@ async fn form(
                 "노드가 예상과 다른 응답을 보냈습니다.",
                 None,
             ),
+            detailed,
         )
     };
-    if let Some(envelope) = c.envelope {
+    if partial {
+        let row = &value["server"];
+        if row["id"] == c.id && row["version"].as_str().is_some_and(|version| !version.is_empty()) {
+            output.result = Some(server_patch::success(row, c.ignored_fields));
+            output.redirect_to = Some(format!("{}/{}", c.base, views::segment(&c.id)));
+        } else {
+            output.refresh = None;
+            output.result = Some(unexpected());
+        }
+    } else if let Some(envelope) = c.envelope {
         if let Some(id) = value[envelope]["id"]
             .as_str()
             .filter(|v| !v.is_empty() && !matches!(*v, "." | ".."))

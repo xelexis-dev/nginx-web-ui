@@ -11,7 +11,13 @@ export default async function UpstreamDetailPage({ params }: { params: Promise<{
   return (
     <UpstreamDetail
       runtimeDns={view.runtimeDns}
-      data={{ ...upstream, servers: Array.isArray(upstream.servers) ? upstream.servers as string[] : [] }}
+      data={{
+        ...upstream,
+        servers: Array.isArray(upstream.servers) ? upstream.servers as string[] : [],
+        unresolvedTargets: view.unresolvedTargets,
+        uncheckedTargetCount: view.uncheckedTargetCount,
+        uncheckedTargetPaths: view.uncheckedTargetPaths,
+      }}
       basePath="/reverse-proxy/upstreams"
       canWrite={view.canWrite}
       deleteAction={{ id: "upstreams.deleteUpstream", args: [] }}

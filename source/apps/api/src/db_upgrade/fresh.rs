@@ -33,7 +33,7 @@ fn secret(path: &Path, legacy: bool) -> Result<String> {
     let mut value = String::new(); file.take(65537).read_to_string(&mut value).map_err(|_| mismatch())?;
     if !text_valid(&value) { return Err(mismatch()); } Ok(value)
 }
-fn atomic_material(path: &Path, bytes: &[u8], mode: u32, replace: bool) -> Result<()> {
+pub(super) fn atomic_material(path: &Path, bytes: &[u8], mode: u32, replace: bool) -> Result<()> {
     let parent = path.parent().ok_or_else(failed)?; files::real_path(parent).map_err(|_| mismatch())?;
     if exists(path)? {
         let m = fs::symlink_metadata(path).map_err(|_| failed())?;
@@ -121,6 +121,10 @@ pub fn secrets_locked(locks: &crate::upgrade::StorageLocks, roots: &Roots, input
 }
 fn secrets_under_lock(roots: &Roots, inputs: &Inputs, envdir: &Path, locks: Option<&crate::upgrade::StorageLocks>) -> Result<()> {
     let mut pair = match layout::classify_for(locks, roots, &identifier)? { Decision::Fresh(pair) | Decision::Ready(pair) => pair, Decision::Empty => return Err(mismatch()) };
+    prepare_material(roots, inputs, &mut pair)?;
+    environment(roots, &pair, envdir)
+}
+fn prepare_material(roots: &Roots, inputs: &Inputs, pair: &mut Pair) -> Result<()> {
     if !pair.ready && pair.fresh_step.as_deref() == Some("secrets") {
         let directory = roots.app.join("secrets"); files::private_dir(&directory).map_err(|_| mismatch())?;
         ensure_secret(&directory.join("auth_secret"), inputs.auth_secret.as_deref(), 32)?;
@@ -138,13 +142,12 @@ fn secrets_under_lock(roots: &Roots, inputs: &Inputs, envdir: &Path, locks: Opti
             atomic_material(&tls.join("default.key"), key.serialize_pem().as_bytes(), 0o600, false)?;
             atomic_material(&tls.join("default.crt"), cert.pem().as_bytes(), 0o644, false)?;
         }
-        layout::ready_material(roots, &pair)?;
-        pair.fresh_step = Some("initdb".into()); paired(roots, &pair)?;
+        layout::ready_material(roots, pair)?;
+        pair.fresh_step = Some("initdb".into()); paired(roots, pair)?;
     }
-    layout::ready_material(roots, &pair)?;
-    environment(roots, &pair, envdir)
+    layout::ready_material(roots, pair)
 }
-fn workspace() -> Result<PathBuf> {
+pub(super) fn workspace() -> Result<PathBuf> {
     let path = Path::new("/run").join(format!("nwui-fresh-{}", uuid::Uuid::new_v4()));
     postgres::directory(&path)?; Ok(path)
 }
@@ -213,8 +216,32 @@ async fn provision_under_lock(roots: &Roots, start: impl FnOnce(u8, &Path, &Path
         Decision::Fresh(pair) if pair.fresh_step.as_deref() != Some("secrets") => pair,
         _ => return Err(mismatch()),
     };
-    let password = secret(&roots.app.join("secrets/db_password"), false)?;
-    let work = workspace()?; let data = roots.db.join("17/data");
+    let work = workspace()?;
+    let password = database_password(roots)?;
+    let pg = provision_database(roots, &mut pair, &password, &work, start).await?;
+    inspect_empty(&pg.socket, &password).await?;
+    pg.stop()?;
+    finish_pair(roots, &mut pair)?;
+    if !matches!(layout::classify_for(locks, roots, &identifier)?, Decision::Ready(_)) { return Err(mismatch()); } Ok(())
+}
+
+pub(super) fn database_password(roots: &Roots) -> Result<String> {
+    secret(&roots.app.join("secrets/db_password"), false)
+}
+
+pub(super) async fn provision_restore(roots: &Roots, work: &Path) -> Result<(Pair, postgres::Private)> {
+    let mut pair = layout::create_pair(roots)?;
+    prepare_material(roots, &Inputs::default(), &mut pair)?;
+    let password = database_password(roots)?;
+    let pg = provision_database(roots, &mut pair, &password, work, postgres::Private::start).await?;
+    Ok((pair, pg))
+}
+
+async fn provision_database(
+    roots: &Roots, pair: &mut Pair, password: &str, work: &Path,
+    start: impl FnOnce(u8, &Path, &Path) -> Result<postgres::Private>,
+) -> Result<postgres::Private> {
+    let data = roots.db.join("17/data");
     if pair.fresh_step.as_deref() == Some("initdb") {
         postgres::own(&roots.db)?;
         if !exists(&roots.db.join("17"))? { postgres::directory(&roots.db.join("17"))?; }
@@ -225,18 +252,18 @@ async fn provision_under_lock(roots: &Roots, start: impl FnOnce(u8, &Path, &Path
             postgres::own(&roots.db.join("17"))?; postgres::own(&data)?;
             let mut init = postgres::command(17, "initdb")?;
             init.arg("-D").arg(&data).args(["--encoding=UTF8", "--locale=C", "--auth-local=trust", "--auth-host=scram-sha-256"]);
-            postgres::capture(init, &work, Duration::from_secs(300))?;
+            postgres::capture(init, work, Duration::from_secs(300))?;
         }
-        pair.system_identifier = Some(offline_identity(&data, &pair)?);
+        pair.system_identifier = Some(offline_identity(&data, pair)?);
     }
-    offline_identity(&data, &pair)?;
-    let pg = start(17, &data, &work)?;
-    let snapshot = inspect_empty(&pg.socket, &password).await?;
+    offline_identity(&data, pair)?;
+    let pg = start(17, &data, work)?;
+    let snapshot = inspect_empty(&pg.socket, password).await?;
     let has_role = snapshot.roles.iter().any(|role| role.name == "nginx");
     let has_db = snapshot.databases.iter().any(|db| db.name == "nginx_web_ui");
     if matches!(pair.fresh_step.as_deref(), Some("initdb" | "role")) && has_db || matches!(pair.fresh_step.as_deref(), Some("database" | "verify")) && !has_role || pair.fresh_step.as_deref() == Some("verify") && !has_db { return Err(mismatch()); }
     // Do not adopt/advance an interrupted initdb until its catalogs have proved empty.
-    if pair.fresh_step.as_deref() == Some("initdb") { pair.fresh_step = Some("role".into()); paired(roots, &pair)?; }
+    if pair.fresh_step.as_deref() == Some("initdb") { pair.fresh_step = Some("role".into()); paired(roots, pair)?; }
     let connection = inspect::connect(&pg.socket, "postgres", "postgres", None).await?;
     // A combined SET/CREATE batch would begin its implicit transaction read-only.
     connection.client.batch_execute("SET default_transaction_read_only=off").await.map_err(|_| failed())?;
@@ -245,18 +272,21 @@ async fn provision_under_lock(roots: &Roots, start: impl FnOnce(u8, &Path, &Path
         if !has_role {
             connection.client.batch_execute(&format!("CREATE ROLE nginx LOGIN PASSWORD '{}'", password.replace('\'', "''"))).await.map_err(|_| failed())?;
         }
-        pair.fresh_step = Some("database".into()); paired(roots, &pair)?;
+        pair.fresh_step = Some("database".into()); paired(roots, pair)?;
     }
     if pair.fresh_step.as_deref() == Some("database") {
         if !has_db { connection.client.batch_execute("CREATE DATABASE nginx_web_ui OWNER nginx").await.map_err(|_| failed())?; }
-        pair.fresh_step = Some("verify".into()); paired(roots, &pair)?;
+        pair.fresh_step = Some("verify".into()); paired(roots, pair)?;
     }
-    inspect_empty(&pg.socket, &password).await?;
-    drop(connection); pg.stop()?;
-    offline_identity(&data, &pair)?;
+    Ok(pg)
+}
+
+pub(super) fn finish_pair(roots: &Roots, pair: &mut Pair) -> Result<()> {
+    let data = roots.db.join("17/data");
+    offline_identity(&data, pair)?;
     marker(&data, ".db-random-pw")?; marker(&data, ".migrated-nginx-web-ui")?;
-    pair.ready = true; pair.fresh_step = None; paired(roots, &pair)?;
-    if !matches!(layout::classify_for(locks, roots, &identifier)?, Decision::Ready(_)) { return Err(mismatch()); } Ok(())
+    pair.ready = true; pair.fresh_step = None; paired(roots, pair)?;
+    Ok(())
 }
 
 #[cfg(test)]

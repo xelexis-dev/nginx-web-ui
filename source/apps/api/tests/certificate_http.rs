@@ -471,7 +471,17 @@ async fn certificate_view_projection_matches_full_row_bytes() {
     for expected in &reference {
         let id = expected["id"].as_str().unwrap();
         let raw: Value = db.client.query_one("SELECT to_jsonb(c) FROM certificates c WHERE id=$1", &[&id]).await.unwrap().get(0);
-        let old_detail = views::certificate_view(&raw, Some(if raw["staging"] == true { "staging@example.test" } else { "production@example.test" }));
+        let (email, ca) = if raw["staging"] == true {
+            ("staging@example.test", "staging")
+        } else {
+            ("production@example.test", "production")
+        };
+        let mut old_detail = views::certificate_view(&raw, Some(email));
+        let recorded_at: chrono::DateTime<chrono::Utc> = db.client.query_one(
+            "SELECT created_at FROM acme_accounts WHERE email=$1", &[&email],
+        ).await.unwrap().get(0);
+        old_detail["acmeAccount"] = json!({"email":email,"ca":ca,
+            "recordedAt":recorded_at.to_rfc3339_opts(chrono::SecondsFormat::Millis,true)});
         assert_eq!(serde_json::to_vec(&views::detail(&db.state,id).await.unwrap()).unwrap(), serde_json::to_vec(&old_detail).unwrap());
         let mut data = old_detail.clone();
         let names = old_detail["domains"].as_array().unwrap().iter().map(|v|v.as_str().unwrap()).collect::<Vec<_>>();
@@ -492,7 +502,7 @@ async fn certificate_views_need_no_pem_column_privileges() {
     let role = format!("nwui_cert_view_{}", uuid::Uuid::new_v4().simple());
     // Derive the grant independently of VIEW_COLUMNS so an accidental whole-row read is rejected.
     let columns: String = db.client.query_one("SELECT string_agg(quote_ident(attname),',') FROM pg_attribute WHERE attrelid='certificates'::regclass AND attnum>0 AND NOT attisdropped AND attname NOT IN ('cert_pem','key_pem')",&[]).await.unwrap().get(0);
-    db.client.batch_execute(&format!("CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT ({columns}) ON certificates TO {role}; GRANT SELECT ON acme_accounts,nginx_servers TO {role}")).await.unwrap();
+    db.client.batch_execute(&format!("CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT ({columns}) ON certificates TO {role}; GRANT SELECT ON acme_accounts,nginx_servers TO {role}; GRANT SELECT (certificate_id,released_at) ON certificate_restore_holds TO {role}")).await.unwrap();
     {
         let client = db.state.db.get().await.unwrap();
         client.batch_execute(&format!("SET ROLE {role}")).await.unwrap();
@@ -517,4 +527,42 @@ async fn certificate_views_need_no_pem_column_privileges() {
     assert_eq!(detail.unwrap()["id"],"c");
     assert!(browser_list.unwrap().is_some());
     assert!(browser_detail.unwrap().is_some());
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn details_show_the_shared_account_by_resolved_directory() {
+    use nwui_api::certificates::service;
+    use nwui_api::contracts::Actor;
+    for (override_url, staging, expected_ca) in [
+        (None, false, "production"),
+        (None, true, "staging"),
+        (Some("https://custom.example/directory"), false, "custom"),
+    ] {
+        let extras = override_url.map(|url| [("ACME_DIRECTORY_URL", url)]);
+        let t = auth_support::test_db_with(extras.as_ref().map_or(&[], |items| &items[..])).await;
+        let input = |name, email| service::parse_input(&json!({"domains":[name],"email":email,"staging":staging})).unwrap();
+        let actor = Actor { id: None, label: Some("account-fixture".into()), ip: None, via: None };
+        let first = service::create(&t.state, &input("one.example", "one@example.test"), &actor).await.unwrap();
+        let first_view = views::detail(&t.state, &first).await.unwrap();
+        assert_eq!(first_view["acmeAccount"]["email"], "one@example.test");
+        assert_eq!(first_view["acmeAccount"]["ca"], expected_ca);
+        let recorded_at = &first_view["acmeAccount"]["recordedAt"];
+        assert!(chrono::DateTime::parse_from_rfc3339(recorded_at.as_str().unwrap()).is_ok());
+        let expected_host = override_url.map(|_| json!("custom.example")).unwrap_or(Value::Null);
+        assert_eq!(first_view["acmeAccount"]["directoryHost"], expected_host);
+
+        service::create(&t.state, &input("two.example", "two@example.test"), &actor).await.unwrap();
+        let shared = views::detail(&t.state, &first).await.unwrap();
+        assert_eq!(shared["acmeAccount"]["recordedAt"], *recorded_at);
+        assert_eq!(shared["acmeAccount"]["email"], "two@example.test");
+        assert_eq!(shared["acmeEmail"], "two@example.test");
+        assert!(!shared.to_string().contains("directory_url"));
+        assert!(views::list(&t.state).await.unwrap().iter().all(|row| row.get("acmeAccount").is_none()));
+        t.client.execute("UPDATE certificates SET source='manual' WHERE id=$1", &[&first]).await.unwrap();
+        assert_eq!(views::detail(&t.state, &first).await.unwrap()["acmeAccount"], Value::Null);
+        t.client.execute("UPDATE certificates SET source='acme' WHERE id=$1", &[&first]).await.unwrap();
+        t.client.execute("DELETE FROM acme_accounts", &[]).await.unwrap();
+        assert_eq!(views::detail(&t.state, &first).await.unwrap()["acmeAccount"], Value::Null);
+    }
 }

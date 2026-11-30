@@ -166,3 +166,110 @@ async fn toggle_and_rollback_bump_revisions_without_polluting_snapshots_pending_
     let annotated=g13_support::render(&db.state.config,&with_metadata,&[]).rendered;
     assert_eq!(ordinary.conf,annotated.conf);assert_eq!(ordinary.stream,annotated.stream);
 }
+
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn partial_server_writes_merge_and_keep_full_audit_rows() {
+    let db = test_db().await;
+    let opened = create(&db, Resource::Server, json!({
+        "serverName":"partial.test", "listen":8081, "proxyPass":"http://127.0.0.1:9000",
+        "locationDirectives":null,
+    })).await;
+    let id = opened["id"].as_str().unwrap();
+
+    let guard = db.state.runtime.apply_lock.try_lock().unwrap();
+    let failure = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some(id),
+        json!({"enabled":false}), &actor()).await.unwrap_err();
+    assert_eq!((failure.status.as_u16(), failure.code), (503, "config_busy"));
+    drop(guard);
+    assert_eq!(get(&db, Resource::Server, id).await, opened);
+
+    let first = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some(id),
+        json!({"ipAccess":{"mode":"blacklist","entries":["192.0.2.10"]}}), &actor()).await.unwrap();
+    let second = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some(id),
+        json!({"enabled":false,"gzip":{"enabled":true}}), &actor()).await.unwrap();
+    assert_eq!(second, get(&db, Resource::Server, id).await);
+    assert_eq!(second["config"]["ipAccess"], first["config"]["ipAccess"]);
+    assert_eq!(second["config"]["gzip"]["enabled"], true);
+    assert_eq!(second["enabled"], false);
+    assert_eq!(second["serverName"], opened["serverName"]);
+    assert_eq!(second["listen"], opened["listen"]);
+    assert_eq!(second["certificateId"], opened["certificateId"]);
+    assert_eq!(second["upstreamId"], opened["upstreamId"]);
+    assert_eq!(second["config"]["locations"], opened["config"]["locations"]);
+
+    let stale = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some(id),
+        json!({"enabled":true,"version":opened["version"]}), &actor()).await.unwrap_err();
+    assert_eq!((stale.status.as_u16(), stale.code), (409, "edit_conflict"));
+    assert_eq!(second, get(&db, Resource::Server, id).await);
+    let audit = db.client.query("SELECT before,after FROM audit_logs WHERE target=$1 AND action='reverseproxy:update'", &[&id]).await.unwrap();
+    assert_eq!(audit.len(), 2);
+    assert!(audit.iter().any(|row| row.get::<_, Value>(0) == opened && row.get::<_, Value>(1) == first));
+    assert!(audit.iter().any(|row| row.get::<_, Value>(0) == first && row.get::<_, Value>(1) == second));
+
+    let enabled = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some(id),
+        json!({"enabled":true}), &actor()).await.unwrap();
+    assert_eq!(enabled["enabled"], true);
+    assert_eq!(enabled["config"], second["config"]);
+    for _ in 0..2 {
+        let disabled = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some(id),
+            json!({"enabled":false}), &actor()).await.unwrap();
+        assert_eq!(disabled["enabled"], false);
+        assert_eq!(disabled["config"], second["config"]);
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn partial_server_revision_is_checked_after_waiting_for_a_row_writer() {
+    let mut db = test_db().await;
+    let opened = create(&db, Resource::Server, json!({
+        "serverName":"partial.test", "listen":8081, "proxyPass":"http://127.0.0.1:9000",
+    })).await;
+    let id = opened["id"].as_str().unwrap().to_owned();
+    let writer = db.client.transaction().await.unwrap();
+    writer.query_one("SELECT id FROM nginx_servers WHERE id=$1 FOR UPDATE", &[&id]).await.unwrap();
+
+    let state = db.state.clone();
+    let waiter_id = id.clone();
+    let waiter = tokio::spawn(async move {
+        resources::mutate(&state, Resource::Server, Mutation::PatchServer, Some(&waiter_id),
+            json!({"enabled":false}), &actor()).await
+    });
+    let probe = db.state.db.get().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let blocked: bool = probe.query_one(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'UPDATE nginx_servers SET enabled=%')",
+                &[],
+            ).await.unwrap().get(0);
+            if blocked { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }).await.expect("partial save must reach its revision-guarded UPDATE");
+    writer.execute("UPDATE nginx_servers SET server_name='concurrent.test' WHERE id=$1", &[&id]).await.unwrap();
+    writer.commit().await.unwrap();
+    assert_eq!(waiter.await.unwrap().unwrap_err().code, "edit_conflict");
+    let row = get(&db, Resource::Server, &id).await;
+    assert_eq!(row["enabled"], true);
+    assert_eq!(row["serverName"], "concurrent.test");
+}
+
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn enabled_only_patch_can_disable_while_runtime_dns_is_unavailable() {
+    let db = test_db().await;
+    let config = json!({"locations":[{"path":"/","proxyPass":"http://app.test:9000","resolveAtRuntime":true}]});
+    db.client.execute(
+        "INSERT INTO nginx_servers(id,server_name,listen,config) VALUES('dynamic','dynamic.test',8081,$1)",
+        &[&config],
+    ).await.unwrap();
+    let disabled = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some("dynamic"),
+        json!({"enabled":false}), &actor()).await.unwrap();
+    assert_eq!(disabled["enabled"], false);
+    assert_eq!(disabled["config"], config);
+    let err = resources::mutate(&db.state, Resource::Server, Mutation::PatchServer, Some("dynamic"),
+        json!({"enabled":true}), &actor()).await.unwrap_err();
+    assert!(err.field_errors.unwrap().contains_key("resolveAtRuntime"));
+    assert_eq!(get(&db, Resource::Server, "dynamic").await, disabled);
+}

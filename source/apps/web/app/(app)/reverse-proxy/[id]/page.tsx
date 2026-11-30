@@ -21,6 +21,9 @@ export default async function ServerDetailPage({ params }: { params: Promise<{ i
     } : null,
     selfProxyNotice: view.selfProxyNotice,
     selfProxyUncheckedPaths: view.selfProxyUncheckedPaths,
+    unresolvedTargets: view.unresolvedTargets,
+    uncheckedTargetCount: view.uncheckedTargetCount,
+    uncheckedTargetPaths: view.uncheckedTargetPaths,
   };
   return (
     <ServerDetail

@@ -53,10 +53,22 @@ pub async fn view(
         return Err(ApiError::forbidden());
     }
     let parts: Vec<&str> = tail.split('/').collect();
+    if let [id, "recent-clients"] = parts.as_slice()
+        && kind == Resource::Server && !id.is_empty()
+    {
+        use crate::observability::recent_clients::{self, Reason, RecentClients};
+        let value = match recent_clients::read(state, id).await {
+            Err(error) if error.status == axum::http::StatusCode::NOT_FOUND =>
+                RecentClients::unavailable(Reason::NotFound, None),
+            result => result?,
+        };
+        return Ok(Some(json!(value)));
+    }
     if parts.len() > 2 || parts.len() == 2 && parts[1] != "edit" {
         return Ok(None);
     }
     let client = state.db.get().await.map_err(|_| db_unavailable())?;
+    let detail = !editing && !tail.is_empty();
     let mut self_proxy_excluded = false;
     let mut out = json!({"canWrite":session.can(Action::ConfigWrite),"canApply":session.can(Action::NginxReload),"runtimeDns":runtime_dns_status(&state.config)});
     if tail.is_empty() {
@@ -78,39 +90,21 @@ pub async fn view(
                     .map(|r| r.get::<_, Value>(0))
                     .collect::<Vec<_>>()
             );
-            if out.get("server").is_some() {
-                let server = &out["server"];
-                let excluded = client
-                    .query_opt(
-                        "SELECT metrics_excluded_hosts FROM app_settings LIMIT 1",
-                        &[],
-                    )
-                    .await
-                    .map_err(|_| db_unavailable())?
-                    .and_then(|r| r.get::<_, Option<String>>(0))
-                    .unwrap_or_default();
-                self_proxy_excluded = excluded.lines().any(|h| {
-                    h.trim()
-                        .eq_ignore_ascii_case(server["serverName"].as_str().unwrap_or("").trim())
-                });
+            if detail {
+                self_proxy_excluded = metrics_excludes(&**client, &out["server"]).await?;
             }
         }
     }
     drop(client);
-    if let Some(server) = out.get("server") {
-        let cfg = server["config"].clone();
-        let (is_self, unchecked) = super::internal_targets::blocking(move || {
-            self_proxy_notices(&cfg, &super::internal_targets::system_resolve)
-        }).await?;
-        out["selfProxyNotice"] = json!(is_self && !self_proxy_excluded);
-        if !unchecked.is_empty() {
-            out["selfProxyUncheckedPaths"] = json!(unchecked);
+    if detail {
+        let upstreams = out["upstreams"].as_array().cloned().unwrap_or_default();
+        add_target_notices(&mut out, kind, &upstreams, self_proxy_excluded).await;
+        if kind != Resource::Upstream {
+            out["preview"] = preview_with_upstreams(state, kind, &out[kind.singular()], &upstreams,
+                out["certificates"].as_array().map(Vec::as_slice).unwrap_or(&[])).await?;
         }
-    }
-    if !editing && !tail.is_empty() && kind != Resource::Upstream {
-        out["preview"] = preview_with_upstreams(state,kind,&out[kind.singular()],
-            out["upstreams"].as_array().map(Vec::as_slice).unwrap_or(&[]),
-            out["certificates"].as_array().map(Vec::as_slice).unwrap_or(&[])).await?;
+    } else if editing && out.get("server").is_some() {
+        out["selfProxyNotice"] = json!(false);
     }
     Ok(Some(out))
 }
@@ -298,66 +292,34 @@ pub(crate) fn runtime_dns_status(config: &crate::config::RuntimeConfig) -> Value
     json!({"available":status.available,"reason":status.reason})
 }
 
-const MAX_SELF_PROXY_NOTICE_LOOKUPS: usize = 8;
-
-fn self_proxy_notices(cfg: &Value, resolve: super::internal_targets::Resolve) -> (bool, Vec<String>) {
-    use std::cell::Cell;
-    let calls = Cell::new(0);
-    let mut is_self = false;
-    let mut unchecked = Vec::new();
-    for location in super::render::effective_locations(cfg) {
-        let skipped = Cell::new(false);
-        let already_self = is_self;
-        let found = super::self_proxy::points_at_admin_ui_for_location(&location, &|host, port| {
-            if already_self || calls.get() >= MAX_SELF_PROXY_NOTICE_LOOKUPS {
-                skipped.set(true);
-                Vec::new()
-            } else {
-                calls.set(calls.get() + 1);
-                resolve(host, port)
-            }
-        }).unwrap_or(false);
-        is_self |= found;
-        if skipped.get() {
-            unchecked.push(location["path"].as_str().unwrap_or("/").to_owned());
-        }
-    }
-    (is_self, unchecked)
+pub(crate) async fn metrics_excludes(
+    client: &impl tokio_postgres::GenericClient,
+    server: &Value,
+) -> Result<bool, ApiError> {
+    let excluded = client
+        .query_opt("SELECT metrics_excluded_hosts FROM app_settings LIMIT 1", &[])
+        .await
+        .map_err(|_| db_unavailable())?
+        .and_then(|row| row.get::<_, Option<String>>(0))
+        .unwrap_or_default();
+    let name = server["serverName"].as_str().unwrap_or("").trim();
+    Ok(excluded.lines().any(|host| host.trim().eq_ignore_ascii_case(name)))
 }
 
-#[cfg(test)]
-mod notice_budget_tests {
-    use super::*;
-    use std::cell::Cell;
-
-    #[test]
-    fn w13_notice_budget_counts_resolver_calls_and_reports_unchecked_paths() {
-        let calls = Cell::new(0);
-        let mut locations: Vec<_> = (0..MAX_SELF_PROXY_NOTICE_LOOKUPS + 3)
-            .map(|i| json!({"path":format!("/{i}"),"proxyPass":format!("http://host-{i}.test:8080")})).collect();
-        locations.extend([
-            json!({"path":"/runtime","proxyPass":"http://runtime.test:8080","resolveAtRuntime":true}),
-            json!({"path":"/literal","proxyPass":"http://127.0.0.1:8080"}),
-            json!({"path":"/other-port","proxyPass":"http://other.test:19000"}),
-        ]);
-        let cfg = json!({"locations":locations});
-        let before = cfg.clone();
-        let (is_self, unchecked) = self_proxy_notices(&cfg, &|_, _| {
-            calls.set(calls.get() + 1);
-            vec!["192.0.2.1".parse().unwrap()]
-        });
-        assert_eq!(calls.get(), MAX_SELF_PROXY_NOTICE_LOOKUPS);
-        assert!(is_self, "literal classification must complete after the DNS budget");
-        assert_eq!(unchecked, vec!["/8", "/9", "/10"]);
-        assert_eq!(cfg, before);
+pub(crate) async fn add_target_notices(
+    out: &mut Value, kind: Resource, upstreams: &[Value], self_proxy_excluded: bool,
+) {
+    let notices = super::target_notices::read(kind, &out[kind.singular()], upstreams).await;
+    out["unresolvedTargets"] = json!(notices.unresolved);
+    out["uncheckedTargetCount"] = json!(notices.unchecked_count);
+    if !notices.unchecked_paths.is_empty() {
+        out["uncheckedTargetPaths"] = json!(notices.unchecked_paths);
     }
-
-    #[test]
-    fn w13_known_self_notice_does_not_start_unnecessary_name_lookups() {
-        let cfg = json!({"locations":[{"path":"/","proxyPass":"http://127.0.0.1:8080"},{"path":"/name","proxyPass":"http://external.test:8080"}]});
-        let (is_self, unchecked) = self_proxy_notices(&cfg, &|_, _| panic!("the server notice is already known"));
-        assert!(is_self);
-        assert_eq!(unchecked, vec!["/name"]);
+    if kind == Resource::Server {
+        out["selfProxyNotice"] = json!(notices.self_proxy && !self_proxy_excluded);
+        if !notices.self_proxy_unchecked_paths.is_empty() {
+            out["selfProxyUncheckedPaths"] = json!(notices.self_proxy_unchecked_paths);
+        }
     }
 }
 

@@ -797,8 +797,8 @@ async fn callback(
         Ok(SignIn::Disabled) => found("/login?error=disabled", &[clear]),
         Ok(SignIn::Session(user)) => {
             let session_name = session::cookie_name(ctx.secure);
-            let Some(secret) = state.config.auth_secrets.first() else { return found(LOGIN_FAILED, &[clear]) };
-            let Ok(token) = session::encode(&user.session_claims(), secret, session_name, now, session::SESSION_MAX_AGE_SECS) else {
+            let Ok(client) = state.db.get().await else { return found(LOGIN_FAILED, &[clear]) };
+            let Ok(token) = super::principal::encode_login(&state, &**client, user.session_claims(), session_name, now).await else {
                 return found(LOGIN_FAILED, &[clear]);
             };
             let present = session::request_cookies(&headers);
@@ -806,11 +806,7 @@ async fn callback(
             cookies.push(clear);
             // Auth.js `events.signIn`: the login row is part of signing in.
             let entry = AuditEntry { actor_id: Some(user.id.clone()), action: "login".into(), ip: ctx.ip.clone(), ..AuditEntry::default() };
-            let audited = match state.db.get().await {
-                Ok(client) => audit::write(&**client, &entry).await.is_ok(),
-                Err(_) => false,
-            };
-            if !audited {
+            if audit::write(&**client, &entry).await.is_err() {
                 return found(LOGIN_FAILED, &[tx_cookie(ctx.secure, "", 0)]);
             }
             found("/", &cookies)

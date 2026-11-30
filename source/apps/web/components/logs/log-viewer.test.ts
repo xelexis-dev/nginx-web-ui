@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button, Checkbox, FilterChips, SearchField, Select, SegmentedControl, StatusBadge } from "@repo/ui";
+import { Button, Checkbox, Facts, FilterChips, SearchField, Select, SegmentedControl, StatusBadge } from "@repo/ui";
 
 type Effect = { deps?: unknown[]; cleanup?: () => void };
 const h = vi.hoisted(() => ({
@@ -393,4 +393,31 @@ it.each(["clear", "evict"])("keeps selected 기타 at zero after %s and hides it
   change(FilterChips, "label", "레벨 필터", "");
   expect(levelOptions().some((chip) => chip.value === "other")).toBe(false);
   expect(paths()).toHaveLength(mode === "clear" ? 0 : 2000);
+});
+
+it("adds processing facts only to the expanded row and copies the nginx request ID", async () => {
+  const rid = "4f1c9a7e2b6d4c03a8e1f5b2d9c07e46";
+  render(); live();
+  send(access("/retry") + ` nv=1 rt=0.184 rid=${rid} sn=example.test sp=443 peer=192.0.2.50 us=502, 200 uct=- urt=0.060, 0.118 ua=unix:/fixture=2.sock`);
+  expect(html()).not.toContain("요청 ID 복사");
+  click(button("보기"));
+  for (const label of ["0.184초", "502, 200", "0.060, 0.118초", "unix:/fixture=2.sock", "없음", "직접 연결한 주소", "192.0.2.50"]) {
+    expect(html()).toContain(label);
+  }
+  const facts = elements(tree).find((node) => node.type === Facts)!.props.items as { value: ReactNode }[];
+  click(facts.flatMap(({ value }) => elements(value)).find((node) => node.type === Button && node.props["aria-label"] === "요청 ID 복사")!);
+  await Promise.resolve();
+  expect(navigator.clipboard.writeText).toHaveBeenCalledWith(rid);
+});
+
+it.each([
+  ["", "2.3 이전 형식 줄이라 처리 시간·요청 ID·업스트림 값이 기록되지 않았습니다."],
+  [" nv=2", "2.3 이전 형식 줄이라 처리 시간·요청 ID·업스트림 값이 기록되지 않았습니다."],
+  [" nv=1 rt=0.000 rid=00000000000000000000000000000000 sn=example.test sp=80 peer=192.0.2.1 us=- uct=- urt=- ua=-", "업스트림 없음"],
+])("uses one detail note for a line without upstream fields (%s)", (suffix, message) => {
+  render(); live(); send(access("/plain") + suffix);
+  click(button("보기"));
+  expect(html()).toContain(message);
+  expect(html()).not.toContain("직접 연결한 주소");
+  expect(html()).not.toContain("업스트림 연결 시간");
 });

@@ -163,11 +163,14 @@ export function SecretsHealthView({
 
       <Surface title={<>열쇠를 지키는 법</>} as="section">
         <p className={styles.pageNote}>
-          열쇠는 <code className={styles.mono}>/var/lib/nginx-web-ui</code> 볼륨
-          안에 있습니다. 이 볼륨을 백업 대상에 넣어 두세요 — 데이터베이스만
-          백업하면, 복원해도 위 값들을 하나도 열 수 없습니다. 열쇠는 처음 한
-          번만 만들어지고 그 뒤로 바뀌지 않으므로,{" "}
-          <strong>한 번 뜬 백업이 계속 유효합니다.</strong>
+          위 값들을 여는 열쇠는 <strong>데이터 키</strong>입니다. 「백업」 화면에서 만드는 백업에는 데이터 키가 함께 들어가므로 따로 챙기지 않아도 됩니다.
+        </p>
+        <p className={styles.pageNote}>
+          백업 파일은 <strong>백업 키</strong>로 열립니다. 백업 키는 내보내 서버 밖에 보관하세요. 예전 백업 키로 만든 파일은 그 예전 키가 있어야 열립니다.{" "}
+          <Link href="/admin/backups">백업</Link>
+        </p>
+        <p className={styles.pageNote}>
+          볼륨을 직접 백업한다면 지금처럼 두 볼륨(<code>nwu-pg</code>, <code>nwu-app</code>)을 함께 백업하세요. 데이터베이스만 백업하면 복원해도 위 값들을 하나도 열 수 없습니다.
         </p>
       </Surface>
     </section>

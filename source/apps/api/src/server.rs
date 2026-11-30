@@ -9,6 +9,8 @@ pub fn router(state: AppState) -> Router {
     let routes = Router::new()
         .merge(crate::auth::router())
         .merge(crate::admin::router())
+        .merge(crate::backup::routes::router())
+        .merge(crate::backup::router())
         .merge(crate::nodes::routes::router())
         .merge(crate::nodes::relay::router())
         .merge(crate::observability::router())

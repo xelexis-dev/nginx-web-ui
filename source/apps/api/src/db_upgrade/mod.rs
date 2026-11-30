@@ -19,3 +19,5 @@ pub mod key_file;
 
 
 pub(crate) mod shared_folder;
+
+pub(crate) mod restore;

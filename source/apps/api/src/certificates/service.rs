@@ -1,10 +1,10 @@
 //! Certificate mutations. Secret values never enter audit projections.
-use super::validation::validate_domains;
+use super::{restore_holds, validation::validate_domains};
 use super::{
     cloudflare::CloudflareClient,
     pem::parse_certificate_pem,
     protocol::{DnsTxtStatus, DnsVerifier},
-    store,
+    store::{self, DnsCheckOptions, Trigger},
 };
 use crate::{auth::principal::db_unavailable, contracts::Actor, state::AppState};
 use crate::{
@@ -82,7 +82,8 @@ pub async fn create(
     let alias = alias_value(&input.alias, None);
     tx.execute("INSERT INTO certificates(id,domains,alias,staging,challenge_type,dns_provider,dns_provider_token_enc,status,actor_id) VALUES($1,$2,$3,$4,$5::text::challenge_type,$6,$7,'issuing',$8)",&[&id,&json!(input.domains),&alias,&input.staging,&input.challenge_type,&provider,&token,&actor.id]).await.map_err(|_|db_unavailable())?;
     let cert = store::get(&*tx, &id, false).await?;
-    store::enqueue(&*tx, state, &cert, store::job_kind(input), "initial", actor).await?;
+    store::enqueue(&*tx, state, &cert, store::job_kind(input), "initial", actor,
+        DnsCheckOptions { trigger: Trigger::Manual, skip_dns_check: input.skip_dns_check }).await?;
     store::audit(&*tx,actor,"cert:create",&id,json!({"domains":input.domains,"alias":alias,"staging":input.staging,"challengeType":input.challenge_type,"dnsProvider":provider})).await?;
     tx.commit().await.map_err(|_| db_unavailable())?;
     state.runtime.certificate_jobs.wake.notify_one();
@@ -96,6 +97,7 @@ pub async fn update(
 ) -> Result<(), ApiError> {
     let old = {
         let client = state.db.get().await.map_err(|_| db_unavailable())?;
+        restore_holds::guarded(&**client, id).await?;
         store::get(&**client, id, false).await?
     };
     if old.source != "acme" {
@@ -105,6 +107,7 @@ pub async fn update(
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     let current = store::get(&*tx, id, true).await?;
+    restore_holds::guarded(&*tx, id).await?;
     if current.status == "issuing" || store::active(&*tx, id).await? {
         return Err(conflict(
             "발급이 진행 중입니다. 완료되거나 중단한 뒤 수정하세요.",
@@ -278,6 +281,7 @@ pub async fn cancel(state: &AppState, id: &str, actor: &Actor) -> Result<(), Api
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     let cert = store::get(&*tx, id, true).await?;
+    restore_holds::guarded(&*tx, id).await?;
     tx.execute("UPDATE certificate_jobs SET cancel_requested=true,updated_at=now() WHERE certificate_id=$1 AND state IN ('queued','active','cleanup')",&[&id]).await.map_err(|_|db_unavailable())?;
     tx.execute("UPDATE certificates SET status=CASE WHEN status IN ('issuing','awaiting-dns') THEN 'failed'::cert_status ELSE status END,dns_order=NULL,last_error=CASE WHEN status IN ('issuing','awaiting-dns') THEN '사용자가 발급을 중단했습니다.' ELSE last_error END,last_attempt_at=now() WHERE id=$1",&[&id]).await.map_err(|_|db_unavailable())?;
     store::audit(&*tx, actor, "cert:cancel", id, json!({"cancelled":true})).await?;
@@ -295,6 +299,7 @@ pub async fn remove(state: &AppState, id: &str, actor: &Actor) -> Result<(), Api
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     let cert = store::get(&*tx, id, true).await?;
+    let held = restore_holds::held(&*tx, id).await?;
     if tx
         .query_opt(
             "SELECT id FROM nginx_servers WHERE certificate_id=$1 LIMIT 1",
@@ -319,7 +324,7 @@ pub async fn remove(state: &AppState, id: &str, actor: &Actor) -> Result<(), Api
     )
     .await?;
     tx.commit().await.map_err(|_| db_unavailable())?;
-    super::jobs::log_stopped_dns_wait(&cert, "인증서가 삭제되어 발급이 중단되었습니다.");
+    if !held { super::jobs::log_stopped_dns_wait(&cert, "인증서가 삭제되어 발급이 중단되었습니다."); }
     if let Some((active_id, cancel)) = &*state.runtime.certificate_jobs.active.lock().await {
         if active_id == id {
             cancel.cancel();
@@ -334,6 +339,7 @@ pub(crate) async fn queue(
     actor: &Actor,
     mode: &str,
     dns_only: bool,
+    dns_check: DnsCheckOptions,
 ) -> Result<String, ApiError> {
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
@@ -346,10 +352,20 @@ pub(crate) async fn queue(
     {
         return Err(conflict("갱신 방식이나 DNS 주문 상태를 확인하세요."));
     }
-    let job = store::enqueue(&*tx, state, &cert, store::cert_kind(&cert), mode, actor).await?;
-    tx.execute("UPDATE certificates SET status=CASE WHEN $2='initial' THEN 'issuing'::cert_status ELSE status END,last_error=NULL,last_attempt_at=now(),issue_log='[]',dns_order=NULL WHERE id=$1",&[&id,&mode]).await.map_err(|_|db_unavailable())?;
+    let job = queue_locked(&*tx, state, &cert, actor, mode, dns_check).await?;
+    tx.commit().await.map_err(|_| db_unavailable())?;
+    state.runtime.certificate_jobs.wake.notify_one();
+    Ok(job)
+}
+pub(super) async fn queue_locked(
+    tx: &tokio_postgres::Transaction<'_>, state: &AppState, cert: &store::Certificate,
+    actor: &Actor, mode: &str, dns_check: DnsCheckOptions,
+) -> Result<String, ApiError> {
+    let id = &cert.id;
+    let job = store::enqueue(tx, state, cert, store::cert_kind(cert), mode, actor, dns_check).await?;
+    tx.execute("UPDATE certificates SET status=CASE WHEN $2='initial' THEN 'issuing'::cert_status ELSE status END,last_error=NULL,last_attempt_at=now(),issue_log='[]',dns_order=NULL WHERE id=$1",&[id,&mode]).await.map_err(|_|db_unavailable())?;
     store::audit(
-        &*tx,
+        tx,
         actor,
         if mode == "renew" {
             "cert:renew"
@@ -360,18 +376,16 @@ pub(crate) async fn queue(
         json!({"queued":true}),
     )
     .await?;
-    tx.commit().await.map_err(|_| db_unavailable())?;
-    state.runtime.certificate_jobs.wake.notify_one();
     Ok(job)
 }
-pub async fn retry(state: &AppState, id: &str, actor: &Actor) -> Result<(), ApiError> {
-    queue(state, id, actor, "initial", false).await.map(|_| ())
+pub async fn retry(state: &AppState, id: &str, actor: &Actor, skip_dns_check: bool) -> Result<(), ApiError> {
+    queue(state, id, actor, "initial", false, DnsCheckOptions { trigger: Trigger::Manual, skip_dns_check }).await.map(|_| ())
 }
 pub async fn renew_dns(state: &AppState, id: &str, actor: &Actor) -> Result<(), ApiError> {
-    queue(state, id, actor, "renew", true).await.map(|_| ())
+    queue(state, id, actor, "renew", true, DnsCheckOptions { trigger: Trigger::Manual, skip_dns_check: false }).await.map(|_| ())
 }
-pub async fn renew(state: &AppState, id: &str, actor: &Actor) -> Result<Value, ApiError> {
-    let job = queue(state, id, actor, "renew", false).await?;
+pub async fn renew(state: &AppState, id: &str, actor: &Actor, skip_dns_check: bool) -> Result<Value, ApiError> {
+    let job = queue(state, id, actor, "renew", false, DnsCheckOptions { trigger: Trigger::Manual, skip_dns_check }).await?;
     loop {
         let client = state.db.get().await.map_err(|_| db_unavailable())?;
         let row = client
@@ -400,6 +414,7 @@ pub async fn renew(state: &AppState, id: &str, actor: &Actor) -> Result<Value, A
 pub async fn submit_dns(state: &AppState, id: &str, actor: &Actor) -> Result<Value, ApiError> {
     let old = {
         let client = state.db.get().await.map_err(|_| db_unavailable())?;
+        restore_holds::guarded(&**client, id).await?;
         store::get(&**client, id, false).await?
     };
     let mut order = old
@@ -431,6 +446,7 @@ pub async fn submit_dns(state: &AppState, id: &str, actor: &Actor) -> Result<Val
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     let mut cert = store::get(&*tx, id, true).await?;
+    restore_holds::guarded(&*tx, id).await?;
     if cert.dns_order != old.dns_order {
         return Err(conflict("DNS 주문이 변경되었습니다."));
     }
@@ -447,6 +463,7 @@ pub async fn submit_dns(state: &AppState, id: &str, actor: &Actor) -> Result<Val
             "initial"
         },
         actor,
+        DnsCheckOptions { trigger: Trigger::Manual, skip_dns_check: false },
     )
     .await?;
     tx.execute("UPDATE certificates SET dns_order=$2,status=CASE WHEN status='issued' THEN status ELSE 'issuing'::cert_status END WHERE id=$1",&[&id,&order]).await.map_err(|_|db_unavailable())?;
@@ -471,6 +488,7 @@ pub struct CertificateInput {
     pub dns_provider: Option<String>,
     pub dns_token: Option<String>,
     pub alias: Patch<String>,
+    pub skip_dns_check: bool,
 }
 impl std::fmt::Debug for CertificateInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -600,6 +618,7 @@ pub fn parse_input(raw: &Value) -> Result<CertificateInput, ApiError> {
     if !errors.is_empty() {
         return Err(fields_error(errors));
     }
+    let skip_dns_check = parse_dns_skip(raw)?;
     Ok(CertificateInput {
         domains,
         email,
@@ -612,6 +631,7 @@ pub fn parse_input(raw: &Value) -> Result<CertificateInput, ApiError> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         alias,
+        skip_dns_check,
     })
 }
 pub fn parse_pem_input(raw: &Value) -> Result<CertificatePemInput, ApiError> {
@@ -646,6 +666,26 @@ pub fn parse_pem_input(raw: &Value) -> Result<CertificatePemInput, ApiError> {
         key_pem: values.remove(0),
     })
 }
+fn dns_skip_error() -> ApiError {
+    fields_error(BTreeMap::from([("skipDnsCheck".into(), "DNS 확인 건너뛰기는 true 또는 false여야 합니다.".into())]))
+}
+
+pub fn parse_dns_skip(body: &Value) -> Result<bool, ApiError> {
+    match body.get("skipDnsCheck") {
+        None | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true)) => Ok(true),
+        _ => Err(dns_skip_error()),
+    }
+}
+
+pub fn form_dns_skip(form: &FormInput) -> Result<bool, ApiError> {
+    match form.get("skipDnsCheck") {
+        None | Some("" | "false") => Ok(false),
+        Some("true") => Ok(true),
+        _ => Err(dns_skip_error()),
+    }
+}
+
 pub fn form_input(form: &FormInput) -> Value {
     let mut raw = json!({"domains":form.get("domains").unwrap_or("").lines().collect::<Vec<_>>(),"email":form.get("email").unwrap_or(""),"staging":form.get("staging")==Some("true"),"challengeType":form.get("challengeType"),"dnsProvider":form.get("dnsProvider"),"dnsToken":form.get("dnsToken")});
     if let Some(alias) = form.get("alias") {

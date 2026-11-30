@@ -1,3 +1,4 @@
+import type { TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { configPreview, type ConfigPreview } from "@/lib/config-preview";
@@ -18,7 +19,7 @@ import { loadNodePage } from "@/lib/node-page";
 export const runtime = "nodejs";
 
 /** `GET /api/v1/streams/:id` 의 `stream`. */
-interface NodeStreamDetailResponse {
+interface NodeStreamDetailResponse extends TargetNoticeData {
   preview?: ConfigPreview;
   stream: { id: string; listen: number; protocol: "tcp" | "udp"; proxyPass: string; enabled: boolean; resolveAtRuntime?: boolean };
 }
@@ -40,8 +41,12 @@ export default async function NodeStreamDetailPage({
     retryHref: `${basePath}/${streamId}`,
     listHref: basePath,
     toViewModel: (raw) => {
-      const { stream, preview } = raw as NodeStreamDetailResponse;
+      const detail = raw as NodeStreamDetailResponse;
+      const { stream, preview } = detail;
       return {
+        unresolvedTargets: detail.unresolvedTargets,
+        uncheckedTargetCount: detail.uncheckedTargetCount,
+        uncheckedTargetPaths: detail.uncheckedTargetPaths,
         id: stream.id,
         preview: configPreview(preview),
         listen: stream.listen,

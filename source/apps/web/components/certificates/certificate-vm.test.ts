@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   daysLeft,
+  dnsCheckStopped,
   fmtInstant,
   isLiveIssuance,
   readAlias,
@@ -299,4 +300,15 @@ describe("표기 헬퍼 — 목록과 상세가 한 벌을 쓴다", () => {
     expect(fmtInstant(new Date("2026-08-29T12:34:56.789Z"))).toBe("2026-08-29 12:34:56");
     expect(fmtInstant(null)).toBe("—");
   });
+});
+
+it("requires the most recent failure to match the stopped DNS attempt", () => {
+  const log = [
+    { at: "01:00", level: "info" as const, msg: "DNS 확인",
+      detail: { schemaVersion: 1, kind: "dnsCheck", stopped: true } },
+    { at: "01:00", level: "error" as const, msg: "DNS 확인에서 멈췄습니다." },
+  ];
+  expect(dnsCheckStopped(log, log[1]!.msg)).toBe(true);
+  expect(dnsCheckStopped(log, null)).toBe(false);
+  expect(dnsCheckStopped([...log, { at: "02:00", level: "error", msg: "다른 결과" }], log[1]!.msg)).toBe(false);
 });
