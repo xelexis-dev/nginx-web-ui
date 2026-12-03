@@ -12,6 +12,7 @@ import {
   Tr,
 } from "@repo/ui";
 import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { CertificateDetail, type CertificateDetailProps } from "./certificate-detail";
 import { RestoreHoldNotice } from "./restore-hold-notice";
@@ -186,7 +187,7 @@ describe("인증서 상세 — 자동 새로고침을 실제로 붙이는가", (
     expect(issueLogPanel(live)?.props.live).toBe(true);
 
     const done = render({
-      issueLog: [{ at: "2026-08-01 00:00:01", level: "info", msg: "완료" }],
+      issueLog: [{ at: "2026-08-01 00:00:01", zone: "UTC", level: "info", msg: "완료" }],
     });
     expect(hasPoller(done)).toBe(false);
     expect(issueLogPanel(done)?.props.live).toBe(false);
@@ -277,25 +278,25 @@ describe("인증서 상세 — 값이 화면까지 가는가", () => {
     const panel = issueLogPanel(
       render({
         issueLog: [
-          { at: "2026-08-29 00:00:01", level: "info", msg: "TXT 레코드 발급" },
+          { at: "2026-08-29 00:00:01", zone: "UTC", level: "info", msg: "TXT 레코드 발급" },
         ],
       }),
     ) as ReactElement<{ entries: IssueLogLineVM[] }> | null;
 
     expect(panel?.props.entries).toEqual([
-      { at: "2026-08-29 00:00:01", level: "info", msg: "TXT 레코드 발급" },
+      { at: "2026-08-29 00:00:01", zone: "UTC", level: "info", msg: "TXT 레코드 발급" },
     ]);
   });
 
   it("패널이 그 줄을 그대로 그린다", () => {
     const panel = IssueLogPanel({
         entries: [
-          { at: "2026-08-29 00:00:01", level: "info", msg: "TXT 레코드 발급" },
+          { at: "2026-08-29 00:00:01", zone: "UTC", level: "info", msg: "TXT 레코드 발급" },
         ],
         live: true,
       });
     expect(panel.type).toBe(CodePane);
-    const text = `${panel.props.title} ${panel.props.code}`;
+    const text = `${textOf(panel.props.title)} ${panel.props.code}`;
     expect(text).toContain("[info]");
     expect(text).toContain("2026-08-29 00:00:01");
     expect(text).toContain("TXT 레코드 발급");
@@ -380,36 +381,45 @@ it("shows the shared ACME account as a wide fact and hides it for older or impor
   const fact = collect(tree, (el) => el.type === "div" && "data-wide" in el.props
     && el.props["data-wide"] === "" && textOf(el).includes("ACME 계정"));
   expect(fact).toHaveLength(1);
-  expect(textOf(fact[0])).toContain("operator@example.test · 사용자 지정 CA (ca.example.test) · 이 서버에 처음 기록 2026-03-02");
-  expect(textOf(fact[0])).toContain("함께 씁니다");
+  expect(renderToStaticMarkup(fact[0]).replace(/<[^>]+>/g, "")).toContain("operator@example.test · 사용자 지정 CA (ca.example.test) · 이 서버에 처음 기록 2026-03-02");
+  expect(textOf(fact[0])).not.toContain("함께 씁니다");
   expect(textOf(render()).includes("ACME 계정")).toBe(false);
   expect(textOf(render({ acmeAccount: account, source: "manual" })).includes("ACME 계정")).toBe(false);
 });
 
-it("uses the issued warning and keeps the DNS pause explanation in the banner", () => {
+it("uses the issued warning and retains the DNS error and remedy", () => {
   const tree = render({ status: "issued", dnsCheckStopped: true, lastError: "이 서버의 DNS에서 주소를 찾지 못했습니다." });
   expect(collect(tree, (el) => "role" in el.props && el.props.role === "status"
     && textOf(el).includes("수동 갱신이 DNS 확인에서 멈췄습니다"))).toHaveLength(1);
-  expect(textOf(tree)).toContain("설치된 인증서와 만료일은 바뀌지 않았고");
-  expect(textOf(tree)).toContain("이번 한 번만 건너뜁니다");
+  expect(textOf(tree)).toContain("이 서버의 DNS에서 주소를 찾지 못했습니다.");
+  expect(textOf(tree)).toContain("공개 DNS와 다르게 답하는 환경이면 「DNS 확인 없이 갱신」을 쓰세요.");
+});
+
+it.each([
+  ["레코드를 방금 만들었다면 약 2분 뒤에 다시 발급하세요.", "레코드를 방금 만들었다면 약 2분 뒤에 다시 발급하세요."],
+  ["레코드를 방금 만들었다면 이 서버의 DNS가 이전의 「없음」 답을 약 2분 더 기억할 수 있습니다.", "기억할 수 있습니다. 그 뒤에 다시 발급하세요."],
+])("shows one retry instruction for persisted and current DNS messages", (lastError, guidance) => {
+  const tree = render({ status: "failed", dnsCheckStopped: true, stoppedDnsNames: ["a.example.com"], lastError });
+  expect(textOf(tree)).toContain(guidance);
+  expect(textOf(tree).match(/다시 발급하세요\./g)).toHaveLength(1);
 });
 
 it("shows held DNS issue facts, suppresses the old DNS panel, and keeps an issued leaf issued", () => {
   const hold = { id: "hold-1", certificateId: "cert-1", displayName: "a.example.com", kind: "manual_dns",
     mode: null, step: "awaiting-dns", txtNames: ["_acme-challenge.a.example.com"], orphan: false };
   const initial = render({ status: "awaiting-dns", challengeType: "dns-01" }, {
-    restore: { holds: [hold], record: null }, dnsPanel: <div>OLD TXT VALUE</div>,
+    restore: { holds: [hold] }, dnsPanel: <div>OLD TXT VALUE</div>,
   });
   expect(textOf(initial)).toContain("보류 · 복원 후 확인");
   expect(textOf(initial)).not.toContain("OLD TXT VALUE");
-  expect(textOf(initial)).toContain("_acme-challenge.a.example.com");
+  expect(textOf(initial)).toContain("「새로 발급」으로 다시 발급하세요.");
   expect(dlPairs(initial)["멈춘 작업"]).toBe("발급 · DNS TXT 확인 대기(백업 당시)");
   expect(hasPoller(initial)).toBe(false);
 
   const issued = render({ challengeType: "dns-01", dnsProvider: "cloudflare" }, {
-    restore: { holds: [{ ...hold, kind: "dns_auto", mode: "renew", step: "active" }], record: null },
+    restore: { holds: [{ ...hold, kind: "dns_auto", mode: "renew", step: "active" }] },
   });
   expect(textOf(issued)).toContain("발급 완료");
   expect(textOf(issued)).toContain("갱신 보류");
-  expect(textOf(issued)).toContain("이 인증서의 자동 갱신은 멈춰 있습니다");
+  expect(textOf(issued)).toContain("자동 갱신이 멈춰 있습니다.");
 });

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { Icon } from "./icon";
+import { placeFloating, viewportSize } from "./floating";
 import styles from "./info-tip.module.css";
 
 export interface InfoTipProps {
@@ -86,15 +87,14 @@ export function InfoTip({ label, id, children }: InfoTipProps) {
     if (!open) return;
     function place() {
       if (!trigger.current || !bubble.current) return;
-      const anchor = trigger.current.getBoundingClientRect();
       const { width, height } = bubble.current.getBoundingClientRect();
-      const below = innerHeight - anchor.bottom;
-      const above = anchor.top;
-      const top = below >= above ? anchor.bottom + 8 : anchor.top - 8 - height;
-      setPosition({
-        left: Math.max(16, Math.min(anchor.left, innerWidth - 16 - width)),
-        top: Math.max(16, Math.min(top, innerHeight - 16 - height)),
-      });
+      setPosition(
+        placeFloating(trigger.current.getBoundingClientRect(), { width, height }, viewportSize(), {
+          side: "below",
+          align: "start",
+          gap: 8,
+        }),
+      );
     }
     place();
     window.addEventListener("scroll", place, true);
@@ -139,7 +139,7 @@ export function InfoTip({ label, id, children }: InfoTipProps) {
         role="tooltip"
         hidden={!open}
         className={styles.bubble}
-        style={position}
+        style={{ position: "fixed", ...position }}
         onPointerEnter={cancelTimer}
         onPointerLeave={() => hover(false)}
       >

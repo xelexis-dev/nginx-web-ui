@@ -169,7 +169,7 @@ describe("노드 인증서 상세 — 응답 → 뷰모델", () => {
   it("발급 로그 시각을 화면 표기로 바꿔 싣는다", async () => {
     const vm = viewModel(await captureArgs());
 
-    expect(vm.issueLog).toEqual([{ at: "2026-08-01 00:00:01", level: "info", msg: "발급 시작" }]);
+    expect(vm.issueLog).toEqual([{ at: "2026-08-01 09:00:01", zone: "UTC+9", level: "info", msg: "발급 시작" }]);
   });
 
   it("진행 중인 DNS 주문이 없으면 dnsOrder 는 null 이다", async () => {

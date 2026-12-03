@@ -74,6 +74,7 @@
 .chartSection {
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: var(--sp-4);
 }
 .chartHeading {

@@ -40,7 +40,7 @@ export const Mobile: Story = { play: Default.play, name: "개요 · 390", args: 
 export const NodeEvent: Story = {
   name: "노드 이벤트 · 대상 이름 비노출",
   args: { vm: { ...OVERVIEW, events: { ok:true, data:[
-    { id:"node-event", time:"2026. 10. 31. 오후 10:00:00", action:"node:pair", target:"노드", actor:"operator@example.test" },
+    { id:"node-event", at:"2026-10-31T13:00:00Z", action:"node:pair", target:"노드", actor:"operator@example.test" },
   ] } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

@@ -1,19 +1,22 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Banner, Button, Checkbox, CodePane, ConfirmDialog, Switch } from "@repo/ui";
 import { RestoreHoldActions, type RestoreHold } from "@/components/certificates/restore-hold-actions";
+import { BackupList } from "./backup-list";
 import { BackupOperation } from "./backup-operation";
 import { Attachment } from "./attachment";
 import { HeldWork } from "./restore/held-work";
 import RestoreGuidePage from "./restore/page";
 import { RestoreNotice, RestoreRefreshBanner, type RestoreRecord } from "./restore-notice";
 import { BackupSettings } from "./settings/settings-form";
-import type { Settings } from "./backup-api";
+import type { BackupSchema, Settings } from "./backup-api";
 
-const mock = vi.hoisted(() => ({ props: [] as unknown[], cursor: 0, request: vi.fn(), page: vi.fn(), refresh: vi.fn(), replace: vi.fn() }));
+const mock = vi.hoisted(() => ({ props: [] as unknown[], cursor: 0, request: vi.fn(), page: vi.fn(), refresh: vi.fn(), replace: vi.fn(), toast: vi.fn(), effects: [] as (() => void | (() => void))[] }));
 vi.mock("@/lib/api-page", () => ({ readPageApi: mock.page }));
+vi.mock("@/lib/version", () => ({ APP_SEMVER: "9.8.7" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mock.refresh, replace: mock.replace }) }));
+vi.mock("@/components/notifications/toast-provider", () => ({ useToast: () => ({ toast: mock.toast }) }));
 vi.mock("./backup-api", async (original) => ({ ...await original<typeof import("./backup-api")>(), backupRequest: mock.request }));
 vi.mock("@/lib/passkey-client", () => ({ usePasskeySupport: () => true }));
 vi.mock("react", async (original) => {
@@ -29,8 +32,10 @@ vi.mock("react", async (original) => {
       }];
     },
     useRef: <T,>(value: T) => mock.cursor < 0 ? react.useRef(value) : { current: value },
+    useContext: <T,>(context: React.Context<T>) => mock.cursor < 0 ? react.useContext(context) : null,
     useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
       if (mock.cursor < 0) react.useEffect(effect, deps);
+      else mock.effects.push(effect);
     },
     useSyncExternalStore: <T,>(subscribe: (callback: () => void) => () => void, snapshot: () => T, server?: () => T) =>
       mock.cursor < 0 ? react.useSyncExternalStore(subscribe, snapshot, server) : server?.(),
@@ -74,8 +79,35 @@ function click(button: Element) {
 beforeEach(() => {
   vi.resetAllMocks();
   mock.props = [];
+  mock.effects = [];
   mock.cursor = -1;
   mock.request.mockResolvedValue({ ok: true });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("reports the manual backup failure reason in the toast", async () => {
+  const initial: BackupSchema<"BackupList"> = {
+    settings,
+    storage: { code: null, freeBytes: 100, requiredBytes: 50 },
+    archives: [],
+    requests: [],
+    keys: [],
+  };
+  mock.request.mockResolvedValueOnce({
+    ...initial,
+    requests: [{ id: epoch, kind: "create", label: null, createdAt: at, startedAt: at, finishedAt: at,
+      result: "backup_db_unavailable", archiveId: null }],
+  });
+  const setInterval = vi.fn<(refresh: () => Promise<void>, milliseconds: number) => number>().mockReturnValue(1);
+  vi.stubGlobal("window", { setInterval, clearInterval: vi.fn(), history: { replaceState: vi.fn() } });
+  view(() => BackupList({ initial, requestId: epoch }));
+  const stop = mock.effects[0]?.();
+  await setInterval.mock.calls[0]![0]();
+  expect(mock.toast).toHaveBeenCalledExactlyOnceWith({
+    key: epoch, severity: "error", title: "백업에 실패했습니다", body: "데이터베이스에 연결하지 못했습니다.",
+  });
+  stop?.();
 });
 
 it("shows only an unacknowledged restore and sends only the epoch it displayed", async () => {
@@ -84,7 +116,7 @@ it("shows only an unacknowledged restore and sends only the epoch it displayed",
   const html = renderToStaticMarkup(<RestoreNotice record={record} />);
   expect(html).toContain('href="/admin/backups/restore#held"');
   expect(html).toContain("멈춘 작업 4건 보기");
-  expect(html).toContain("알림 12건");
+  expect(html).not.toContain("알림 12건");
   const inner = RestoreNotice({ record }) as ReactElement<{ record: RestoreRecord }>;
   const render = () => (inner.type as (props: typeof inner.props) => ReactNode)(inner.props);
   await click(view(render).find((el) => el.type === Button)!);
@@ -179,13 +211,13 @@ it("tells the user when a download proof expires and lets them try again", async
 });
 
 it("shows only release on an orphan and releases only after ConfirmDialog confirmation", async () => {
-  const html = renderToStaticMarkup(<HeldWork holds={[hold]} record={record} />);
+  const html = renderToStaticMarkup(<HeldWork holds={[hold]} />);
   expect(html).toContain("삭제된 인증서");
   expect(html).toContain("old.example.test");
   expect(html).not.toContain("<dialog");
   expect(html).not.toMatch(/<button[^>]*>새로 시작<\/button>/);
   expect(html).not.toContain('href="/certificates/c-1"');
-  expect(renderToStaticMarkup(<HeldWork holds={[]} record={record} />)).toBe("");
+  expect(renderToStaticMarkup(<HeldWork holds={[]} />)).toBe("");
 
   const render = () => RestoreHoldActions({ hold, restartLabel: "새로 시작" });
   const open = () => click(view(render).find((el) => el.type === Button)!);
@@ -204,7 +236,7 @@ it("shows only release on an orphan and releases only after ConfirmDialog confir
   await vi.waitFor(() => expect(mock.refresh).toHaveBeenCalledOnce());
 });
 
-it("runs the offline restore through the backup entrypoint and documents stdin", async () => {
+it("runs the offline restore through the backup entrypoint and uses the running image version", async () => {
   mock.page.mockResolvedValueOnce({ restore: null }).mockResolvedValueOnce([]);
   const guide = await RestoreGuidePage();
   const commands = elements(guide).filter((element) => element.type === CodePane)
@@ -212,12 +244,11 @@ it("runs the offline restore through the backup entrypoint and documents stdin",
   expect(commands[1]).toBe("docker compose stop -t 600 nginx-web-ui");
   const command = commands.find((code) => code.startsWith("docker run"));
   expect(command).toMatch(/^docker run --rm --network none[^\n]*\n {2}--entrypoint \/usr\/local\/bin\/nwui-backup[^\n]*\n/);
-  expect(command).toMatch(/nginx-web-ui:2\.3\.0-arm64[^\n]*\n {2}restore \/restore\/.+\.nwbk/);
+  expect(command).toMatch(/nginx-web-ui:9\.8\.7-arm64[^\n]*\n {2}restore \/restore\/.+\.nwbk/);
   const html = renderToStaticMarkup(guide);
   expect(html).toMatch(/<section class="[^"]*guideStep[^"]*"><h3>1 · 백업 파일과 키를 한 폴더에 둡니다<\/h3>[\s\S]*?<h4[^>]*>명령<\/h4>/);
   expect(html).toMatch(/data-label="결과"[^>]*><span>거부합니다\(<code>backup_newer<\/code>\)/);
-  expect(html).toContain("<code>--key-file -</code>");
-  expect(html).toContain("<code>docker run -i</code>");
+  expect(html).toContain("AMD64는 <code>9.8.7</code>, ARM64는 <code>9.8.7-arm64</code>");
   expect(html).toContain("같은 아키텍처로 복원하세요. 다른 아키텍처 복원은 아직 확인하지 않았습니다.");
   expect(html).not.toContain("아키텍처와 상관없이");
 });

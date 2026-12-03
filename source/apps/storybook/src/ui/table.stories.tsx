@@ -109,9 +109,9 @@ const narrow = {
 
 // An admin list: the dates and the count mean nothing without their column, so they carry a label.
 const users = [
-  { id: "u1", email: "ops@example.test", role: "admin", active: true, twoFactor: "사용", created: "2026. 7. 2.", lastLogin: "2026. 9. 27. 오전 10:02", tokens: 2 },
-  { id: "u2", email: "release-automation.long-service-account@deploy.example.test", role: "editor", active: true, twoFactor: "미사용", created: "2026. 8. 11.", lastLogin: "기록 없음", tokens: 0 },
-  { id: "u3", email: "viewer@example.test", role: "viewer", active: false, twoFactor: "사용", created: "2026. 9. 1.", lastLogin: "2026. 9. 20. 오후 3:41", tokens: 1 },
+  { id: "u1", email: "ops@example.test", role: "admin", active: true, twoFactor: "사용", created: "2026-07-02", lastLogin: "2026-09-27 10:02", tokens: 2 },
+  { id: "u2", email: "release-automation.long-service-account@deploy.example.test", role: "editor", active: true, twoFactor: "미사용", created: "2026-08-11", lastLogin: "기록 없음", tokens: 0 },
+  { id: "u3", email: "viewer@example.test", role: "viewer", active: false, twoFactor: "사용", created: "2026-09-01", lastLogin: "2026-09-20 15:41", tokens: 1 },
 ];
 
 function UsersTable() {

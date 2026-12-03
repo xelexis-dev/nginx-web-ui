@@ -15,14 +15,29 @@ pub fn escape_html(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
 }
-fn iso_display(value: &str) -> String {
+/// The instant's UTC offset as the screens write it: `UTC`, `UTC+9`, `UTC+5:30`, `UTC-3:30`.
+fn zone_label(offset_seconds: i32) -> String {
+    let minutes = offset_seconds / 60;
+    let (sign, abs) = if minutes < 0 { ('-', -minutes) } else { ('+', minutes) };
+    match (abs / 60, abs % 60) {
+        (0, 0) => "UTC".into(),
+        (hours, 0) => format!("UTC{sign}{hours}"),
+        (hours, rest) => format!("UTC{sign}{hours}:{rest:02}"),
+    }
+}
+fn display_in<Tz: chrono::TimeZone>(value: &str, zone: &Tz) -> String {
+    use chrono::Offset;
     chrono::DateTime::parse_from_rfc3339(value)
         .map(|d| {
-            d.with_timezone(&chrono::Utc)
-                .format("%Y-%m-%d %H:%M UTC")
-                .to_string()
+            let local = d.with_timezone(zone);
+            let label = zone_label(local.offset().fix().local_minus_utc());
+            format!("{} {label}", local.naive_local().format("%Y-%m-%d %H:%M"))
         })
         .unwrap_or_else(|_| value.into())
+}
+/// Mail follows the screens: the installation's zone (the container `TZ`, as the backup schedule uses it) and its offset.
+fn iso_display(value: &str) -> String {
+    display_in(value, &chrono::Local)
 }
 pub fn mail_content(event: &NotificationEvent, ctx: RenderContext<'_>) -> MailContent {
     let empty = serde_json::Map::new();
@@ -68,7 +83,7 @@ pub fn mail_content(event: &NotificationEvent, ctx: RenderContext<'_>) -> MailCo
             ),
             format!(
                 "  만료     : {} (약 {}일 남음)",
-                expires.unwrap(),
+                iso_display(expires.unwrap()),
                 days.unwrap_or(0)
             ),
         ];
@@ -142,5 +157,23 @@ pub fn mail_content(event: &NotificationEvent, ctx: RenderContext<'_>) -> MailCo
         subject,
         text: lines.join("\n"),
         html,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    #[test]
+    fn mail_times_use_the_zone_and_its_offset_label() {
+        let at = "2026-12-02T02:04:23Z";
+        let zone = |seconds| FixedOffset::east_opt(seconds).unwrap();
+        assert_eq!(display_in(at, &zone(9 * 3600)), "2026-12-02 11:04 UTC+9");
+        assert_eq!(display_in(at, &chrono::Utc), "2026-12-02 02:04 UTC");
+        assert_eq!(display_in(at, &zone(0)), "2026-12-02 02:04 UTC");
+        assert_eq!(display_in(at, &zone(5 * 3600 + 1800)), "2026-12-02 07:34 UTC+5:30");
+        assert_eq!(display_in(at, &zone(-(3 * 3600 + 1800))), "2026-12-01 22:34 UTC-3:30");
+        assert_eq!(display_in("not a time", &chrono::Utc), "not a time");
     }
 }

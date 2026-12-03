@@ -25,7 +25,7 @@ it.each([
   ["session.signOut", "/login"],
   ["login.passkeyFinish", "/"],
   ["account.passkeys.finish", "/account/passkeys/key?added=1"],
-  ["account.passkeys.remove", "/account?removed=1"],
+  ["account.passkeys.remove", "/account/passkeys?removed=1"],
   ["admin.users.passkeys.remove", "/admin/users/u1"],
 ])("reloads the document after %s so navigation reads the changed session cookie", async (id, redirectTo) => {
   mocks.submit.mockResolvedValue({ redirectTo, refresh: true });

@@ -52,7 +52,7 @@ pub(super) fn unrecorded_branch(db:&Path)->(super::Branch,Outcome){
 fn next_action(error:&StepError)->String {
     match (error.code,error.detail.as_deref()) {
         ("restore_incomplete",_)=>"미완료 복원 볼륨을 보존하고 새 빈 볼륨 두 개로 백업에서 다시 복원하세요.".into(),
-        ("requires_2_0_first",_)=>"같은 볼륨을 그대로 연결해 2.0.3에서 이전을 마친 뒤 최신 2.x로 올리세요.".into(),
+        ("requires_2_0_first",_)=>super::legacy::GUIDANCE.into(),
         ("storage_permissions",Some(detail)) if !detail.is_empty()=>detail.chars().filter(|c|!c.is_control()).take(2048).collect(),
         _=>"원인을 해결한 뒤 컨테이너를 다시 시작하면 다시 확인합니다.".into(),
     }
@@ -72,7 +72,8 @@ fn publish_runtime_refusal(error:&StepError,branch:super::Branch,outcome:Outcome
     let value=UpgradeStatus{version:1,updated_at:now.clone(),outcome,branch,step:StatusStep{id:Step::P0,index:0,total:0,started_at:now,bytes_done:0,bytes_total:0},failure:Some(StatusFailure{code:error.code.into(),class:super::class_of(error.code),message:error.message.into(),next_action:next_action(error)}),space:None,locations:vec![],backup:None,discarded:vec![],cleanup_pending:false,retry:StatusRetry{next_eligible_at:None,reason:None},warnings:super::status::storage_warnings()};
     if let Err(error)=super::status::publish_at(status,&value){eprintln!("[upgrade] status publish failed: {}",error.code);}
     let detail=error.detail.as_deref().unwrap_or("").chars().filter(|c|!c.is_control()).take(2048).collect::<String>();
-    eprintln!("[upgrade] preparation failed before the recovery record: {} {} {detail}",error.code,error.message);
+    let message=if error.code=="requires_2_0_first"{format!("{} {}",error.message,super::legacy::GUIDANCE)}else{error.message.into()};
+    eprintln!("[upgrade] preparation failed before the recovery record: {} {message} {detail}",error.code);
     notify()
 }
 pub(crate) fn publish_status_only(roots:&Roots,j:&Journal,would_be:Outcome,current:&super::journal::Candidate,label:Option<&str>){

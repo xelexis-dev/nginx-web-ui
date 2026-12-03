@@ -38,6 +38,7 @@ div.prose {
 .scheduleTime {
   font-weight: var(--fw-medium);
   color: var(--text-1);
+  font-variant-numeric: tabular-nums;
 }
 
 .prose ul,

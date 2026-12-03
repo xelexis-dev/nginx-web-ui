@@ -147,7 +147,6 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
           }
           id="admin-smtp"
           title={<>메일 발송</>}
-          description={<>꺼두면 설정은 남기고 메일을 보내지 않습니다.</>}
           actions={
             <Switch
               checked={enabled}
@@ -196,7 +195,6 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
               <Field
                 label="사용자명"
                 htmlFor="smtp-username"
-                hint="비우면 인증 없이 접속합니다(사내 릴레이 등)."
               >
                 <TextInput
                   name="username"
@@ -209,7 +207,6 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
               <Field
                 label="비밀번호"
                 htmlFor="smtp-password"
-                hint="비우면 저장된 비밀번호를 그대로 유지합니다."
               >
                 {(control) => (
                   <>
@@ -284,7 +281,6 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
               <Field
                 label="테스트 수신 주소"
                 htmlFor="smtp-test-to"
-                hint="비우면 연결·인증까지만 확인하고, 주소를 넣으면 실제로 한 통 보냅니다."
                 wide
               >
                 <TextInput

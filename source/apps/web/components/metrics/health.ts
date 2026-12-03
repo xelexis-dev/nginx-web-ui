@@ -8,16 +8,13 @@ export type CollectionHealth =
   | { state: "none"; text: string }
   | { state: "ok" | "stale"; text: string; lastSampleAt: number };
 
-export function collectionHealth(
-  lastSampleAt: number | null,
-  now: number,
-  formatTime: (epochMs: number) => string,
-): CollectionHealth {
+/** For ok/stale the caller renders `lastSampleAt` after `text` as a `<Time>` (tabular, label style). */
+export function collectionHealth(lastSampleAt: number | null, now: number): CollectionHealth {
   if (!lastSampleAt) return { state: "none", text: "아직 수집된 표본이 없습니다" };
   const stale = now - lastSampleAt >= STALE_AFTER_MS;
   return {
     state: stale ? "stale" : "ok",
-    text: `${stale ? "수집 지연" : "수집 중"} · 마지막 표본 ${formatTime(lastSampleAt)}`,
+    text: `${stale ? "수집 지연" : "수집 중"} · 마지막 표본`,
     lastSampleAt,
   };
 }

@@ -1,4 +1,5 @@
-import { dnsCheckStopped, readAcmeAccount, readInstant, stoppedDnsNames, type CertificateDetailVM, type CertificateRowVM } from "@/components/certificates/certificate-vm";
+import { installationTimeZone } from "@/lib/time-zone";
+import { dnsCheckStopped, readAcmeAccount, readInstant, stoppedDnsNames, toIssueLogLines, type CertificateDetailVM, type CertificateRowVM } from "@/components/certificates/certificate-vm";
 export type { CertificateListItemView as CertificateRowResponse, CertificateDetailDataView as CertificateDetailResponse } from "@repo/contracts";
 import type { CertificateListItemView as CertificateRowResponse, CertificateDetailDataView as CertificateDetailResponse } from "@repo/contracts";
 export function certificateRowPresentation(row:CertificateRowResponse):CertificateRowVM {
@@ -13,5 +14,5 @@ export function certificateDetailPresentation(row:CertificateDetailResponse):Cer
       return { domain: record.domain, recordName: record.recordName, recordValue: record.recordValue };
     }) }
     : row.dnsOrder;
-  return {...row,dnsOrder,acmeAccount:readAcmeAccount(row.acmeAccount),dnsCheckStopped:dnsCheckStopped(row.issueLog,row.lastError),stoppedDnsNames:stoppedDnsNames(row.issueLog,row.lastError),issuedAt:readInstant(row.issuedAt),expiresAt:readInstant(row.expiresAt),lastAttemptAt:readInstant(row.lastAttemptAt)};
+  return {...row,dnsOrder,acmeAccount:readAcmeAccount(row.acmeAccount),dnsCheckStopped:dnsCheckStopped(row.issueLog,row.lastError),stoppedDnsNames:stoppedDnsNames(row.issueLog,row.lastError),issueLog:toIssueLogLines(row.issueLog,installationTimeZone()),issuedAt:readInstant(row.issuedAt),expiresAt:readInstant(row.expiresAt),lastAttemptAt:readInstant(row.lastAttemptAt)};
 }

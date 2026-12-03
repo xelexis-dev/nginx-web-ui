@@ -66,7 +66,6 @@ export function RoutesView({
     <Card
       id="server-form-routes-card"
       title="위치"
-      info="어느 경로의 요청을 어디로 보낼지 정합니다."
       errorCount={count}
       actions={
         <Button type="button" variant="secondary" size="sm" onClick={onAdd}>
@@ -81,20 +80,6 @@ export function RoutesView({
             tone="info"
             title="저장하면 이 서버가 경로별 형식으로 바뀝니다"
           >
-            <p>
-              화면에는 이미 경로 / 하나로 보이며, 따로 할 일은 없습니다. nginx
-              설정은 바뀌지 않습니다. / 는 지금과 같은 location / 블록이 됩니다.
-            </p>
-            {locations[0]?.mode === "upstream" ? (
-              <p>
-                Upstream{" "}
-                {upstreams.find((u) => u.id === locations[0]?.upstreamId)
-                  ?.name ?? ""}
-                은 지금처럼 고유 ID로 연결됩니다. 이름을 바꾸면 이 경로도
-                따라가고, 이 경로가 쓰는 동안에는 지울 수 없습니다.
-              </p>
-            ) : null}
-            <p>저장된 디렉티브는 고치지 않으면 순서와 값 그대로 옮깁니다.</p>
           </Banner>
         ) : null}
         {unindexed ? (

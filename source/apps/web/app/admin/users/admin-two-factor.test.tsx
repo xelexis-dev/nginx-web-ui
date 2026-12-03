@@ -52,6 +52,7 @@ const user = {
   approved: true,
   hasPassword: true,
   totpEnabled: true,
+  lastSeenAt: null,
   createdAt: "2026-11-13T00:00:00Z",
 };
 beforeEach(() => {
@@ -73,7 +74,7 @@ it("offers reset only for another enrolled account and preserves all non-action 
   expect(off).not.toContain("2FA 초기화</button>");
   const self = renderToStaticMarkup(<AdminTwoFactor {...props} isSelf />);
   expect(self).toContain('href="/account/2fa"');
-  expect(self).toContain("본인 계정의 2FA는 계정 화면에서 관리합니다.");
+  expect(self).toContain(">계정 화면에서 관리</a>");
   expect(self).not.toContain("2FA 초기화</button>");
   const oidc = renderToStaticMarkup(
     <AdminTwoFactor {...props} canReset={false} />,
@@ -99,12 +100,12 @@ it.each([0, 2])(
     expect(html).toContain("owner@example.test의 2FA를 초기화하시겠습니까?");
     expect(html).toContain('name="id" value="u1"');
     expect(html).toContain('name="currentPassword"');
-    expect(html).toContain("관리자 본인의 비밀번호입니다.");
-    expect(html).toContain("이 사용자의 API 토큰도 모두 폐기됩니다.");
-    expect(html.includes(`패스키 ${count}개`)).toBe(count > 0);
     expect(html).toContain(
-      "2FA가 필수이면 설정을 마쳐야 다른 화면을 쓸 수 있습니다.",
+      count
+        ? `인증 앱 등록·백업 코드·패스키 ${count}개와 API 토큰을 모두 삭제하며 되돌릴 수 없습니다.`
+        : "인증 앱 등록·백업 코드와 API 토큰을 모두 삭제하며 되돌릴 수 없습니다.",
     );
+    expect(html).not.toContain("관리자 본인의 비밀번호입니다.");
   },
 );
 it.each([

@@ -26,7 +26,7 @@ it.each([
 
 it("does not claim an unchanged result after a deadline and shows what was limited", () => {
   const html = render({ ...ready, baseline: "uncertain", deadlineReached: true, remainingEntries: 4 });
-  expect(html).toContain("마지막 적용 결과가 확실하지 않아");
+  expect(html).not.toContain("마지막 적용 결과가 확실하지 않아");
   expect(html).toContain("일부 설정만 비교했습니다");
   expect(html).toContain("항목 4개");
   expect(html).not.toContain("바뀐 nginx 파일이 없습니다");
@@ -38,7 +38,7 @@ it("shows names-only files and preserves the change kind and disclosure semantic
     beforeBytes: 800, afterBytes: 900, unresolvedPaths: { before: [], after: ["/api"] },
     lastApplySkipped: true, dependentOn: ["pool"], omitted: "comparison",
   }], namesOnly: [{ path: "conf.d/removed.conf", change: "removed" }] });
-  expect(html).toContain("아직 적용한 적이 없어");
+  expect(html).not.toContain("아직 적용한 적이 없어");
   expect(html).toContain("aria-expanded=\"false\"");
   expect(html).toContain("비교 생략");
   expect(html).toContain("이름 확인에 따라 실제 파일과 다를 수 있음");

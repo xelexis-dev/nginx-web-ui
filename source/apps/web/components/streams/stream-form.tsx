@@ -1,5 +1,4 @@
 "use client";
-import { UNAPPLIED_CONFIG_INFO } from "@/components/reverse-proxy/save-info";
 
 import {
   buttonClassName,
@@ -98,13 +97,13 @@ export function StreamForm({
   const portsText = (ports: readonly number[]) => [...new Set(ports)].sort((a, b) => a - b).join(", ");
   const reservedHint = protocol === "udp"
     ? reservedUdpListenPorts === undefined
-      ? "UDP stream은 대상 서버의 이름 확인 서비스 포트와 겹치면 쓸 수 없습니다. 정확한 충돌은 저장할 때 대상 서버가 확인합니다."
+      ? "대상 서버의 이름 확인 서비스 포트는 쓸 수 없습니다."
       : reservedUdpListenPorts.length > 0
-        ? `UDP stream은 이 인스턴스가 이미 듣는 UDP 포트(${portsText(reservedUdpListenPorts)})를 쓸 수 없습니다.`
-        : "이 인스턴스에 예약된 UDP 프로세스 포트가 없습니다. TCP 전용 예약 포트는 UDP에 적용되지 않습니다."
+        ? `이미 쓰는 UDP 포트(${portsText(reservedUdpListenPorts)})는 쓸 수 없습니다.`
+        : undefined
     : reservedListenPorts && reservedListenPorts.length > 0
-      ? `TCP stream은 이 인스턴스가 이미 듣는 포트(${portsText(reservedListenPorts)})를 쓸 수 없습니다.`
-      : "TCP stream은 대상 서버의 관리 화면·웹 앱·데이터베이스·기존 프록시 포트를 쓸 수 없습니다. 정확한 충돌은 저장할 때 대상 서버가 확인합니다.";
+      ? `이미 쓰는 포트(${portsText(reservedListenPorts)})는 쓸 수 없습니다.`
+      : "대상 서버의 관리 화면·웹 앱·데이터베이스·기존 프록시 포트는 쓸 수 없습니다.";
 
   return (
     <form action={formAction} className={layout.page}>
@@ -122,7 +121,6 @@ export function StreamForm({
         </Banner>
       ) : null}
       <FormStack>
-        <Banner tone="info" title={UNAPPLIED_CONFIG_INFO} />
         <Card id="stream-settings" title="Stream" errorCount={Object.keys(state.fieldErrors ?? {}).length}>
           <div className={formFieldsClassName()} data-rollout-form-grid>
             {version !== undefined ? <input type="hidden" name="version" value={version} /> : null}

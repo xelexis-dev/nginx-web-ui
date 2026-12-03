@@ -158,12 +158,12 @@ export const OVERVIEW: OverviewVM = {
   events: {
     ok: true,
     data: [
-      { id: "e1", time: "2026. 9. 27. 오전 10:38:02", action: "server.update", target: "legacy.example.test", actor: "ops@example.test" },
-      { id: "e2", time: "2026. 9. 27. 오전 10:31:47", action: "server.update", target: "shop.example.test", actor: "ops@example.test" },
-      { id: "e3", time: "2026. 9. 27. 오전 10:02:10", action: "config.apply", target: null, actor: "ops@example.test" },
+      { id: "e1", at: "2026-09-27T01:38:02Z", action: "server.update", target: "legacy.example.test", actor: "ops@example.test" },
+      { id: "e2", at: "2026-09-27T01:31:47Z", action: "server.update", target: "shop.example.test", actor: "ops@example.test" },
+      { id: "e3", at: "2026-09-27T01:02:10Z", action: "config.apply", target: null, actor: "ops@example.test" },
     ],
   },
-  lastApply: { ok: true, data: { time: "2026. 9. 27. 오전 10:02:10", label: "apply", actor: "ops@example.test" } },
+  lastApply: { ok: true, data: { at: "2026-09-27T01:02:10Z", label: "apply", actor: "ops@example.test" } },
 };
 
 /** A viewer: config:read only, so the same panels (nodes included) without write or apply. */

@@ -164,15 +164,18 @@ fn every_published_response_schema_compiles_without_external_resolution() {
 }
 #[test]
 fn public_contracts_reject_secret_fields_and_invalid_dates() {
-    let valid = json!({"id":"u","email":null,"role":"viewer","enabled":true,"approved":true,"hasPassword":false,"totpEnabled":false,"createdAt":"2026-09-23T00:00:00Z"});
+    let valid = json!({"id":"u","email":null,"role":"viewer","enabled":true,"approved":true,"hasPassword":false,"totpEnabled":false,"createdAt":"2026-09-23T00:00:00Z", "lastSeenAt":null});
     let schema = validator("AdminUserView");
     assert!(schema.is_valid(&valid));
     for name in ["passwordHash", "totpSecret", "tokenEnc", "clientSecretEnc"] {
         let mut leaked = valid.clone(); leaked[name] = json!("must-not-leak");
         assert!(!schema.is_valid(&leaked));
     }
-    let mut bad = valid; bad["createdAt"] = json!("yesterday");
-    assert!(!schema.is_valid(&bad));
+    for field in ["createdAt", "lastSeenAt"] {
+        let mut bad = valid.clone();
+        bad[field] = json!("yesterday");
+        assert!(!schema.is_valid(&bad));
+    }
 }
 
 #[tokio::test]
@@ -185,11 +188,13 @@ async fn browser_api_responses_match_the_generated_client_contract() {
     let now = nwui_api::auth::principal::now_unix_ms()/1000;
     let claims = json!({"sub":"contract-admin","id":"contract-admin","sv":3});
     let token=nwui_api::auth::session::encode(claims.as_object().unwrap(),auth_support::SECRET,nwui_api::auth::session::COOKIE_NAME_PLAIN,now,3600).unwrap();
+    db.client.execute("UPDATE users SET last_seen_at='2026-11-01T09:30:00Z' WHERE id='contract-admin'", &[]).await.unwrap();
     let app=nwui_api::server::router(db.state.clone());
     for (path,name) in [
         ("/api/ui/v1/session","SessionView"),
         ("/api/ui/v1/account","AccountView"),
         ("/api/ui/v1/account/2fa","TwoFactorView"),
+        ("/api/ui/v1/admin/users","AdminUserListItem"),
         ("/api/ui/v1/admin/users/contract-admin","AdminUserView"),
         ("/api/ui/v1/admin/security","SecurityView"),
         ("/api/ui/v1/admin/oauth/contract","ProviderDetail"),
@@ -203,9 +208,19 @@ async fn browser_api_responses_match_the_generated_client_contract() {
         assert_eq!(response.status(),200,"{path}");
         let body=axum::body::to_bytes(response.into_body(),1<<20).await.unwrap();
         let value:Value=serde_json::from_slice(&body).unwrap();
+        let value = if name == "AdminUserListItem" {
+            assert_eq!(value.as_array().unwrap().len(), 1);
+            value[0].clone()
+        } else { value };
         let schema=validator(name);
         let errors:Vec<_>=schema.iter_errors(&value).map(|e|e.to_string()).collect();
         assert!(errors.is_empty(),"{path} violates {name}: {errors:?}");
+        if matches!(name, "AdminUserView" | "AdminUserListItem") {
+            assert_eq!(value["lastSeenAt"], "2026-11-01T09:30:00.000Z");
+            let mut missing = value.clone();
+            missing.as_object_mut().unwrap().remove("lastSeenAt");
+            assert!(!schema.is_valid(&missing));
+        }
         if name == "AdminUserView" {
             assert_eq!(value["totpEnabled"], true);
             let mut missing = value.clone(); missing.as_object_mut().unwrap().remove("totpEnabled");

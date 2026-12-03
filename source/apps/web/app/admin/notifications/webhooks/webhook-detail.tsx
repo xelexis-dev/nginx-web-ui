@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { formatServerTime } from "@/lib/format-time";
+import { Time } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   CodePane,
@@ -126,7 +126,7 @@ export function WebhookDetailView({
                       ) : (
                         <span>성공 (HTTP {target.lastStatus ?? "?"})</span>
                       )}{" "}
-                      · {formatServerTime(new Date(target.lastAttemptAt))}
+                      · <Time value={target.lastAttemptAt} />
                       {target.lastError ? (
                         <div className={styles.mono}>{target.lastError}</div>
                       ) : null}
@@ -142,7 +142,7 @@ export function WebhookDetailView({
               value: (
                 <>
                   {target.lastSuccessAt
-                    ? formatServerTime(new Date(target.lastSuccessAt))
+                    ? <Time value={target.lastSuccessAt} />
                     : "없음"}
                 </>
               ),
@@ -156,13 +156,6 @@ export function WebhookDetailView({
           <CodePane title="본문" code={target.bodyTemplate} />
         </Surface>
       ) : null}
-
-      <Surface title={<>동작</>} as="section">
-        <p className={styles.hint}>
-          테스트 전송은 <strong>실제로 한 건</strong>을 보내며, &quot;마지막
-          알림&quot;에는 기록하지 않습니다.
-        </p>
-      </Surface>
     </section>
   );
 }

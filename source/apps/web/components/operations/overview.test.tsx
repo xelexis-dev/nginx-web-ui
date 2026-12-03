@@ -35,7 +35,7 @@ it.each([0,2])("overview never claims unconfirmed settings are applied with %s c
   if (!vm.servers.ok) throw new Error("fixture");
   const servers = {ok: true as const, data: {...vm.servers.data, pendingCount, pendingHasBaseline: false}};
   const html = renderToStaticMarkup(<OperationsOverview vm={{...vm, servers}} />);
-  expect(html).toContain("적용 상태 확인 필요");
+  expect(html).toContain("동작 중인 설정을 확인하지 못했습니다. 다시 적용하세요.");
   expect(html).not.toContain("모든 변경이 nginx에 반영되어 있습니다");
 });
 
@@ -43,7 +43,7 @@ it("keeps one page heading and reports only the supplied attention counts", () =
   if (!vm.servers.ok) throw new Error("fixture");
   const html = renderToStaticMarkup(<OperationsOverview vm={{...vm, servers: {ok:true, data:{...vm.servers.data, attention:1}}}} />);
   expect(html.match(/<h1\b/g)).toHaveLength(1);
-  expect(html).toContain("저장된 설정·인증서 기준");
+  expect(html).not.toContain("저장된 설정·인증서 기준");
   expect(html).toContain("1개");
   expect(html).not.toContain("p95");
 });
@@ -86,13 +86,12 @@ it("groups overview panels into two independent content stacks", () => {
   expect(headings).toEqual([["서버 상태", "최근 이벤트"], ["확인 필요", "미적용 변경 0건", "구성", "노드"]]);
 });
 
-it("moves available gauge context into a tip but keeps missing data visible", () => {
-  const withoutTips = (html: string) => html.replace(/<div[^>]*role="tooltip"[^>]*hidden=""[^>]*>.*?<\/div>/g, "");
+it("keeps missing gauge data visible without extra help for a populated gauge", () => {
   const missing = renderToStaticMarkup(<OperationsOverview vm={vm} />);
-  expect(withoutTips(missing)).toContain("nginx 수치를 아직 수집하지 못했습니다.");
+  expect(missing).toContain("nginx 수치를 아직 수집하지 못했습니다.");
   const ready = renderToStaticMarkup(<OperationsOverview vm={{ ...vm, gauge: {active: 1, requests: 1, waiting: 0, reading: 0, writing: 1, accepts: 1, handled: 1} }} />);
-  expect(ready).toContain("nginx 수치는 이 화면을 연 시각의 stub_status 스냅샷입니다.");
-  expect(withoutTips(ready)).not.toContain("stub_status 스냅샷");
+  expect(ready).toContain("활성 연결");
+  expect(ready).not.toContain("stub_status 스냅샷");
 });
 
 it("uses a shared telemetry surface and configuration facts", () => {

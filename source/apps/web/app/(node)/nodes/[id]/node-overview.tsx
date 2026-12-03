@@ -86,7 +86,7 @@ export function NodeOverview({
             { term: "30일 내 만료", value: `${result.data.certificates.expiringSoon}개` },
             { term: "미적용 변경", value: <>
               {!result.data.pending.hasBaseline ? "적용 상태 확인 필요" : result.data.pending.count === 0 ? "없음" : `${result.data.pending.count}건`}
-              {!result.data.pending.hasBaseline ? <span className={styles.hint}> — 현재 동작 중인 설정을 확인하지 못했습니다. 설정을 확인한 뒤 다시 적용하세요.</span> : null}
+              {!result.data.pending.hasBaseline ? <span className={styles.hint}> — 동작 중인 설정을 확인하지 못했습니다. 다시 적용하세요.</span> : null}
             </> },
           ]} /></Surface>
 

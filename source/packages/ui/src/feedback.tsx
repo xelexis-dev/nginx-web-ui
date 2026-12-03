@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -98,6 +99,10 @@ export interface CodePaneProps {
   title: ReactNode;
   description?: ReactNode;
   code?: string;
+  /** Custom code rows, e.g. a unified diff. */
+  body?: ReactNode;
+  /** Limits the text body to 24 lines (16 on narrow screens). */
+  bounded?: boolean;
   /** Replaces the code, e.g. when the preview could not be rendered. */
   error?: ReactNode;
   /** Optional header controls alongside the copy button. */
@@ -115,6 +120,8 @@ export function CodePane({
   title,
   description,
   code,
+  body,
+  bounded = false,
   error,
   actions,
   copyLabel = "복사",
@@ -122,6 +129,7 @@ export function CodePane({
   variant = "code",
   headingLevel = 2,
 }: CodePaneProps) {
+  const titleId = useId();
   const codeRef = useRef<HTMLPreElement | null>(null);
   const [overflowing, setOverflowing] = useState(false);
   useEffect(() => {
@@ -136,7 +144,7 @@ export function CodePane({
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [code, error, variant]);
+  }, [code, bounded, error, variant]);
   const Heading = `h${headingLevel}` as const;
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   useEffect(() => {
@@ -178,7 +186,7 @@ export function CodePane({
       <div className={styles.paneHeader}>
         <div className={styles.paneHeading}>
           <div className={styles.paneTitleRow}>
-            <Heading className={styles.paneTitle}>{title}</Heading>
+            <Heading className={styles.paneTitle} id={bounded ? titleId : undefined}>{title}</Heading>
             {info ? (
               <InfoTip
                 label={typeof title === "string" ? `${title} 설명` : "설명"}
@@ -199,10 +207,13 @@ export function CodePane({
         <p className={styles.paneError} role="alert">
           {error}
         </p>
-      ) : (
+      ) : body ?? (
         <pre
           ref={codeRef}
           className={styles.code}
+          data-bounded={bounded ? "" : undefined}
+          role={bounded ? "region" : undefined}
+          aria-labelledby={bounded ? titleId : undefined}
           tabIndex={overflowing ? 0 : undefined}
         >
           {lines?.map((line, index) => (

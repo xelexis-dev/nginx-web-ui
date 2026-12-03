@@ -39,24 +39,15 @@ export function TwoFactorVerify() {
         targets={{ code: "verify-code" }}
       />
       <FormStack>
-        <Banner
-          tone="info"
-          title="계속하려면 이 로그인 세션의 인증을 완료하세요."
-        />
         <Card
           id="two-factor-verify"
           title="인증 코드 확인"
           errorCount={error ? 1 : 0}
         >
           <div className={formFieldsClassName({ columns: 1 })}>
-            <p id="verify-code-hint" className={styles.warn}>
-              인증 앱의 6자리 코드 또는 사용하지 않은 백업 코드를 입력하세요.
-            </p>
-            {/* The hint sits above, as the card's lead; Field links it and keeps the ids verify-code-hint / -error. */}
             <Field
               label="인증 코드 또는 백업 코드"
               htmlFor="verify-code"
-              describedBy="verify-code-hint"
               error={error ? <span role="alert">{error}</span> : undefined}
             >
               <TextInput
@@ -108,11 +99,7 @@ export function TwoFactorEnroll({
         targets={{ code: "totp-code" }}
       />
       <FormStack>
-        <Banner
-          tone="info"
-          title="인증 앱(Google Authenticator, 1Password 등)으로 QR을 스캔한 뒤, 앱에 표시된 6자리 코드를 입력해 활성화합니다."
-        />
-        <Card id="two-factor-qr" title="1. QR 스캔">
+        <Card id="two-factor-qr" title="1 · QR 스캔">
           <div className={styles.stepBody}>
             <div className={styles.qrBox}>
               {/* next/image 를 쓰지 않는다: data: URI 라 최적화할 원본이 없다(원격 요청도 없다). */}
@@ -136,7 +123,7 @@ export function TwoFactorEnroll({
 
         <Card
           id="two-factor-confirm"
-          title="2. 코드 확인"
+          title="2 · 코드 확인"
           errorCount={state.error ? 1 : 0}
         >
           <div className={formFieldsClassName({ columns: 1 })}>
@@ -185,7 +172,7 @@ export function TwoFactorDisable() {
       <FormStack>
         <Banner
           tone="info"
-          title="해제하면 기존 인증 앱과 백업 코드로 인증할 수 없고, 등록한 패스키도 모두 삭제됩니다. 이 계정의 API 토큰도 모두 폐기됩니다. 현재 비밀번호를 확인합니다."
+          title="해제하면 등록한 패스키가 모두 삭제되고 API 토큰도 모두 폐기됩니다."
         />
         <Card
           id="two-factor-disable"

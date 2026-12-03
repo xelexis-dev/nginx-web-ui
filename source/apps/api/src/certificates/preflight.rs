@@ -176,6 +176,18 @@ fn should_stop(mode: &str, options: &DnsCheckOptions, names: &[NameCheck]) -> bo
         && names.iter().any(|name| name.classification == Classification::None)
 }
 
+fn refusal_message(names: &[NameCheck]) -> String {
+    let ttl = names.iter()
+        .filter(|name| name.classification == Classification::None)
+        .flat_map(|name| [&name.a, &name.aaaa])
+        .filter_map(|family| family.negative_ttl_seconds)
+        .max();
+    let wait = ttl.map_or("잠시".into(), |ttl| {
+        if ttl < 60 { format!("약 {ttl}초") } else { format!("약 {}분", ttl.div_ceil(60)) }
+    });
+    format!("레코드를 방금 만들었다면 {wait} 뒤에 다시 발급하세요.")
+}
+
 pub(super) async fn check(
     domains: &[String],
     mode: &str,
@@ -215,15 +227,7 @@ pub(super) async fn check(
     if let Some(first) = entries.first_mut() {
         first["detail"] = json!({"schemaVersion":1,"kind":"dnsCheck","names":names,"stopped":stopped});
     }
-    let refusal = stopped.then(|| {
-        let missing: Vec<_> = names.iter().filter(|name| name.classification == Classification::None).collect();
-        let ttl = missing.iter().flat_map(|name| [&name.a, &name.aaaa])
-            .filter_map(|family| family.negative_ttl_seconds).max();
-        let wait = ttl.map_or("잠시".into(), |ttl| {
-            if ttl < 60 { format!("약 {ttl}초 더") } else { format!("약 {}분 더", ttl.div_ceil(60)) }
-        });
-        format!("인증기관에 요청하지 않고 멈췄습니다. 레코드를 방금 만들었다면 이 서버의 DNS가 이전의 「없음」 답을 {wait} 기억할 수 있습니다.")
-    });
+    let refusal = stopped.then(|| refusal_message(&names));
     Report { entries, refusal }
 }
 
@@ -293,6 +297,19 @@ mod tests {
         assert!(should_stop("renew", &manual, &names));
         assert!(!should_stop("renew", &legacy, &names));
         assert!(!should_stop("initial", &manual, &names[..1]));
+    }
+
+    #[test]
+    fn refusal_tells_the_operator_when_to_try_again() {
+        let name = |ttl| NameCheck {
+            name: "missing.example".into(),
+            a: Family::empty(Status::NxDomain, ttl),
+            aaaa: Family::empty(Status::NoData, None),
+            classification: Classification::None,
+        };
+        for (ttl, wait) in [(None, "잠시"), (Some(45), "약 45초"), (Some(61), "약 2분")] {
+            assert_eq!(refusal_message(&[name(ttl)]), format!("레코드를 방금 만들었다면 {wait} 뒤에 다시 발급하세요."));
+        }
     }
 
     #[tokio::test]

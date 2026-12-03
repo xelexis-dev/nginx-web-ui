@@ -113,6 +113,15 @@ it("keeps a global rail and typed node label, including reserved-looking names",
   expect(rail).not.toContain("/nodes/node-1/");
   expect(rail).not.toContain('title="admin"');
 });
+it("exposes the rail control as an expansion of the sidebar", () => {
+  const html = render();
+  const sidebarId = html.match(/<aside[^>]* id="([^"]+)"/)?.[1];
+  expect(sidebarId).toBeTruthy();
+  const button = html.match(/<button[^>]* aria-label="메뉴 접기"[^>]*>/)?.[0];
+  expect(button).toContain('aria-expanded="true"');
+  expect(button).toContain(`aria-controls="${sidebarId}"`);
+  expect(button).not.toContain("aria-pressed");
+});
 it("never hides unavailable or unknown-baseline state behind a zero count", () => {
   expect(render({ role: "viewer", data: { available: false } })).toContain(
     "조회할 수 없음",

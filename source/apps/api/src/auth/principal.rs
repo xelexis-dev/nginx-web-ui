@@ -26,6 +26,7 @@ use super::node_version::{describe_mismatch, is_compatible};
 use super::rbac::{Action, can, parse_role, role_str};
 use super::session;
 use super::throttle::LoginThrottle;
+use super::tokens::{TokenKind, presented_kind};
 use crate::contracts::{Actor, Role};
 use crate::error::ApiError;
 use crate::request_context::RequestContext;
@@ -119,6 +120,20 @@ pub enum Use { SessionOnly, SessionOrToken }
 pub fn session_only() -> ApiError {
     ApiError::new(StatusCode::FORBIDDEN, "session_required_for_action", "이 작업은 웹에 로그인한 세션에서만 할 수 있습니다.")
 }
+
+pub(crate) fn has_server_bearer(headers: &HeaderMap) -> bool {
+    bearer_token(headers).is_some_and(|token| presented_kind(&token) == Some(TokenKind::Server))
+}
+
+pub(crate) fn wrong_ui_token_kind() -> ApiError {
+    eprintln!("wrong_token_kind endpoint_class=protected_ui");
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "wrong_token_kind",
+        "서버 토큰으로는 이 API를 쓸 수 없습니다. 사용자 토큰이나 웹 로그인이 필요합니다.",
+    )
+}
+
 /// Authenticate one credential and enforce the route's explicit use and action.
 pub async fn require_user(state: &AppState, headers: &HeaderMap, ctx: &RequestContext, action: Option<Action>, gate: TwoFactorGate, usage: Use) -> Result<UserPrincipal, ApiError> {
     let principal = if super::user_token::is_user_token_request(headers) {
@@ -127,7 +142,14 @@ pub async fn require_user(state: &AppState, headers: &HeaderMap, ctx: &RequestCo
         if usage == Use::SessionOnly { return Err(session_only()); }
         principal
     } else {
-        let session = authenticate_session(state, headers, ctx, now_unix_ms()/1000).await?.ok_or_else(ApiError::session_required)?;
+        let session = authenticate_session(state, headers, ctx, now_unix_ms()/1000).await?
+            .ok_or_else(|| {
+                if ctx.protected_ui_route && has_server_bearer(headers) {
+                    wrong_ui_token_kind()
+                } else {
+                    ApiError::session_required()
+                }
+            })?;
         if gate == TwoFactorGate::Enforce && session.must_enroll_2fa() { return Err(two_factor_required()); }
         if gate == TwoFactorGate::Enforce && session.must_verify_2fa() { return Err(two_factor_verification_required()); }
         session.into()
@@ -238,6 +260,10 @@ pub(super) fn epoch_matches(claims: &session::Claims, current: Option<uuid::Uuid
     }
 }
 
+pub(super) fn requires_two_factor(policy: bool, external_login: bool, totp_enabled: bool) -> bool {
+    policy || (external_login && totp_enabled)
+}
+
 /// Cookie + DB re-validation. `Ok(None)` = not signed in (or revoked). `Err` only for DB outage.
 pub async fn authenticate_session(state: &AppState, headers: &HeaderMap, ctx: &RequestContext, now: i64) -> Result<Option<SessionPrincipal>, ApiError> {
     let Some(claims) = session_claims(state, headers, ctx, now) else { return Ok(None) };
@@ -275,7 +301,7 @@ pub async fn authenticate_session(state: &AppState, headers: &HeaderMap, ctx: &R
         role,
         session_version,
         totp_enabled,
-        requires_2fa: policy || (external && totp_enabled),
+        requires_2fa: requires_two_factor(policy, external, totp_enabled),
         // Absent (older cookies) is unproven: under a requiring policy such a session is asked once.
         mfa_verified: claims.get("mfaVerified").and_then(Value::as_bool).unwrap_or(false),
         expires_at: claims.get("exp").and_then(Value::as_f64).map(|e| e as i64).unwrap_or(now),
@@ -496,7 +522,7 @@ mod tests {
     #[test]
     fn pairing_lock_only_applies_to_a_known_ip() {
         let throttle = LoginThrottle::default();
-        let ctx = |ip: Option<&str>| RequestContext { ip: ip.map(str::to_owned), external_origin: "http://x".into(), secure: false, origin_configured: false };
+        let ctx = |ip: Option<&str>| RequestContext { ip: ip.map(str::to_owned), external_origin: "http://x".into(), secure: false, origin_configured: false, protected_ui_route: false };
         for _ in 0..super::super::throttle::MAX_IP_FAILURES {
             throttle.record_ip_failure("203.0.113.9", 1_000);
         }

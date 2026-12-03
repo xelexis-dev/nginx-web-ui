@@ -46,7 +46,7 @@ const ROWS: Row[] = [
     used: true,
     targets: 3,
     servers: "app.example.test 외 1",
-    changed: "2026. 9. 27. 오전 10:02",
+    changed: "2026-09-27 10:02",
   },
   {
     id: "u2",
@@ -55,7 +55,7 @@ const ROWS: Row[] = [
     used: true,
     targets: 2,
     servers: "api.example.test",
-    changed: "2026. 9. 26. 오후 6:40",
+    changed: "2026-09-26 18:40",
     pending: true,
   },
   {
@@ -65,7 +65,7 @@ const ROWS: Row[] = [
     used: false,
     targets: 1,
     servers: "—",
-    changed: "2026. 8. 30. 오전 9:15",
+    changed: "2026-08-30 09:15",
   },
 ];
 

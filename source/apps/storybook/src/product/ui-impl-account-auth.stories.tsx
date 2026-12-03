@@ -26,10 +26,10 @@ const token: TokenRowView = {
   masked: "nwui_…demo",
   scopes: ["config:read"],
   status: "active",
-  createdAt: "2026. 10. 1.",
-  lastUsedAt: "2026. 10. 2.",
-  expiresAt: "2026. 12. 30.",
-  revokedAt: "—",
+  createdAt: "2026-10-01T00:00:00Z",
+  lastUsedAt: "2026-10-02T00:00:00Z",
+  expiresAt: "2026-12-30T00:00:00Z",
+  revokedAt: null,
   revoked: false,
 };
 type Kind =
@@ -51,14 +51,6 @@ function AccountPreview({ kind }: { kind: Kind }) {
     return (
       <AccountOverview
         role="admin"
-        passkeys={{
-          passkeys: [],
-          availability: { available: true, reason: null },
-          currentOrigin: "https://account.example.test",
-          currentAddress: "account.example.test",
-          hasPassword: true,
-          canRemove: true,
-        }}
         account={{
           email: "operator@example.test",
           hasPassword: true,

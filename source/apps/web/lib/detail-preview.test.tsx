@@ -22,11 +22,11 @@ it("local detail pages display API-rendered previews including target certificat
   expect(server).toContain("/api-instance/certs/c/fullchain.pem");expect(mocks.read).toHaveBeenLastCalledWith("/reverse-proxy/s");
   mocks.read.mockResolvedValueOnce({stream:{id:"l",listen:9000,protocol:"tcp",proxyPass:"127.0.0.1:99",enabled:false},canWrite:false,preview:{config:"# rendered by Rust\nserver { listen 9000; }",error:null}});
   const stream=renderToStaticMarkup(await StreamPage({params:Promise.resolve({id:"l"})}));
-  expect(stream).toContain("# rendered by Rust");expect(stream).toContain("비활성 상태");expect(mocks.read).toHaveBeenLastCalledWith("/stream/l");
+  expect(stream).toContain("# rendered by Rust");expect(stream).toContain("비활성");expect(mocks.read).toHaveBeenLastCalledWith("/stream/l");
 });
 it("remote detail uses the remote preview and old nodes get an explicit unavailable message", () => {
   const html=renderToStaticMarkup(<ServerDetail basePath="/nodes/n/reverse-proxy" configOrigin="remote-node" write={null} data={{id:"s",serverName:"example.test",listen:80,enabled:true,config:{},upstreamId:null,certificateId:null,upstreams:[],cert:null,selfProxyNotice:false,preview:{config:"ssl_certificate /remote/cert.pem;",error:null}}}/>);
-  expect(html).toContain("/remote/cert.pem");expect(html).toContain("노드의 현재 값과 인증서 경로");expect(html).not.toContain("게이트웨이의 설정");
+  expect(html).toContain("/remote/cert.pem");expect(html).not.toContain("노드의 현재 값과 인증서 경로");expect(html).not.toContain("게이트웨이의 설정");
   const unavailable=renderToStaticMarkup(<StreamDetail basePath="/nodes/n/stream" canWrite={false} toggleAction={{id:"node.toggleNodeStream",args:["n"]}} deleteAction={{id:"node.deleteNodeStream",args:["n"]}} data={{id:"l",listen:9000,protocol:"tcp",proxyPass:"127.0.0.1:99",enabled:true}}/>);
   expect(unavailable).toContain("이 노드는 설정 미리보기를 제공하지 않습니다");
   expect(() => configPreview({config:42,error:null})).toThrow("Invalid configuration preview");
@@ -55,23 +55,23 @@ it.each(["server", "templates"])("shows every unresolved path beside %s preview,
     else { mocks.read.mockResolvedValue({ canWrite: false, previews: { nexus: preview } }); html = renderToStaticMarkup(await TemplatesPage()); }
     expect(html).toContain("# authoritative API preview");
     if (unresolvedPaths?.length) {
-      expect(html).toContain(hint);
       for (const path of paths) expect(html).toContain(path);
       expect(html).toMatch(/<ul\b[^>]*>[\s\S]*<li\b[^>]*><code>\/api<\/code>/);
       expect(html).not.toContain('role="listitem"');
       expect(html).not.toMatch(/<p\b[^>]*>(?:(?!<\/p>).)*<ul\b/s);
     }
-    else expect(html).not.toContain(hint);
+    else for (const path of paths) expect(html).not.toContain(`<code>${path}</code>`);
+    expect(html).not.toContain(hint);
   }
 });
 
-it("stream uses only the whole-stream sentence, without rendering advisory labels as paths", () => {
+it("shows the stream preview without treating the stream advisory as a path", () => {
   const text = "이름 확인 없이 만든 미리보기입니다 — 실제 적용에서는 결과가 달라질 수 있습니다";
   for (const unresolvedPaths of [["stream"], undefined, []]) {
     const html = renderToStaticMarkup(<StreamDetail basePath="/stream" canWrite={false} toggleAction={{id:"stream.toggleStream",args:[]}} deleteAction={{id:"stream.deleteStream",args:[]}} data={{id:"s",listen:9000,protocol:"tcp",proxyPass:"app.test:99",enabled:true,preview:{config:"# stream preview",error:null,unresolvedPaths}}} />);
     expect(html).toContain("# stream preview");
     expect(html).not.toContain('role="listitem"');
-    if (unresolvedPaths?.length) expect(html).toContain(text);
-    else expect(html).not.toContain(text);
+    expect(html).not.toContain(text);
+    expect(html).not.toContain("<code>stream</code>");
   }
 });

@@ -139,7 +139,7 @@ export function nodeErrorPresentation({
     case "unreachable":
       return { title: "노드에 연결할 수 없습니다", body: failure.message, link: retryHref, linkLabel: "다시 시도" };
     case "unauthorized":
-      return { title: "이 노드가 연결을 끊었습니다", body: "다시 연결하세요.", link: `/nodes/${nodeId}/edit`, linkLabel: "다시 연결하기" };
+      return { title: "이 노드가 연결을 끊었습니다",  link: `/nodes/${nodeId}/edit`, linkLabel: "다시 연결하기" };
     // Only this action is forbidden; its resource list can still be opened.
     case "forbidden":
       return { title: NODE_FORBIDDEN_MESSAGE, link: listHref, linkLabel: "목록으로 돌아가기" };
@@ -151,7 +151,7 @@ export function nodeErrorPresentation({
       return { title: "노드 기능을 사용할 수 없습니다", body: failure.message, link: "/nodes", linkLabel: "노드 목록으로" };
     // Retrying a missing item loops; return to its list instead.
     case "not_found":
-      return { title: subject ? `${subject} 노드에서 찾을 수 없습니다` : "그 항목이 노드에 없습니다", body: "이미 지워졌을 수 있습니다.", link: listHref, linkLabel: "목록으로 돌아가기" };
+      return { title: subject ? `${subject} 노드에서 찾을 수 없습니다` : "그 항목이 노드에 없습니다",  link: listHref, linkLabel: "목록으로 돌아가기" };
     case "node_error":
       return { title: nodeErrorTitle ?? "노드에서 오류가 발생했습니다",
         body: nodeErrorTitle ? undefined : "노드의 로그를 확인하세요.",

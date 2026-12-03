@@ -47,6 +47,7 @@ const user = {
   enabled: true,
   approved: true,
   hasPassword: true, totpEnabled: false,
+  lastSeenAt: null,
   createdAt: "2026-10-01T05:00:00Z",
 };
 const provider = {
@@ -91,10 +92,10 @@ const token = {
   masked: "nwui_••••••••a12b",
   scopes: ["node:pair"],
   status: "active" as const,
-  createdAt: "2026. 10. 1. 오후 2:00",
-  lastUsedAt: "사용한 적 없음",
-  expiresAt: "무기한",
-  revokedAt: "해지되지 않음",
+  createdAt: "2026-10-01T05:00:00Z",
+  lastUsedAt: null,
+  expiresAt: null,
+  revokedAt: null,
   revoked: false,
 };
 const secrets: SecretRow[] = [
@@ -102,7 +103,6 @@ const secrets: SecretRow[] = [
     group: "OAuth",
     label: provider.name,
     state: "sealed-ok",
-    impact: "공급자 로그인",
     recovery: "비밀키를 다시 입력하세요.",
     href: "/admin/oauth/company",
   },
@@ -110,7 +110,6 @@ const secrets: SecretRow[] = [
     group: "SMTP",
     label: "SMTP 비밀번호",
     state: "plaintext",
-    impact: "메일 발송",
     recovery: "비밀번호를 다시 입력하세요.",
     href: "/admin/settings/smtp",
   },
@@ -121,7 +120,7 @@ const pages = {
   userEdit: ["/admin/users/operator/edit", "사용자 수정"],
   userNew: ["/admin/users/new", "새 사용자"],
   pending: ["/admin/pending", "승인 대기"],
-  security: ["/admin/security", "보안 — 2FA 강제"],
+  security: ["/admin/security", "보안"],
   oauth: ["/admin/oauth", "OAuth 로그인"],
   provider: ["/admin/oauth/company", "회사 로그인"],
   providerEdit: ["/admin/oauth/company/edit", "공급자 수정"],
@@ -293,19 +292,17 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
   const explanation =
     kind === "userNew"
       ? "이메일, 비밀번호, 역할을 지정해 새 계정을 생성합니다."
-      : kind === "security"
-        ? "역할별로 2단계 인증(2FA)을 강제할지 설정합니다."
-        : kind === "providerNew"
-          ? "공급자 쪽에서 애플리케이션을 먼저 만들고, 거기서 받은 클라이언트 ID 와 비밀키를 넣으세요. 저장하면 등록해야 할 콜백 주소를 알려 드립니다."
-          : kind === "recipientNew"
-            ? "인증서 알림을 받을 주소를 등록합니다."
-            : kind === "webhookNew"
-              ? "알림을 받을 HTTP 수신처를 추가합니다."
-              : kind === "general"
-                ? "사이트 전체에 적용되는 설정입니다."
-                : kind === "smtp"
-                  ? "앱이 메일을 보낼 때 쓰는 서버입니다."
-                  : undefined;
+      : kind === "providerNew"
+        ? "공급자 쪽에서 애플리케이션을 먼저 만들고, 거기서 받은 클라이언트 ID 와 비밀키를 넣으세요. 저장하면 등록해야 할 콜백 주소를 알려 드립니다."
+        : kind === "recipientNew"
+          ? "인증서 알림을 받을 주소를 등록합니다."
+          : kind === "webhookNew"
+            ? "알림을 받을 HTTP 수신처를 추가합니다."
+            : kind === "general"
+              ? "사이트 전체에 적용되는 설정입니다."
+              : kind === "smtp"
+                ? "앱이 메일을 보낼 때 쓰는 서버입니다."
+                : undefined;
   const isForm = kind !== "tokens" && kind !== "token";
   const content = (
     <>

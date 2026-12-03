@@ -1924,6 +1924,23 @@ pub fn route(method: &str, path: &str) -> Option<&'static Route> {
         .filter(|r| r.method == method && matches(r.path, path))
         .max_by_key(|r| specificity(r.path))
 }
+
+impl Route {
+    pub(crate) fn is_protected_ui(&self) -> bool {
+        self.user_surface
+            && self.path.starts_with("/api/ui/v1/")
+            && !self.path.starts_with("/api/ui/v1/forms/login.")
+            && !matches!(
+                self.path,
+                "/api/ui/v1/auth/options"
+                    | "/api/ui/v1/forms/setup.createFirstAdmin"
+                    | "/api/ui/v1/session"
+                    | "/api/ui/v1/session/refresh"
+                    | "/api/ui/v1/forms/session.signOut"
+            )
+    }
+}
+
 pub fn view_actions(query: Option<&str>) -> Result<&'static [Action], ApiError> {
     let paths: Vec<_> = url::form_urlencoded::parse(query.unwrap_or("").as_bytes())
         .filter(|(k, _)| k == "path")

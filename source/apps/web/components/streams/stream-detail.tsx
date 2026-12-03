@@ -16,7 +16,6 @@ import { configPreview, type ConfigPreview } from "@/lib/config-preview";
 import type { NodeFormAction } from "@/lib/node-action-state";
 import { StreamDetailActions } from "./detail-actions";
 import layout from "@/components/page-layout.module.css";
-import styles from "./stream.module.css";
 
 /** Shared local/node detail. nginx previews are rendered by the target API. */
 export interface StreamDetailVM extends TargetNoticeData {
@@ -52,7 +51,6 @@ export function StreamDetail({
   const {
     config: renderedConfig,
     error: previewError,
-    unresolvedPaths,
   } = configPreview(data.preview);
 
   return (
@@ -108,26 +106,6 @@ export function StreamDetail({
         </Surface>
         <CodePane
           title="생성되는 nginx 설정"
-          info={
-            <>
-              이 항목의 현재 값으로 렌더된 설정입니다 —{" "}
-              <strong>설정 적용</strong> 시 nginx <code>stream {"{}"}</code>{" "}
-              블록에 기록됩니다.
-            </>
-          }
-          description={
-            <>
-              {!data.enabled
-                ? " 이 stream은 비활성 상태라 적용 시 기록되지 않습니다."
-                : ""}
-              {unresolvedPaths?.length ? (
-                <div role="status" className={styles.previewHint}>
-                  이름 확인 없이 만든 미리보기입니다 — 실제 적용에서는 결과가
-                  달라질 수 있습니다
-                </div>
-              ) : null}
-            </>
-          }
           code={renderedConfig ?? undefined}
           error={
             previewError

@@ -46,6 +46,6 @@ it("shows no providers and a last-method explanation without an unlink form", ()
       ]}
     />,
   );
-  expect(html).toContain("마지막 남은 로그인 방법이라 해제할 수 없습니다.");
+  expect(html).toContain("마지막 남은 로그인 방법은 해제할 수 없습니다.");
   expect(html).not.toContain("<form");
 });

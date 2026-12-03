@@ -45,5 +45,5 @@ it("does not claim an HTTP status the page response does not have", async () => 
 it("still renders the form when the API answers", async () => {
   mocks.readAuthOptions.mockResolvedValue({ firstRun: false, authenticated: false, providers: [] });
   const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
-  expect(html).toContain("이메일과 비밀번호로 로그인하세요.");
+  expect(html).not.toContain("이메일과 비밀번호로 로그인하세요.");
 });

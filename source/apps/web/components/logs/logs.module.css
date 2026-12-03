@@ -32,7 +32,6 @@
 .viewport thead th:first-child { box-shadow: calc(-1 * var(--cell-x)) 0 var(--bg-canvas); }
 .viewport thead th:last-child { box-shadow: var(--cell-x) 0 var(--bg-canvas); }
 .viewport td[data-truncate] { max-width: none; }
-.zone { font-weight: 400; }
 .time { font-weight: 500; }
 .date { color: var(--text-2); font-weight: 400; }
 .colTime { width: 168px; }

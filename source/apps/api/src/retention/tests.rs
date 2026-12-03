@@ -170,6 +170,8 @@ async fn audit_floor_preserves_latest_receipts_and_real_events() {
          ('audit-new-receipt','retention:prune',now()-interval '100 days','{\"collection\":\"audit\"}'),
          ('history-receipt','retention:prune',now()-interval '100 days','{\"collection\":\"history\"}');",
     ).await.unwrap();
+    db.client.execute("UPDATE users SET last_seen_at=now()-interval '200 days' WHERE id='u1'", &[]).await.unwrap();
+    let last_seen = fixtures::last_seen(&db, "u1").await.unwrap();
     // This is deliberately inserted later with a clock value earlier than every other event.
     db.client.batch_execute("INSERT INTO audit_logs(id, action, created_at) VALUES('late-old','test:event',now()-interval '200 days')").await.unwrap();
     due(&db, Collection::Audit).await;
@@ -177,6 +179,7 @@ async fn audit_floor_preserves_latest_receipts_and_real_events() {
     let estimated = Collection::Audit.count(&db.client, cutoff).await.unwrap();
     assert_eq!(estimated, 53);
     check(&db, Collection::Audit).await;
+    assert_eq!(fixtures::last_seen(&db, "u1").await, Some(last_seen));
     let row = db.client.query_one(
         "SELECT count(*), min(id) FROM audit_logs WHERE action='test:event'", &[],
     ).await.unwrap();

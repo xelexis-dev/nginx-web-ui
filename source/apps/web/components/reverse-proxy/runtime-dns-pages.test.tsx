@@ -32,8 +32,9 @@ it.each([
   ["stream new", () => NewStream()],
   ["stream edit", () => EditStream({ params: Promise.resolve({ id: "l" }) })],
   ["stream detail", () => StreamPage({ params: Promise.resolve({ id: "l" }) })],
-] as const)("%s forwards the instance's runtime DNS status to the shared UI", async (_, page) => {
+] as const)("%s shows runtime DNS status where the current configuration needs it", async (name, page) => {
   mocks.read.mockResolvedValue({ runtimeDns, upstream, upstreams: [upstream], server, stream, certificates: [], canWrite: false, canApply: false, selfProxyNotice: false, preview: { config: "# preview", error: null }, reservedPorts: { process: [3000, 3001, 5432], http: [80] } });
   const html = renderToStaticMarkup(await page());
-  expect(html).toContain(runtimeDns.reason);
+  if (name === "server new") expect(html).not.toContain(runtimeDns.reason);
+  else expect(html).toContain(runtimeDns.reason);
 });

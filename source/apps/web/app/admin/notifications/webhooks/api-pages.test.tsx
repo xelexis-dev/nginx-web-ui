@@ -18,7 +18,7 @@ function element<T>(node:ReactNode,type:unknown):ReactElement<T>{
 beforeEach(()=>{mocks.read.mockReset();mocks.read.mockResolvedValue(target);});
 it("webhook detail renders API-masked metadata and ISO timestamps",async()=>{
  const Page=(await import("./[id]/page")).default;const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"w1"})}));
- expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/webhooks/w1");expect(html).toContain(target.maskedUrl);expect(html).toContain("Authorization: ******");expect(html).toContain("HTTP 503");expect(html).toContain((new Date(target.lastAttemptAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }) + " UTC"));
+ expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/webhooks/w1");expect(html).toContain(target.maskedUrl);expect(html).toContain("Authorization: ******");expect(html).toContain("HTTP 503");expect(html).toContain(`dateTime="${new Date(target.lastAttemptAt).toISOString()}"`);expect(html).toMatch(/>2026-09-22 21:00:00<span[^>]*> UTC\+9</);
 });
 it("webhook edit passes only safe defaults and secret placeholders",async()=>{
  const Page=(await import("./[id]/edit/page")).default;const{WebhookForm}=await import("./webhook-form");
@@ -26,14 +26,14 @@ it("webhook edit passes only safe defaults and secret placeholders",async()=>{
  expect(props.maskedUrl).toBe(target.maskedUrl);expect(props.storedHeaderNames).toEqual(["Authorization"]);expect(props.defaults).toEqual({id:"w1",name:"Ops",enabled:true,format:"custom",events:["cert.issued"],bodyTemplate:"{}"});
 });
 it("webhook list uses API rows and preserves empty and failed states",async()=>{
- const Page=(await import("./page")).default;mocks.read.mockResolvedValue([target]);const html=renderToStaticMarkup(await Page());expect(html).toContain("Ops");expect(html).toContain("실패");mocks.read.mockResolvedValue([]);expect(renderToStaticMarkup(await Page())).toContain("등록된 webhook 이 없습니다");
+ const Page=(await import("./page")).default;mocks.read.mockResolvedValue([target]);const html=renderToStaticMarkup(await Page());expect(html).toContain("Ops");expect(html).toContain("실패");mocks.read.mockResolvedValue([]);expect(renderToStaticMarkup(await Page())).toContain("등록된 webhook이 없습니다");
 });
 it("webhook creation obtains API authorization before rendering static defaults",async()=>{
  const Page=(await import("./new/page")).default;mocks.read.mockResolvedValue([]);await Page();expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/webhooks");
 });
 it("mail detail reads safe API row and formats timestamps",async()=>{
  const Page=(await import("../mail/[id]/page")).default;mocks.read.mockResolvedValue({id:"m1",label:"Ops",address:"ops@example.test",enabled:true,events:["cert.issued"],lastAttemptAt:target.lastAttemptAt,lastSuccessAt:null,lastError:null});
- const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"m1"})}));expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/mail/m1");expect(html).toContain("ops@example.test");expect(html).toContain((new Date(target.lastAttemptAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }) + " UTC"));
+ const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"m1"})}));expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/mail/m1");expect(html).toContain("ops@example.test");expect(html).toContain(`dateTime="${new Date(target.lastAttemptAt).toISOString()}"`);expect(html).toMatch(/>2026-09-22 21:00:00<span[^>]*> UTC\+9</);
 });
 
 it("webhook edit preserves a safe decryption error without reconstructing credentials",async()=>{
@@ -56,7 +56,7 @@ const recipient = { id: "m1", label: "Ops", address: "ops@example.test", enabled
 it("mail list reads recipients and safe readiness from the API",async()=>{
  const Page=(await import("../mail/page")).default;
  mocks.read.mockImplementation(async (path:string)=>path.endsWith("/smtp")?{...smtp,readiness:{ok:false,reason:"disabled",message:"SMTP가 꺼져 있습니다."}}:[recipient]);
- const html=renderToStaticMarkup(await Page());expect(html).toContain("SMTP가 꺼져 있습니다.");expect(html).toContain("ops@example.test");expect(html).toContain((new Date(target.lastAttemptAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }) + " UTC"));
+ const html=renderToStaticMarkup(await Page());expect(html).toContain("SMTP가 꺼져 있습니다.");expect(html).toContain("ops@example.test");expect(html).toContain(`dateTime="${new Date(target.lastAttemptAt).toISOString()}"`);expect(html).toMatch(/>2026-09-22 21:00:00<span[^>]*> UTC\+9</);
  expect(mocks.read.mock.calls.map(call=>call[0])).toEqual(["/api/ui/v1/admin/notifications/mail","/api/ui/v1/admin/settings/smtp"]);
 });
 

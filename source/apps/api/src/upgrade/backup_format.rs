@@ -2,7 +2,10 @@
 use super::{StepError,types::canonical_generation};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
-use std::{cmp::Ordering,collections::BTreeSet,fs::{File,OpenOptions},io::{self,BufRead,BufReader,Read,Seek,SeekFrom,Write},os::unix::fs::{MetadataExt,OpenOptionsExt},path::Path};
+use std::{cmp::Ordering,collections::BTreeSet,fs::{File,OpenOptions},io::{self,BufRead,BufReader,Read,Seek,SeekFrom},os::unix::fs::{MetadataExt,OpenOptionsExt},path::Path};
+
+#[cfg(test)]
+use std::io::Write;
 
 pub(crate) const MAX_ENTRIES:u64=1_000_000;
 pub(crate) const MAX_LINE:usize=4096;
@@ -60,20 +63,25 @@ impl Entry {
         }
     }
 }
+#[cfg(test)]
 fn line<T:Serialize>(value:&T)->Result<Vec<u8>,StepError> {
     let mut bytes=serde_json::to_vec(value).map_err(|_|failed())?;bytes.push(b'\n');
     if bytes.len()>MAX_LINE {return Err(too_large());}Ok(bytes)
 }
+#[cfg(test)]
 pub(crate) fn authority_space(entries:u64)->Result<u64,StepError> {
     if entries>MAX_ENTRIES {return Err(too_large());}entries.checked_mul(512).ok_or_else(too_large)
 }
 /// P0b/P2 call with the actual count and pre-encoded line sizes, before creating any output.
+#[cfg(test)]
 pub(crate) fn check_bound(entries:u64,preceding_bytes:u64)->Result<(),StepError> {
     authority_space(entries)?;
     let trailer=line(&Trailer {entries,sha256:"0".repeat(64)})?;
     if preceding_bytes.checked_add(trailer.len()as u64).is_none_or(|n|n>MAX_FILE) {return Err(too_large());}Ok(())
 }
+#[cfg(test)]
 pub(crate) struct StreamWriter<W:Write> {output:W,digest:Sha256,entries:u64,bytes:u64,data_bytes:u64,previous:Option<String>}
+#[cfg(test)]
 impl<W:Write> StreamWriter<W> {
     pub fn new(mut output:W,header:&Header)->Result<Self,StepError> {
         if !header.valid(){return Err(failed());}let bytes=line(header)?;check_bound(0,bytes.len()as u64)?;

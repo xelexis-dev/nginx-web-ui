@@ -91,39 +91,16 @@ export interface BackupCodesCardProps {
   context?: "enrollment" | "regenerated";
 }
 
-const COPY = {
-  enrollment: {
-    title: "2FA가 활성화되었습니다",
-    warning: (
-      <>
-        아래 <strong>백업 코드</strong>를 안전한 곳에 보관하세요. 인증 앱을
-        사용할 수 없을 때 로그인에 사용하며, 각 코드는 <strong>한 번만</strong>{" "}
-        쓸 수 있습니다. 이 화면을 벗어나면 다시 볼 수 없습니다.
-      </>
-    ),
-  },
-  regenerated: {
-    title: "백업 코드를 새로 발급했습니다",
-    warning: (
-      <>
-        이전 백업 코드는 더 이상 쓸 수 없습니다. 아래 <strong>새 코드</strong>를
-        안전한 곳에 보관하세요. 각 코드는 <strong>한 번만</strong> 쓸 수 있고,
-        이 화면을 벗어나면 다시 볼 수 없습니다.
-      </>
-    ),
-  },
-} as const;
-
 export function BackupCodesCard({
   codes,
   context = "enrollment",
 }: BackupCodesCardProps) {
   const [saved, setSaved] = useState<"idle" | "started" | "failed">("idle");
-  const copy = COPY[context];
+  const title = context === "enrollment" ? "2FA가 활성화되었습니다" : "백업 코드를 새로 발급했습니다";
   return (
-    <Surface id="two-factor-backup-codes" title={copy.title}>
+    <Surface id="two-factor-backup-codes" title={title}>
       <div className={styles.backupCard}>
-        <p className={styles.warn}>{copy.warning}</p>
+        <p className={styles.warn}>안전한 곳에 보관하세요. 이 화면을 벗어나면 다시 볼 수 없습니다.</p>
         <CodePane title="백업 코드" variant="secret" code={codes.join("\n")} />
 
         {/* Outside every form and type=button: saving never finishes the setup or sends anything. */}

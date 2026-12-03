@@ -40,9 +40,9 @@ use crate::request_context::RequestContext;
 use crate::state::AppState;
 
 pub const KEEP_PASSWORD: &str = "__keep__";
-pub const NOT_CONFIGURED: &str = "SMTP가 설정되지 않았습니다. 관리자 패널 → 사이트 설정 → SMTP 설정에서 설정하세요.";
-pub const DISABLED: &str = "SMTP가 꺼져 있습니다. 관리자 패널 → 사이트 설정 → SMTP 설정에서 켜세요.";
-pub const PASSWORD_UNREADABLE: &str = "저장된 SMTP 비밀번호를 복호화할 수 없습니다(암호화 키 유실). 비밀번호를 다시 입력하세요.";
+pub const NOT_CONFIGURED: &str = "SMTP가 설정되지 않았습니다. 관리자 › SMTP 설정에서 설정하세요.";
+pub const DISABLED: &str = "SMTP가 꺼져 있습니다. 관리자 › SMTP 설정에서 켜세요.";
+pub const PASSWORD_UNREADABLE: &str = "저장된 SMTP 비밀번호를 열 수 없습니다. 비밀번호를 다시 입력하세요.";
 pub const PASSWORD_OTHER_SERVER: &str = "다른 서버를 쓰려면 비밀번호를 다시 입력하세요. 저장된 비밀번호는 저장된 서버로만 보냅니다.";
 pub const TEST_NOT_CONFIGURED: &str = "SMTP가 설정되어 있지 않습니다. SMTP 호스트와 발신 주소를 먼저 입력한 뒤 다시 시도하세요.";
 

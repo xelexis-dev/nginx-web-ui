@@ -107,11 +107,13 @@ export const Issuance: Story = {
       entries={[
         {
           at: "2026-10-03 12:00:00",
+          zone: "UTC",
           level: "info",
           msg: "도메인 소유권 확인을 시작합니다.",
         },
         {
           at: "2026-10-03 12:00:02",
+          zone: "UTC",
           level: "error",
           msg: "도메인 소유권을 확인하지 못했습니다. DNS 레코드를 확인하세요.",
         },

@@ -116,3 +116,4 @@ export {
 export { ContextBar, type ContextBarProps } from "./context-bar";
 
 export { InfoTip, type InfoTipProps } from "./info-tip";
+export { placeFloating, viewportSize, type FloatingRect } from "./floating";

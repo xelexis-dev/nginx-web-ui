@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { RoleBadge } from "@/components/role-badge";
 import styles from "./users.module.css";
+import { Time, ZoneLabel } from "@/components/time/time";
 
 export interface UserRowVM {
   id: string;
@@ -28,6 +29,7 @@ export interface UserRowVM {
   /** 쓸 수 있는 로그인 방법을 사람이 읽는 문자열로: "비밀번호 · Google" */
   methods: string;
   createdAt: string;
+  lastSeenAt: string | null;
 }
 
 export function UserList({
@@ -37,13 +39,12 @@ export function UserList({
   items: UserRowVM[];
   selfUserId: string;
 }) {
+  const seen = items.map((item) => item.lastSeenAt);
+  const created = items.map((item) => item.createdAt);
   return (
     <section className={layout.page}>
       <PageHeader
         title={<>사용자</>}
-        description={
-          <>본인 계정 삭제와 마지막 admin 삭제/강등은 서버에서 차단됩니다.</>
-        }
         info={<>관리자 계정을 생성, 역할 변경, 비밀번호 재설정, 삭제합니다.</>}
         actions={
           <>
@@ -63,10 +64,11 @@ export function UserList({
       <Facts
         layout="strip"
         items={[
-          { term: "사용자", value: items.length },
+          { term: "사용자", value: items.length, mono: true },
           {
             term: "활성",
             value: items.filter((item) => item.enabled && item.approved).length,
+            mono: true,
           },
         ]}
       />
@@ -79,13 +81,14 @@ export function UserList({
               <Th>로그인 방식</Th>
               <Th>역할</Th>
               <Th>상태</Th>
-              <Th>생성일</Th>
+              <Th>마지막 접속<ZoneLabel values={seen} /></Th>
+              <Th>생성일<ZoneLabel values={created} /></Th>
             </Tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <Tr>
-                <Td colSpan={5}>
+                <Td colSpan={6}>
                   <EmptyState description={<> 등록된 사용자가 없습니다. </>} />
                 </Td>
               </Tr>
@@ -136,8 +139,11 @@ export function UserList({
                       </StatusBadge>
                     )}
                   </Td>
+                  <Td cell="meta" label="마지막 접속">
+                    {user.lastSeenAt ? <Time value={user.lastSeenAt} precision="minutes" column={seen} /> : "기록 없음"}
+                  </Td>
                   <Td cell="meta" label="생성일">
-                    {user.createdAt}
+                    <Time value={user.createdAt} precision="minutes" column={created} />
                   </Td>
                 </Tr>
               );

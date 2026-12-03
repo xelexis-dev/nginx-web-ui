@@ -29,14 +29,7 @@ export default async function NewAccountTokenPage() {
 
   return (
     <section className={layout.page}>
-      <PageHeader
-        title={<>새 액세스 토큰</>}
-        description={
-          <>
-            발급이 끝나면 토큰 값을 <strong>한 번만</strong> 보여줍니다.
-          </>
-        }
-      />
+      <PageHeader title="새 액세스 토큰" />
 
       <TokenForm
         kind="user"

@@ -89,6 +89,7 @@ RUN node docker/licenses/generate.mjs --check \
 FROM base AS builder
 COPY --from=pruner /app/out/json/ ./
 COPY --from=pruner /app/.yarnrc.yml ./.yarnrc.yml
+COPY --from=pruner /app/.yarn/patches/node-gyp-13.0.1-tar8.patch ./.yarn/patches/node-gyp-13.0.1-tar8.patch
 RUN yarn install --immutable
 COPY --from=pruner /app/out/full/ ./
 ARG GIT_SHA=""

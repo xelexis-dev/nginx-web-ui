@@ -6,6 +6,7 @@ import type {
 } from "react";
 import type { Tone } from "./tone";
 import styles from "./table.module.css";
+import { TableRegion } from "./table-region";
 
 /**
  * A data table in one DOM for every width (DESIGN.md "data-table", Operations). Wide: cells pad
@@ -38,7 +39,7 @@ export function Table({
   narrow = "summary",
 }: TableProps) {
   return (
-    <div className={styles.wrap} role="region" aria-label={label} tabIndex={0}>
+    <TableRegion className={styles.wrap} label={label}>
       <table
         className={styles.table}
         aria-label={label}
@@ -48,7 +49,7 @@ export function Table({
       >
         {children}
       </table>
-    </div>
+    </TableRegion>
   );
 }
 

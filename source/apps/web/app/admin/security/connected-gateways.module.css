@@ -13,6 +13,15 @@
   padding: var(--sp-4) var(--sp-8);
 }
 
+/* A refused disconnect: below the table, edges aligned with it. */
+.result {
+  padding-top: var(--sp-4);
+}
+
+.result:empty {
+  display: none;
+}
+
 .status {
   display: flex;
   flex-wrap: wrap;

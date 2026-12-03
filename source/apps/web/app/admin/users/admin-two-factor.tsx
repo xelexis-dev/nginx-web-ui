@@ -2,11 +2,11 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import layout from "@/components/page-layout.module.css";
 import {
   Banner,
   Button,
   Facts,
-  EmptyState,
   Field,
   Modal,
   StatusBadge,
@@ -66,12 +66,9 @@ export function AdminTwoFactor({
         ]}
       />
       {isSelf ? (
-        <p>
-          본인 계정의 2FA는 계정 화면에서 관리합니다.{" "}
-          <Link href="/account/2fa" className={linkClassName()}>
-            계정 화면에서 관리
-          </Link>
-        </p>
+        <Link href="/account/2fa" className={linkClassName({ className: layout.sectionLink })}>
+          계정 화면에서 관리
+        </Link>
       ) : !canReset ? (
         <Banner
           tone="info"
@@ -79,8 +76,6 @@ export function AdminTwoFactor({
         >
           비밀번호를 사용하는 관리자에게 요청하세요.
         </Banner>
-      ) : !user.totpEnabled ? (
-        <EmptyState description="설정된 2FA가 없어 초기화할 항목이 없습니다." />
       ) : null}
       {open && user.totpEnabled && !isSelf && canReset ? (
         <ResetDialog
@@ -123,17 +118,9 @@ export function ResetDialog({
       title={`${user.email ?? "이메일 없음"}의 2FA를 초기화하시겠습니까?`}
       icon="danger"
       description={
-        <>
-          <p>
-            인증 앱 등록과 백업 코드
-            {passkeyCount ? `, 패스키 ${passkeyCount}개` : ""}를 모두 삭제하고
-            이 사용자의 모든 로그인을 종료합니다. 이 사용자의 API 토큰도 모두 폐기됩니다. 되돌릴 수 없습니다.
-          </p>
-          <p>
-            사용자는 다시 로그인한 뒤 2FA를 새로 설정합니다. 2FA가 필수이면
-            설정을 마쳐야 다른 화면을 쓸 수 있습니다.
-          </p>
-        </>
+        passkeyCount
+          ? `인증 앱 등록·백업 코드·패스키 ${passkeyCount}개와 API 토큰을 모두 삭제하며 되돌릴 수 없습니다.`
+          : "인증 앱 등록·백업 코드와 API 토큰을 모두 삭제하며 되돌릴 수 없습니다."
       }
       footer={
         <>
@@ -158,7 +145,6 @@ export function ResetDialog({
           label="현재 비밀번호"
           htmlFor={`${id}-password`}
           required
-          hint="관리자 본인의 비밀번호입니다."
           error={state.fieldErrors?.currentPassword}
         >
           <TextInput

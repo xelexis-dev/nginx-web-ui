@@ -20,7 +20,6 @@ export function ServerTemplates({
   items: {
     id: string;
     name: string;
-    description: string;
     tags: string[];
     preview?: ConfigPreview;
   }[];
@@ -31,7 +30,6 @@ export function ServerTemplates({
     <section className={layout.page}>
       <PageHeader
         title="서버 템플릿"
-        info="자주 쓰는 구성을 템플릿으로 골라 리버스 프록시 서버를 간편하게 생성합니다. 선택 후 폼에서 자유롭게 수정할 수 있습니다."
         actions={
           canWrite ? (
             <Link
@@ -63,7 +61,6 @@ export function ServerTemplates({
                   </StatusBadge>
                 ))}
               </div>
-              <p className={styles.templateDesc}>{t.description}</p>
               <details className={styles.templatePreview}>
                 <summary className={styles.templatePreviewSummary}>
                   생성될 nginx 설정 미리보기
@@ -71,8 +68,6 @@ export function ServerTemplates({
                 </summary>
                 {unresolvedPaths?.length ? (
                   <div role="status" className={styles.previewHint}>
-                    이름 확인 없이 만든 미리보기입니다 — 실제 적용에서는 이
-                    경로의 결과가 달라질 수 있습니다
                     <ul className={styles.opsTargets}>
                       {unresolvedPaths.map((path, index) => (
                         <li className={styles.opsTarget} key={index}>

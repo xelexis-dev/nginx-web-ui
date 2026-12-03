@@ -84,8 +84,8 @@
   pointer-events: none;
 }
 
+/* Floats (inline position: fixed, placed by placeFloating): never moves other boxes or scrolls the page. */
 .tooltip {
-  position: absolute;
   z-index: var(--z-pop);
   min-width: 140px;
   padding: var(--sp-2) var(--sp-3);
@@ -96,7 +96,6 @@
   font-size: var(--fs-xs);
   color: var(--text-1);
   pointer-events: none;
-  transform: translate(-50%, calc(-100% - var(--sp-3)));
   white-space: nowrap;
 }
 

@@ -164,7 +164,7 @@ it("shows a dangling ID in both the route and summary without posting a stale ID
   expect(html).not.toContain('value="gone"');
 });
 
-it("shows the node's save context in the identity strip and summary", () => {
+it("shows the node's save target in the summary", () => {
   mocks.state = { ok: false };
   const html = renderToStaticMarkup(
     <ServerForm
@@ -176,9 +176,8 @@ it("shows the node's save context in the identity strip and summary", () => {
       cancelHref="/nodes/n/reverse-proxy"
     />,
   );
-  expect(html).toContain("저장 위치: 노드");
   expect(html).toContain("저장 대상: admin");
-  expect(html.match(/node-seoul/g)?.length).toBeGreaterThanOrEqual(2);
+  expect(html).toContain("node-seoul");
 });
 
 import { directivesToState } from "@repo/presentation/nginx/directive-state";
@@ -376,5 +375,5 @@ it("uses visible field labels in the rail and puts sheet errors before summary f
   expect(html).toContain("인증서 — 인증서를 확인하세요.");
   expect(html).not.toContain("certificateId —");
   const sheet = html.slice(html.indexOf("<dialog"));
-  expect(sheet.indexOf("입력 오류 2개")).toBeLessThan(sheet.indexOf("저장할 설정입니다."));
+  expect(sheet).toMatch(/입력 오류 2개[\s\S]*<dt>저장 위치<\/dt>/);
 });

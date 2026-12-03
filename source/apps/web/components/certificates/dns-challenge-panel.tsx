@@ -124,16 +124,6 @@ export function DnsChallengePanel({
       tag={<StatusBadge tone="warning">조치 필요</StatusBadge>}
     >
       <div className={styles.stack}>
-        <p className={styles.dnsPanelBody}>
-          아래 레코드를 DNS 공급자에 추가한 뒤{" "}
-          <strong>전파 확인 후 계속</strong>을 누르세요. 전파에는 보통 수십
-          초에서 몇 분이 걸립니다. 전파가 확인되기 전에는 인증기관에 검증을
-          요청하지 않으므로 일찍 눌러도 실패로 소모되지 않습니다.
-          {mode === "renew"
-            ? " 갱신이 끝날 때까지 기존 인증서가 계속 서빙됩니다."
-            : ""}
-        </p>
-
         <Table label="추가할 DNS TXT 레코드">
           <thead>
             <tr>
@@ -194,11 +184,7 @@ export function DnsChallengePanel({
               label={mode === "renew" ? "갱신 취소" : "발급 중단"}
             />
           </div>
-        ) : (
-          <p className={styles.hint}>
-            이 레코드를 추가하고 발급을 이어가려면 설정 쓰기 권한이 필요합니다.
-          </p>
-        )}
+        ) : null}
       </div>
     </Surface>
   );

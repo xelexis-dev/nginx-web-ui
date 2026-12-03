@@ -5,7 +5,7 @@
 .pageNote {
   margin: var(--sp-3) 0 0;
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   line-height: var(--lh-sm);
 }
 

@@ -15,7 +15,6 @@ import { routeRetryInfo } from "@repo/presentation/nginx/server-summary";
 import type { LocationInput } from "../server-form-vm";
 import { DirectiveEditor, FormDisclosure } from "../directive-editor";
 import { RuntimeDnsOption } from "../runtime-dns";
-import { runtimeDnsModeLabel } from "../runtime-dns-state";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
 export function RouteEditor({
   location,
@@ -28,7 +27,6 @@ export function RouteEditor({
   error,
   onChange,
   absent,
-  carried,
   nodeName,
   legacyNode = false,
 }: {
@@ -42,7 +40,6 @@ export function RouteEditor({
   error?: string;
   onChange: (patch: Partial<LocationInput>) => void;
   absent?: boolean;
-  carried?: boolean;
   nodeName?: string;
   legacyNode?: boolean;
 }) {
@@ -59,9 +56,6 @@ export function RouteEditor({
       id={`route-editor-${index}`}
       aria-labelledby={`route-editor-heading-${index}`}
     >
-      <p className={formStyles.directiveGroupNote}>
-        이 경로로 들어온 요청에 적용됩니다.
-      </p>
       {error ? <Banner tone="error" role="alert" title={error} /> : null}
       {missing ? (
         <Banner
@@ -92,7 +86,7 @@ export function RouteEditor({
         <div data-wide>
           {route.mode === "upstream" ? (
             <Field
-              label={nodeName ? `Upstream (${nodeName}의 목록)` : "Upstream"}
+              label={"Upstream"}
               htmlFor={`route-upstream-${index}`}
             >
               <Select
@@ -126,15 +120,7 @@ export function RouteEditor({
               status={runtimeDns}
               label={`경로 ${index + 1}: 실행 중에 이름 확인`}
             />
-          ) : (
-            <p className={formStyles.directiveGroupNote}>
-              이름 확인은 선택한 Upstream 설정을 따릅니다:{" "}
-              {runtimeDnsModeLabel(
-                upstreams.find((u) => u.id === route.upstreamId)
-                  ?.resolveAtRuntime,
-              )}
-            </p>
-          )}
+          ) : null}
         </div>
       </div>
       <FormDisclosure
@@ -230,12 +216,6 @@ export function RouteEditor({
           ) : null}
         </div>
       </FormDisclosure>
-      {carried ? (
-        <p className={formStyles.directiveGroupNote}>
-          기존 디렉티브는 이 경로의 디렉티브를 고치지 않으면 저장된 순서·값
-          그대로 저장됩니다. 고치면 편집기 순서로 다시 씁니다.
-        </p>
-      ) : null}
       <DirectiveEditor
         group={group}
         context="location"

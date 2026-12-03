@@ -122,6 +122,15 @@ export interface FactsProps {
 /** Label/value pairs (a <dl>), e.g. a server's settings on its detail page. */
 export function Facts({ items, columns = 1, layout = "grid" }: FactsProps) {
   const notes = items.some((item) => item.note != null);
+  // Rules sit between rows only: in two columns the whole last row drops its rule, not just the last item.
+  let lastRow = 0;
+  let filled = 0;
+  items.forEach((item, index) => {
+    if (item.wide || filled === 0) {
+      lastRow = index;
+      filled = item.wide ? 0 : 1;
+    } else filled = 0;
+  });
   return (
     <dl
       className={styles.facts}
@@ -134,6 +143,7 @@ export function Facts({ items, columns = 1, layout = "grid" }: FactsProps) {
           key={index}
           className={styles.fact}
           data-wide={item.wide ? "" : undefined}
+          data-last-row={columns === 2 && layout === "grid" && !notes && index >= lastRow ? "" : undefined}
         >
           <dt>{item.term}</dt>
           <dd className={item.mono ? styles.mono : undefined}>{item.value}</dd>

@@ -42,6 +42,15 @@ describe("backup pages", () => {
     expect(blocked).not.toContain("48시간 넘게 자동 백업에 성공하지 못했습니다");
   });
 
+  it("labels the schedule time once, with or without a next run", () => {
+    const row = (html: string) => html.slice(html.indexOf("매일 "), html.indexOf("예약 백업 7개"));
+    const off = row(renderToStaticMarkup(<BackupList initial={{ ...data, settings: { ...settings, enabled: false, stale: false } }} />));
+    expect(off).toMatch(/^매일 <strong class="[^"]*">03:00<\/strong><span class="[^"]*zone[^"]*"> UTC\+9<\/span>/);
+    const on = row(renderToStaticMarkup(<BackupList initial={{ ...data, settings: { ...settings, stale: false, nextRunAt: "2026-11-27T18:00:00.000Z" } }} />));
+    expect(on).toContain("다음 실행 <time");
+    expect(on.match(/> UTC\+9</g)).toHaveLength(1);
+  });
+
   it("keeps historical receipts visible without file actions", () => {
     const archive: BackupSchema<"BackupArchiveDetail"> = {
       id, kind: "scheduled", fileName: "nwui-backup-20261126T180004Z-scheduled-3894a104.nwbk",
@@ -61,9 +70,23 @@ describe("backup pages", () => {
     expect(protectedFile).toContain(`/${id}/download`);
     expect(protectedFile).not.toContain(`/${id}/delete`);
     expect(protectedFile).toMatch(/data-tone="neutral" data-size="sm"[^>]*><span[^>]*aria-hidden="true"[^>]*><\/span>서버 명령으로만 지울 수 있습니다/);
-    expect(protectedFile).toContain("가장 최근에 확인된 백업이라 보호합니다. 웹 계정이 탈취돼도 복원할 백업이 모두 지워지지 않게 하는 제한입니다. 꼭 지워야 하면 서버에서 <code>nwui-backup delete</code>를 쓰세요.");
+    expect(protectedFile).toContain("가장 최근에 확인된 백업이라 보호합니다. 꼭 지워야 하면 서버에서 <code>nwui-backup delete</code>를 쓰세요.");
     const scheduled = renderToStaticMarkup(<ArchiveDetail archive={{ ...archive, historical: false, filePresent: true, protection: "scheduled" }} />);
     expect(scheduled).toContain("가장 최근에 확인된 예약 백업 3개 중 하나라 보호합니다.");
+  });
+
+  it("shows the minimum restore version and the archive architecture requirement", () => {
+    const archive: BackupSchema<"BackupArchiveDetail"> = {
+      id, kind: "scheduled", fileName: null, keyId: null, sizeBytes: 100,
+      createdAt: now, verifiedAt: now, result: "verified", historical: false,
+      filePresent: false, label: null, protection: null, retryAt: null,
+      details: {
+        productVersion: "2.3.0", minReaderVersion: "2.3.0", architecture: "arm64",
+        pgMajor: 17, migrationLevel: 1, sealedBrokenCounts: {},
+      },
+    };
+    const html = renderToStaticMarkup(<ArchiveDetail archive={archive} />);
+    expect(html).toContain("2.3.0 이상 · 같은 아키텍처");
   });
 
   it("uses the account proof fields and refuses an OIDC-only account", () => {
@@ -71,13 +94,14 @@ describe("backup pages", () => {
       <BackupOperation command={{ action: "export", id }} options={{ password, authenticator, passkey: false }} back="/admin/backups" />,
     );
     expect(render(true, false)).toContain('name="currentPassword"');
+    expect(render(true, false)).not.toContain("placeholder=");
     expect(render(true, false)).toMatch(/<form[^>]*method="post"/);
     expect(render(true, false)).not.toContain('name="code"');
     expect(render(true, true)).toContain('name="code"');
     expect(render(false, true)).not.toContain('name="currentPassword"');
     const refusal = render(false, false);
     expect(refusal).toContain('href="/account/2fa"');
-    expect(refusal).toContain("nwui-backup");
+    expect(refusal).toContain("계정 → 2단계 인증에서 인증 앱을 등록한 뒤 다시 시도하세요.");
     expect(refusal).not.toContain('type="submit"');
   });
 

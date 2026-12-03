@@ -281,7 +281,7 @@ export const ReviewContextSafetyDark: Story = {
 };
 
 export const AdminSettings: Story = {
-  args: { path: "/admin/security", label: "보안 (2FA)", role: "admin" },
+  args: { path: "/admin/security", label: "보안", role: "admin" },
 };
 export const AdminSettingsDark: Story = {
   ...AdminSettings,

@@ -717,13 +717,13 @@ async fn unlink_route(State(state): State<AppState>, Extension(ctx): Extension<R
     let form = read_form(request).await?;
     let provider = crate::crypto::js_trim(form.get("providerId").unwrap_or(""));
     unlink(&state, &actor.user_id, provider, &ctx).await?;
-    Ok(Json(FormResult { redirect_to: Some("/account?unlinked=1".into()), ..FormResult::default() }))
+    Ok(Json(FormResult { redirect_to: Some("/account/linked-logins?unlinked=1".into()), ..FormResult::default() }))
 }
 
 pub const LOGIN_FAILED: &str = "/login?error=OAuthCallbackError";
 pub const LOGIN_DENIED: &str = "/login?error=AccessDenied";
-pub const LINK_FAILED: &str = "/account?error=link-failed";
-pub const LINK_TAKEN: &str = "/account?error=already-linked";
+pub const LINK_FAILED: &str = "/account/linked-logins?error=link-failed";
+pub const LINK_TAKEN: &str = "/account/linked-logins?error=already-linked";
 
 fn found(location: &str, cookies: &[String]) -> Response {
     let response = (StatusCode::FOUND, [(header::LOCATION, location.to_owned())]).into_response();
@@ -786,7 +786,7 @@ async fn callback(
             return found(LINK_FAILED, &[clear]);
         }
         return match link_identity(&state, user_id, &id, &verified_issuer, &identity, &ctx).await {
-            Ok(Link::Linked) => found("/account?linked=1", &[clear]),
+            Ok(Link::Linked) => found("/account/linked-logins?linked=1", &[clear]),
             Ok(Link::OwnedByOther) => found(LINK_TAKEN, &[clear]),
             Err(_) => found(LINK_FAILED, &[clear]),
         };
@@ -809,7 +809,9 @@ async fn callback(
             if audit::write(&**client, &entry).await.is_err() {
                 return found(LOGIN_FAILED, &[tx_cookie(ctx.secure, "", 0)]);
             }
-            found("/", &cookies)
+            let response = found("/", &cookies);
+            super::last_seen::record(&state, Some(client), super::last_seen::login_user(&user)).await;
+            response
         }
         Err(_) => found(LOGIN_FAILED, &[clear]),
     }

@@ -1,9 +1,8 @@
 import layout from "@/components/page-layout.module.css";
-import { PageHeader, Card, FormStack } from "@repo/ui";
+import { PageHeader, FormStack } from "@repo/ui";
 import type { NodeView } from "@/lib/node-page";
 import { NodeEditForm } from "./node-edit-form";
 import { UnpairButton } from "./unpair-button";
-import styles from "../../../../(app)/nodes/nodes.module.css";
 
 // Uses the authenticated Rust API view through the server-side page client.
 
@@ -21,7 +20,11 @@ import styles from "../../../../(app)/nodes/nodes.module.css";
 export function NodeEditView({ node }: { node: NodeView }) {
   return (
     <section className={layout.page}>
-      <PageHeader title={<>{node.name} 수정</>} />
+      {/* Template F exception: the unpair form sits in the header, outside the settings form. */}
+      <PageHeader
+        title={<>{node.name} 수정</>}
+        actions={<UnpairButton id={node.id} name={node.name} />}
+      />
 
       <FormStack>
         <NodeEditForm
@@ -33,17 +36,6 @@ export function NodeEditView({ node }: { node: NodeView }) {
           }}
           tokenRole={node.tokenRole}
           registeredGatewayName={node.gatewayName}
-          unpair={
-            <Card id="node-unpair" title="연결 해제">
-              <p className={styles.hint}>
-                노드와의 연결을 끊습니다. 노드에 등록된 nginx 설정은 그대로
-                남고, 이 게이트웨이의 노드 목록에서만 사라집니다.
-              </p>
-              <div className={styles.detailActionsRow}>
-                <UnpairButton id={node.id} name={node.name} />
-              </div>
-            </Card>
-          }
         />
       </FormStack>
     </section>

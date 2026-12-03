@@ -301,6 +301,11 @@
 .fact:last-child {
   border-bottom: 0;
 }
+@media (min-width: 1024px) {
+  .facts[data-columns="2"] > .fact[data-last-row] {
+    border-bottom: 0;
+  }
+}
 .facts[data-notes] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -390,6 +395,14 @@
     grid-column: 2;
     grid-row: 1 / 4;
     align-self: center;
+  }
+  .settingRow:not(:has(> :is(.settingStatus, .settingDetail):not(:empty))) {
+    & > :is(.settingStatus, .settingDetail) {
+      display: none;
+    }
+    & > .settingAction {
+      grid-row: 1;
+    }
   }
   .settingMessage {
     grid-column: 1 / -1;

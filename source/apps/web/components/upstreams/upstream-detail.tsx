@@ -55,7 +55,6 @@ export function UpstreamDetail({
           </Link>
         }
         title={data.name}
-        description={`서버 ${data.servers.length}개`}
         actions={
           canWrite ? (
             <UpstreamDetailActions

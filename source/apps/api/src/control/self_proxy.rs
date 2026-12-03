@@ -31,24 +31,6 @@ pub(crate) fn points_at_admin_ui_for_location(
     }
 }
 
-pub(crate) fn requires_admin_headers(
-    location: &serde_json::Value,
-    resolve: Resolve,
-) -> super::Result<bool> {
-    let runtime=super::validation::parse_runtime_dns_flag(location)?;
-    if runtime {
-        if is_unix_target(location["proxyPass"].as_str().unwrap_or("")) {return Ok(false);}
-        // Runtime port 8080 is sanitized without NSS; these headers are safe for external upstreams too.
-        let target = location["proxyPass"].as_str().unwrap_or("");
-        return Ok(
-            url::Url::parse(target.trim_matches(super::whitespace)).is_ok_and(|url| {
-                matches!(url.scheme(), "http" | "https") && url.port() == Some(ADMIN_UI_PORT)
-            }),
-        );
-    }
-    points_at_admin_ui_for_location(location, resolve)
-}
-
 /// Only known admin endpoints can use the trusted source. Runtime names never enter NSS.
 pub(crate) fn binds_admin_target_with(target: &str, runtime: bool, resolve: Resolve, is_local: super::internal_targets::LocalAddr) -> bool {
     if is_unix_target(target) {return false;}
@@ -73,7 +55,7 @@ mod alias_tests {
         for target in ["http://unix:8080","http://unix:/var/run/app.sock:/api/","https://unix:/tmp/x.sock"] {
             assert!(!points_at_admin_ui_with(target,&resolve));
             assert!(!binds_admin_target_with(target,false,&resolve,&local));
-            for runtime in [false,true] {assert!(!requires_admin_headers(&serde_json::json!({"proxyPass":target,"resolveAtRuntime":runtime}),&resolve).unwrap());}
+            for runtime in [false,true] {assert!(!points_at_admin_ui_for_location(&serde_json::json!({"proxyPass":target,"resolveAtRuntime":runtime}),&resolve).unwrap());}
         }
         assert!(!admin_member_with("unix:8080 weight=2",false,&resolve,&local));
     }
@@ -94,16 +76,25 @@ mod alias_tests {
         ));
     }
     #[test]
-    fn conservative_runtime_headers_do_not_claim_a_known_admin_ui() {
-        let location = serde_json::json!({"path":"/","proxyPass":"http://external.test:8080","resolveAtRuntime":true});
+    fn runtime_headers_are_forced_only_for_known_admin_targets() {
         let never =
             |_: &str, _| -> Vec<std::net::IpAddr> { panic!("runtime DNS must not call NSS") };
-        assert!(!points_at_admin_ui_for_location(&location, &never).unwrap());
-        let cfg = serde_json::json!({"locations":[location]});
-        assert_eq!(
-            super::super::validation::validate_server_config_with(&cfg, &never).unwrap(),
-            vec![true]
-        );
+        for (host, expected) in [
+            ("external.test", false),
+            ("localhost", true),
+            ("127.0.0.1", true),
+            ("[::1]", true),
+            ("0.0.0.0", true),
+        ] {
+            let location = serde_json::json!({"path":"/","proxyPass":format!("http://{host}:8080"),"resolveAtRuntime":true});
+            assert_eq!(points_at_admin_ui_for_location(&location, &never).unwrap(), expected, "{host}");
+            let cfg = serde_json::json!({"locations":[location]});
+            assert_eq!(
+                super::super::validation::validate_server_config_with(&cfg, &never).unwrap(),
+                vec![expected],
+                "{host}"
+            );
+        }
     }
 }
 

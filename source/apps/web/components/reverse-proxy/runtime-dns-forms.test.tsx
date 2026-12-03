@@ -31,7 +31,7 @@ it("submits direct server DNS and suppresses a per-server override of a named gr
   const direct = renderToStaticMarkup(<ServerForm action={{ id: "reverse-proxy.updateServer", args: [] }} cancelHref="/reverse-proxy" certificates={[]} upstreams={[]} runtimeDns={status} defaultValues={defaults} />);
   expect(JSON.parse(hidden(direct, "locations")!)[0].resolveAtRuntime).toBe(true); expect(direct).toContain("WebSocket 헤더 채우기");
   const group = renderToStaticMarkup(<ServerForm action={{ id: "reverse-proxy.updateServer", args: [] }} cancelHref="/reverse-proxy" certificates={[]} upstreams={[{ id: "u", name: "pool", resolveAtRuntime: true }]} runtimeDns={status} defaultValues={{ ...defaults, upstreamId: "u", proxyPass: null }} />);
-  expect(JSON.parse(hidden(group, "locations")!)[0].resolveAtRuntime).toBeUndefined(); expect(group).toContain("Upstream 설정을 따릅니다");
+  expect(JSON.parse(hidden(group, "locations")!)[0].resolveAtRuntime).toBeUndefined(); expect(group).not.toContain("Upstream 설정을 따릅니다");
 });
 
 it("round-trips location flags but never sends a named-reference DNS override", () => {
@@ -46,5 +46,5 @@ it("round-trips location flags but never sends a named-reference DNS override", 
 
 it("never claims UDP is unrestricted now that the DNS service reserves TCP and UDP", () => {
   const html = renderToStaticMarkup(<StreamForm action={{ id: "stream.createStream", args: [] }} cancelHref="/stream" defaultValues={{ id: "l", listen: 15555, protocol: "udp", proxyPass: "backend:53" }} />);
-  expect(html).not.toContain("UDP 는 겹치지 않아 제한이 없습니다"); expect(html).toContain("UDP"); expect(html).toContain("이름 확인 서비스");
+  expect(html).not.toContain("UDP 는 겹치지 않아 제한이 없습니다"); expect(html).toContain("udp"); expect(html).toContain("이름 확인 서비스");
 });

@@ -22,7 +22,6 @@ export default async function ServerTemplatesPage() {
       items={SERVER_TEMPLATES.map((t) => ({
         id: t.id,
         name: t.name,
-        description: t.description,
         tags: t.tags,
         preview: previews[t.id],
       }))}

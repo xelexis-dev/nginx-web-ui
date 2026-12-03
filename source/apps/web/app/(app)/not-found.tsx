@@ -8,7 +8,6 @@ export default function AppNotFound() {
   return (
     <NotFoundView
       title="찾는 항목이 없습니다"
-      description="삭제됐거나 주소가 잘못됐습니다. 목록에서 다시 확인하세요."
       actions={[
         { href: "/", label: "개요로 가기", primary: true },
         { href: "/certificates", label: "인증서" },

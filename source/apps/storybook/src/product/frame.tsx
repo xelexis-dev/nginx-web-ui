@@ -18,6 +18,7 @@ import type { Role } from "@repo/contracts";
 import { PendingBanner } from "@/components/pending-changes-badge";
 import { HeaderActions } from "@/components/operations/header-actions";
 import shellStyles from "@/components/operations/operations-shell.module.css";
+import { AccountTabs } from "@/components/operations/account-tabs";
 import { ProfileMenu } from "@/components/profile-menu";
 import { APP_SEMVER, FULL_SHA, SHA_LABEL } from "@/lib/version";
 import type { NotificationItem } from "@/components/notifications/notification-bell-view";
@@ -215,6 +216,8 @@ export function ProductFrame({
                 renderLink={(props) => <Link {...props} />}
               />
             </div>
+          ) : path === "/account" || path.startsWith("/account/") ? (
+            <AccountTabs currentPath={path} hasProviders />
           ) : undefined
         }
       >

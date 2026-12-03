@@ -24,8 +24,6 @@ describe("passkey notice matrix", () => {
           const server = selectPasskeyNotice(reason, null, role);
           const value = selectPasskeyNotice(reason, browser, role);
           expect(value.rows.slice(0, server.rows.length)).toEqual(server.rows);
-          expect(value.cause.startsWith(server.cause)).toBe(true);
-          expect(value.lead).toBe(server.lead);
           const text = JSON.stringify({ ...value, remedy: undefined });
           for (const code of [
             "insecure_origin",
@@ -59,6 +57,23 @@ describe("passkey notice matrix", () => {
                       ? "F"
                       : "UX"
                   : "U0";
+          const cause =
+            reason === "insecure_origin"
+              ? expected === "E"
+                ? "패스키는 HTTPS 주소에서만 쓸 수 있습니다."
+                : expected === "UX"
+                  ? "브라우저 주소와 서버가 확인한 주소가 다릅니다."
+                  : "서버가 이 접속을 HTTPS로 확인하지 못했습니다."
+              : reason === "ip_host"
+                ? expected === "UX"
+                  ? "패스키는 IP 주소에서 쓸 수 없습니다. 브라우저 주소와 서버가 확인한 주소가 다릅니다."
+                  : "패스키는 IP 주소에서 쓸 수 없습니다."
+                : reason === "auth_url_http"
+                  ? role === "admin"
+                    ? "관리 주소 설정 AUTH_URL이 HTTP 주소입니다."
+                    : "서버의 관리 주소 설정이 HTTP 주소입니다."
+                  : "";
+          expect(value.cause).toBe(cause);
           expect(value.remedy).toBe(expected);
           expect(value.pending).toBe(expected === null);
           expect(value.remedyLabel).toBe(

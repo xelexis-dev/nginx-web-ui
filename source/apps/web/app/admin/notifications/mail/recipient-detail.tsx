@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { formatServerTime } from "@/lib/format-time";
+import { Time } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Surface,
@@ -88,7 +88,7 @@ export function RecipientDetailView({
                       ) : (
                         <span>성공</span>
                       )}{" "}
-                      · {formatServerTime(new Date(recipient.lastAttemptAt))}
+                      · <Time value={recipient.lastAttemptAt} />
                       {recipient.lastError ? (
                         <div className={styles.mono}>{recipient.lastError}</div>
                       ) : null}
@@ -104,20 +104,13 @@ export function RecipientDetailView({
               value: (
                 <>
                   {recipient.lastSuccessAt
-                    ? formatServerTime(new Date(recipient.lastSuccessAt))
+                    ? <Time value={recipient.lastSuccessAt} />
                     : "없음"}
                 </>
               ),
             },
           ]}
         />
-      </Surface>
-
-      <Surface title={<>동작</>} as="section">
-        <p className={styles.hint}>
-          테스트 발송은 <strong>실제로 한 통</strong>을 보내며, &quot;마지막
-          알림&quot;에는 기록하지 않습니다.
-        </p>
       </Surface>
     </section>
   );

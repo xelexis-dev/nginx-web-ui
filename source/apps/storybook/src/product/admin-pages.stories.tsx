@@ -59,6 +59,7 @@ const user = {
   totpEnabled: false,
   methods: "비밀번호 · OIDC",
   providers: ["OIDC"],
+  lastSeenAt: "2026-11-30T07:14:00Z",
   createdAt: "2026-10-01T05:00:00Z",
   passwordHash: CANARY,
 };
@@ -118,10 +119,10 @@ const token = {
   masked: "nwui_••••abcd",
   scopes: ["config:read"],
   status: "active" as const,
-  createdAt: "2026. 10. 1. 오전 5:00 UTC",
-  lastUsedAt: "사용 기록 없음",
-  expiresAt: "2027. 1. 1. 오전 5:00 UTC",
-  revokedAt: "해지되지 않음",
+  createdAt: "2026-10-01T05:00:00Z",
+  lastUsedAt: null,
+  expiresAt: "2027-01-01T05:00:00Z",
+  revokedAt: null,
   revoked: false,
   token: CANARY,
 };
@@ -162,7 +163,7 @@ const scenes = {
   "oauth-detail": ["/admin/oauth/oidc-1", "회사 로그인"],
   general: ["/admin/settings/general", "일반"],
   smtp: ["/admin/settings/smtp", "SMTP 설정"],
-  security: ["/admin/security", "보안 — 2FA 강제"],
+  security: ["/admin/security", "보안"],
   secrets: ["/admin/secrets", "저장된 비밀값"],
   "mail-new": ["/admin/notifications/mail/new", "새 수신처"],
   "mail-edit": ["/admin/notifications/mail/mail-1/edit", "수신처 수정"],
@@ -191,7 +192,6 @@ const explanations: Partial<Record<Kind, React.ReactNode>> = {
   ),
   general: <>사이트 전체에 적용되는 설정입니다.</>,
   smtp: <>앱이 메일을 보낼 때 쓰는 서버입니다.</>,
-  security: <>역할별로 2단계 인증(2FA)을 강제할지 설정합니다.</>,
   "mail-new": <>인증서 알림을 받을 주소를 등록합니다.</>,
   "webhook-new": <>알림을 받을 HTTP 수신처를 추가합니다.</>,
   "server-token-new": (
@@ -244,8 +244,18 @@ function AdminPage({ kind }: { kind: Kind }) {
           {
             ...user,
             id: "viewer-1",
+            lastSeenAt: "2026-10-05T08:30:00Z",
             email: "viewer@example.test",
             role: "viewer",
+          },
+          {
+            ...user,
+            id: "pending-1",
+            displayName: null,
+            email: "pending@example.test",
+            role: "viewer",
+            approved: false,
+            lastSeenAt: null,
           },
         ]}
         selfUserId="actor"
@@ -450,7 +460,6 @@ function AdminPage({ kind }: { kind: Kind }) {
             group: "SMTP",
             label: "비밀번호",
             state: "sealed-ok",
-            impact: "메일",
             recovery: "다시 입력",
           },
         ]}
@@ -589,6 +598,41 @@ export const OauthDetail: Story = { args: { kind: "oauth-detail" } };
 export const General: Story = { args: { kind: "general" } };
 export const Smtp: Story = { args: { kind: "smtp" } };
 export const Security: Story = { args: { kind: "security" } };
+export const DisconnectGateway: Story = {
+  args: { kind: "security" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "연결 끊기" });
+    const action = fn<NonNullable<Window["__NWUI_PREVIEW_ACTION__"]>>()
+      .mockResolvedValue({ ok: true });
+    const previous = window.__NWUI_PREVIEW_ACTION__;
+    window.__NWUI_PREVIEW_ACTION__ = action;
+    try {
+      await userEvent.click(trigger);
+      const dialog = await body.findByRole("dialog", { name: "연결 끊기" });
+      const panel = within(dialog);
+      await expect(panel.getByText("운영 게이트웨이")).toBeVisible();
+      await expect(action).not.toHaveBeenCalled();
+
+      await userEvent.click(panel.getByRole("button", { name: "취소" }));
+      await waitFor(() => expect(dialog).not.toBeVisible());
+      await expect(trigger).toHaveFocus();
+      await expect(action).not.toHaveBeenCalled();
+
+      await userEvent.click(trigger);
+      await userEvent.click(panel.getByRole("button", { name: "연결 끊기" }));
+      await waitFor(() => expect(dialog).not.toBeVisible());
+      await expect(action).toHaveBeenCalledTimes(1);
+      const [ref, , form] = action.mock.calls[0]!;
+      await expect(ref).toEqual({ id: "admin.security.revokeGateway", args: [] });
+      await expect(Array.from(form.entries())).toEqual([["id", "gateway-1"]]);
+    } finally {
+      window.__NWUI_PREVIEW_ACTION__ = previous;
+    }
+  },
+};
+
 export const Secrets: Story = { args: { kind: "secrets" } };
 export const MailNew: Story = { args: { kind: "mail-new" } };
 export const MailEdit: Story = { args: { kind: "mail-edit" } };

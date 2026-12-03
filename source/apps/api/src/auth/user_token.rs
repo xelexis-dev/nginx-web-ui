@@ -2,10 +2,10 @@
 use super::{
     principal::{self, UserPrincipal},
     rbac::{Action, parse_role},
+    tokens::{TokenKind, presented_kind},
 };
 use crate::{error::ApiError, request_context::RequestContext, state::AppState};
 use axum::http::{HeaderMap, StatusCode, header};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 // Select the user-token namespace before strictly validating the complete credential.
 pub fn is_user_token_request(headers: &HeaderMap) -> bool {
@@ -25,13 +25,7 @@ pub fn parse_header(headers: &HeaderMap) -> Result<&str, ApiError> {
         .ok()
         .and_then(|v| v.split_once(' '))
         .ok_or_else(ApiError::invalid_user_token)?;
-    let encoded = token
-        .strip_prefix("nwu_u_")
-        .ok_or_else(ApiError::invalid_user_token)?;
-    if !scheme.eq_ignore_ascii_case("bearer")
-        || encoded.len() != 43
-        || !URL_SAFE_NO_PAD.decode(encoded).is_ok_and(|v| v.len() == 32)
-    {
+    if !scheme.eq_ignore_ascii_case("bearer") || presented_kind(token) != Some(TokenKind::User) {
         return Err(ApiError::invalid_user_token());
     }
     Ok(token)

@@ -251,6 +251,7 @@ async fn a_new_identity_waits_for_approval_then_signs_in() {
     assert!(tx_cleared(&reply) && reply.cookie(session::COOKIE_NAME_PLAIN).is_none(), "no session before approval");
     let user = h.db.client.query_one("SELECT u.id, u.role::text, u.approved, u.email, a.display_name, a.email FROM oauth_accounts a JOIN users u ON u.id = a.user_id WHERE a.provider_id = 'kc' AND a.subject = 'alice'", &[]).await.unwrap();
     let id: String = user.get(0);
+    assert_eq!(auth_support::last_seen(&h.db, &id).await, None);
     assert_eq!((user.get::<_, String>(1).as_str(), user.get::<_, bool>(2), user.get::<_, Option<String>>(3)), ("viewer", false, None), "never matched or created by email");
     assert_eq!((user.get::<_, Option<String>>(4).as_deref(), user.get::<_, Option<String>>(5).as_deref()), (Some("Kim"), Some("kim@idp.test")));
     assert_eq!(audit_rows(&h.db.client, "account:oauth-signup").await.len(), 1);
@@ -298,6 +299,7 @@ async fn an_enrolled_oauth_user_must_still_pass_this_apps_second_factor_when_req
     let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
     let reply = send(&h.app, "GET", &callback, &cookie, None).await;
     assert_eq!(reply.location.as_deref(), Some("/"));
+    assert_eq!(auth_support::last_seen(&h.db, "u").await, None, "restricted OAuth must not record access");
     let token = reply.cookie(session::COOKIE_NAME_PLAIN).unwrap();
     let now = nwui_api::auth::principal::now_unix_ms() / 1000;
     let claims = session::decode(&token, &[auth_support::SECRET], session::COOKIE_NAME_PLAIN, now).unwrap();
@@ -360,18 +362,18 @@ async fn linking_attaches_an_identity_to_the_signed_in_user_only() {
     assert_eq!(send(&h.app, "POST", "/api/ui/v1/forms/account.startLink", "", Some("providerId=kc")).await.status, StatusCode::UNAUTHORIZED);
     let (callback, cookie) = authorize(&h, "account.startLink", &u, "bob").await;
     let reply = send(&h.app, "GET", &callback, &cookie, None).await;
-    assert_eq!(reply.location.as_deref(), Some("/account?linked=1"));
+    assert_eq!(reply.location.as_deref(), Some("/account/linked-logins?linked=1"));
     assert!(tx_cleared(&reply) && reply.cookie(session::COOKIE_NAME_PLAIN).is_none(), "the session stays as it was");
     let owner: String = h.db.client.query_one("SELECT user_id FROM oauth_accounts WHERE provider_id = 'kc' AND subject = 'bob'", &[]).await.unwrap().get(0);
     assert_eq!(owner, "u");
     assert_eq!(audit_rows(&h.db.client, "account:oauth-link").await.len(), 1);
     *h.idp.email_verified.lock().unwrap() = Some(json!(false));
     let (callback, cookie) = authorize(&h, "account.startLink", &u, "bob").await;
-    assert_eq!(send(&h.app, "GET", &callback, &cookie, None).await.location.as_deref(), Some("/account?linked=1"), "linking what is mine again is harmless");
+    assert_eq!(send(&h.app, "GET", &callback, &cookie, None).await.location.as_deref(), Some("/account/linked-logins?linked=1"), "linking what is mine again is harmless");
     assert!(!h.db.client.query_one("SELECT email_verified FROM oauth_accounts WHERE provider_id='kc' AND subject='bob'",&[]).await.unwrap().get::<_,bool>(0));
     *h.idp.email_verified.lock().unwrap() = Some(json!(true));
     let (callback,cookie)=authorize(&h,"account.startLink",&u,"bob").await;
-    assert_eq!(send(&h.app,"GET",&callback,&cookie,None).await.location.as_deref(),Some("/account?linked=1"));
+    assert_eq!(send(&h.app,"GET",&callback,&cookie,None).await.location.as_deref(),Some("/account/linked-logins?linked=1"));
     assert!(h.db.client.query_one("SELECT email_verified FROM oauth_accounts WHERE provider_id='kc' AND subject='bob'",&[]).await.unwrap().get::<_,bool>(0));
     assert_eq!(audit_rows(&h.db.client, "account:oauth-link").await.len(), 1);
 
@@ -401,7 +403,7 @@ async fn unlinking_never_removes_the_last_way_in() {
     let unlink = "/api/ui/v1/forms/account.unlink";
 
     let reply = send(&h.app, "POST", unlink, &session_cookie("pw"), Some("providerId=kc")).await;
-    assert_eq!((reply.status, &reply.body), (StatusCode::OK, &json!({"redirectTo": "/account?unlinked=1"})));
+    assert_eq!((reply.status, &reply.body), (StatusCode::OK, &json!({"redirectTo": "/account/linked-logins?unlinked=1"})));
     assert_eq!(audit_rows(&h.db.client, "account:oauth-unlink").await.len(), 1);
 
     let only = session_cookie("only");
@@ -476,14 +478,29 @@ async fn oauth_sign_in_follows_the_role_policy_and_the_users_own_enrollment() {
     };
     assert_eq!(claims_for("a").await["requires2fa"], json!(true), "the admin role policy applies to OAuth too");
 
+    assert_eq!(auth_support::last_seen(&h.db, "admin").await, None);
     let enrolled = claims_for("e").await;
+    assert_eq!(auth_support::last_seen(&h.db, "enrolled").await, None);
     assert_eq!(enrolled["requires2fa"], json!(false), "requires2fa carries policy only");
     assert_eq!(guard(enrolled.clone()).await, Err("two_factor_required".into()), "an enrolled user proves the code");
+    let secret = nwui_api::auth::totp::generate_secret();
+    let sealed = h.db.state.secrets.seal(&secret).unwrap();
+    h.db.client.execute("UPDATE users SET totp_secret=$1 WHERE id='enrolled'", &[&sealed]).await.unwrap();
+    let now = nwui_api::auth::principal::now_unix_ms();
+    let code = nwui_api::auth::totp::code_at(&nwui_api::auth::totp::decode_secret(&secret).unwrap(), now as u64);
+    let token = session::encode(&enrolled, auth_support::SECRET, session::COOKIE_NAME_PLAIN, now / 1000, 3600).unwrap();
+    let account = nwui_api::app::with_request_context(nwui_api::auth::account::router().with_state(h.db.state.clone()), None);
+    let verified = send(&account, "POST", "/api/ui/v1/forms/account.verifyTwoFactor",
+        &format!("authjs.session-token={token}"), Some(&format!("code={code}"))).await;
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.body);
+    assert!(verified.cookie(session::COOKIE_NAME_PLAIN).is_some());
+    assert!(auth_support::last_seen(&h.db, "enrolled").await.is_some());
     // Disabling 2FA later must not trap the same session in forced enrollment.
     h.db.client.execute("UPDATE users SET totp_enabled = false WHERE id = 'enrolled'", &[]).await.unwrap();
     assert_eq!(guard(enrolled).await, Ok(()));
 
     let plain = claims_for("p").await;
+    assert!(auth_support::last_seen(&h.db, "plain").await.is_some());
     assert_eq!(plain["requires2fa"], json!(false));
     assert_eq!(guard(plain).await, Ok(()), "no policy and not enrolled: nothing to ask");
 }

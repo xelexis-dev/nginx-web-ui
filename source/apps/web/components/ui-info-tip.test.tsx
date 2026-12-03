@@ -23,6 +23,14 @@ it("keeps the closed explanation in the DOM and links it to the named trigger", 
   expect(html).toContain("기존 설명");
 });
 
+it("floats the explanation out of flow, so opening it moves no other box", () => {
+  const html = renderToStaticMarkup(
+    <PageHeader title="사용자" info="기존 설명" actions={<button>새 사용자</button>} />,
+  );
+  const bubble = html.match(/<div[^>]*role="tooltip"[^>]*>/)![0];
+  expect(bubble).toMatch(/style="position:fixed;left:16px;top:16px"/);
+});
+
 it.each([false, true])(
   "merges Field info with existing hint, error and caller descriptions (%s)",
   (callback) => {

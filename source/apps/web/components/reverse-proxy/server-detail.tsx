@@ -284,19 +284,12 @@ export function ServerDetail({
           title="이 서버는 이 관리 화면 자신을 가리킵니다"
           role="status"
         >
-          그러면 요청이 nginx 를 두 번 지나{" "}
-          <strong>접속 지표에서 이 도메인의 요청 수가 약 두 배로</strong>{" "}
-          잡힙니다.{" "}
-          {configOrigin === "remote-node" ? (
-            <>노드의 사이트 설정 → 일반</>
-          ) : (
+          접속 지표에서 이 도메인의 요청 수가 두 배로 잡힙니다.{" "}
+          {configOrigin === "remote-node" ? "노드 일반 설정" : (
             <Link href="/admin/settings/general" className={linkClassName()}>
-              사이트 설정 → 일반
+              일반 설정
             </Link>
-          )}
-          의 「집계 제외 도메인」에 <code>{data.serverName}</code> 을 넣으면
-          정확해집니다. 로그·차단·설정에는 영향이 없고, 지표 집계에만
-          해당합니다.
+          )}의 「집계 제외 도메인」에 <code>{data.serverName}</code>을 넣으세요.
         </Banner>
       ) : null}
 
@@ -305,7 +298,6 @@ export function ServerDetail({
       <div className={styles.opsDetailMain}>
           <Surface
             title="설정 요약"
-            info="저장된 설정입니다. 트래픽은 접속 지표에서 봅니다."
           >
             <Facts
             columns={2}
@@ -331,7 +323,7 @@ export function ServerDetail({
           </Surface>
 
           {hasLocations ? (
-            <Surface title="경로" info="경로별 대상과 캐시 / 압축" flush>
+            <Surface title="경로" flush>
               <Table label="경로별 대상과 캐시 / 압축">
                 <thead>
                   <tr>
@@ -377,29 +369,17 @@ export function ServerDetail({
 
         <CodePane
           title="생성되는 nginx 설정"
-          info={configOrigin === "this-instance"
-            ? "이 항목의 현재 값으로 렌더된 설정입니다 — 설정 적용 시 nginx에 그대로 기록됩니다."
-            : "노드의 현재 값과 인증서 경로로 렌더된 미리보기입니다."}
-          description={
-            <>
-              {!data.enabled
-                ? " 이 서버는 비활성 상태라 적용 시 기록되지 않습니다."
-                : ""}
-              {unresolvedPaths?.length ? (
-                <div role="status" className={styles.previewHint}>
-                  이름 확인 없이 만든 미리보기입니다 — 실제 적용에서는 이 경로의
-                  결과가 달라질 수 있습니다
-                  <ul className={styles.opsTargets}>
-                    {unresolvedPaths.map((path, index) => (
-                      <li className={styles.opsTarget} key={index}>
-                        <code>{path}</code>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </>
-          }
+          description={unresolvedPaths?.length ? (
+            <div role="status" className={styles.previewHint}>
+              <ul className={styles.opsTargets}>
+                {unresolvedPaths.map((path, index) => (
+                  <li className={styles.opsTarget} key={index}>
+                    <code>{path}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : undefined}
           code={renderedConfig ?? undefined}
           error={
             previewError

@@ -1,6 +1,7 @@
 /** Safe issuance-log fields used by certificate presentation. */
 export type IssueLogEntry = { at: string; level: "info" | "error"; msg: string; detail?: unknown };
 import type { components } from "@repo/contracts";
+import { formatTime, zoneLabel } from "@repo/presentation/time";
 
 export type AcmeAccount = components["schemas"]["CertificateAcmeAccount"];
 
@@ -205,11 +206,6 @@ export function daysLeft(expiresAt: Date | null): number | null {
   return Math.floor((expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
 }
 
-/** 상세의 시각 표기(`2026-08-29 12:34:56`). 값이 없으면 `—`. */
-export function fmtInstant(d: Date | null): string {
-  return d ? d.toISOString().replace("T", " ").slice(0, 19) : "—";
-}
-
 /**
  * 화면이 보여주는 도메인 세 가지. **`string[]` 을 그대로 실어 나르지 않는 것이
  * 요점이다** — 그러면 `[0]`·`.length`·`join` 이 전부 렌더 시점의 읽기가 되어
@@ -240,9 +236,10 @@ export function toDomains(domains: readonly string[]): DomainsVM {
   };
 }
 
-/** 발급 진행 로그 한 줄 — **시각이 이미 화면 표기로 바뀐 상태**다. */
+/** 발급 진행 로그 한 줄 — **시각이 이미 설치 시간대의 화면 표기로 바뀐 상태**다. `zone` 은 그 순간의 `UTC+9`. */
 export interface IssueLogLineVM {
   at: string;
+  zone: string;
   level: "info" | "error";
   msg: string;
 }
@@ -253,15 +250,15 @@ export interface IssueLogLineVM {
  * 오류 화면이 된다(`LoadNodePageAllArgs.toViewModel` 문서의 실측). 변환이 곧
  * 읽기가 되게 옮겼다 — 패널은 이제 문자열을 찍기만 한다.
  */
-export function toIssueLogLines(entries: readonly IssueLogEntry[]): IssueLogLineVM[] {
+export function toIssueLogLines(entries: readonly IssueLogEntry[], zone: string): IssueLogLineVM[] {
   // `msg` 는 패널이 **그대로 React 자식으로** 그린다 — `at` 처럼 저절로 던지는
   // 호출이 없으니 여기서 타입을 본다. `level` 은 `=== "error"` 비교에만 쓰이고
   // (className 이 갈릴 뿐) 화면에 안 나가므로 읽지 않는다.
-  return entries.map((e, i) => ({
-    at: e.at.replace("T", " ").slice(0, 19),
-    level: e.level,
-    msg: readText(e.msg, `issueLog[${i}].msg`),
-  }));
+  return entries.map((e, i) => {
+    // 게이트웨이 API 는 `2026-08-29 12:34:56`(UTC, 표시 없음), 노드는 ISO 를 준다. 문자열이 아니면 여기서 던진다.
+    const at = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(e.at) ? e.at : `${e.at.replace(" ", "T")}Z`;
+    return { at: formatTime(at, zone), zone: zoneLabel(at, zone), level: e.level, msg: readText(e.msg, `issueLog[${i}].msg`) };
+  });
 }
 
 /**
@@ -282,9 +279,8 @@ export function toDnsRecords(records: readonly DnsChallengeRecordView[]): DnsCha
  * 노드 응답의 ISO 문자열 → `Date`. **`toViewModel` 안에서 부른다.**
  *
  * `new Date("아무거나")` 는 던지지 않고 Invalid Date 를 낸다 — 그대로 넘기면
- * 화면이 `toISOString()` 을 부르는 **렌더 도중에** RangeError 가 나고, 하드
- * 로드에서 그건 §9 카드가 아니라 일반 500 화면이 된다. 그래서 여기서 같은
- * 호출을 한 번 해 둔다.
+ * 화면의 `<Time>` 이 `—` 를 보여 어긋난 응답이 §9 카드 없이 묻힌다. 그래서
+ * 여기서 `toISOString()` 을 한 번 불러 던지게 해 둔다.
  *
  * `null` 은 계약이 정한 값이라 그대로 통과시킨다. **필드가 통째로 빠진
  * 응답은 통과하지 않는다** — `=== null` 이 아니므로 `new Date(undefined)` 가
@@ -293,7 +289,7 @@ export function toDnsRecords(records: readonly DnsChallengeRecordView[]): DnsCha
 export function readInstant(iso: string | null): Date | null {
   if (iso === null) return null;
   const at = new Date(iso);
-  at.toISOString(); // ← `fmtInstant` 가 부르는 그 호출. Invalid Date 면 여기서 던진다.
+  at.toISOString(); // Invalid Date 면 여기서 던진다(화면의 `<Time>` 은 `—` 로 숨겨 버린다).
   return at;
 }
 

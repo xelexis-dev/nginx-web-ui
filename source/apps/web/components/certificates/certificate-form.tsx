@@ -142,7 +142,6 @@ export function CertificateForm({
               className={styles.verificationChoice}
               data-wide
               aria-labelledby="certificate-verification-heading"
-              aria-describedby="cert-challenge-hint"
             >
               <SegmentedControl
                 label="검증 방식"
@@ -153,21 +152,11 @@ export function CertificateForm({
                   { value: "dns-01", label: "DNS-01 (수동 TXT)" },
                 ]}
               />
-              <div id="cert-challenge-hint" className={styles.verificationHint}>
-                {challengeType === "dns-01"
-                  ? "인증기관이 이 서버로 접속하지 않으므로 80 포트를 열 수 없는 환경에서도 발급됩니다. TXT 레코드를 직접 넣으면 갱신 때마다 다시 넣어야 하고, Cloudflare 자동 등록을 쓰면 갱신까지 자동입니다."
-                  : "인증기관이 이 서버의 80 포트로 직접 접속해 확인합니다. 도메인 DNS가 이 서버의 공인 IP를 가리키고, 80 포트가 인터넷에 열려 있어야 합니다."}
-              </div>
             </fieldset>
             {challengeType === "dns-01" ? (
               <FieldGroup
                 id="cert-dns-provider"
                 legend="TXT 자동 등록"
-                hint={
-                  dnsProvider === "cloudflare"
-                    ? "_acme-challenge TXT 를 Cloudflare API 로 등록하고 검증 후 삭제합니다. 갱신도 만료 30일 전에 자동으로 처리됩니다."
-                    : "도메인이 Cloudflare 네임서버를 쓴다면 'Cloudflare (자동)'을 고르세요."
-                }
                 wide
               >
                 <SegmentedControl
@@ -185,14 +174,6 @@ export function CertificateForm({
               <Field
                 label="Cloudflare API 토큰"
                 htmlFor="cert-dns-token"
-                hint={
-                  <>
-                    토큰은 <strong>이 인증서에만</strong> 저장됩니다 —
-                    도메인마다 Cloudflare 계정이 다를 수 있기 때문입니다. 발급을
-                    시작하기 전에 위 도메인의 zone 을 실제로 볼 수 있는지
-                    확인합니다.
-                  </>
-                }
                 wide
               >
                 <TextInput
@@ -229,7 +210,6 @@ export function CertificateForm({
             <Field
               label="별칭 (선택)"
               htmlFor="cert-alias"
-              hint="인증서 선택 목록에 별칭과 도메인을 함께 표시합니다. 발급되는 인증서 내용은 바뀌지 않습니다."
               error={state.fieldErrors?.alias}
             >
               <TextInput
@@ -260,14 +240,6 @@ export function CertificateForm({
             <Field
               label="연락 이메일 (ACME 계정)"
               htmlFor="cert-email"
-              hint={
-                <>
-                  기본값은 지금 로그인한 계정의 주소입니다. 이 주소는 인증서가
-                  아니라 ACME 계정(운영/스테이징 각각)에 붙어서, 같은 대상을
-                  쓰는 다른 인증서의 갱신 안내도 이 주소로 가게 됩니다.
-                  인증기관에 등록된 연락처가 바뀌는 것은 아닙니다.
-                </>
-              }
               error={state.fieldErrors?.email}
             >
               <TextInput

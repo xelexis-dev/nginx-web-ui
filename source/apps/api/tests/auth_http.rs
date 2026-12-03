@@ -151,11 +151,14 @@ async fn session_refresh_renews_only_below_four_hours_remaining() {
     let reply = send(&app, request("GET", "/api/ui/v1/session").header("cookie", &renewed).body(Body::empty()).unwrap()).await;
     assert_eq!(reply.status, StatusCode::OK, "the renewed cookie is a valid session");
 
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
+    auth_support::clear_last_seen(&db, "u1").await;
     // 5 h left → unchanged: no Set-Cookie, the current expiry.
     let (token, exp) = token_with(5 * 3600, 3);
     let reply = post_form(&app, path, "", Some(&format!("authjs.session-token={token}"))).await;
     assert_eq!((reply.status, reply.set_cookies.len()), (StatusCode::OK, 0));
     assert_eq!(reply.body["expires"], iso(exp));
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
 }
 
 #[tokio::test]
@@ -305,6 +308,7 @@ async fn login_sets_the_session_cookie_that_the_session_route_accepts() {
     let expired: Vec<&str> = reply.set_cookies.iter().filter(|c| c.contains("Max-Age=0")).map(|c| c.split('=').next().unwrap()).collect();
     assert_eq!(expired, ["authjs.session-token.0", "authjs.session-token.1"], "stale chunks are expired");
 
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
     let audit = audit_rows(&db.client, "login").await;
     assert_eq!((audit.len(), audit[0].get::<_, Option<String>>("actor_id").as_deref()), (1, Some("u1")));
 
@@ -579,6 +583,7 @@ async fn q3r1_legacy_session_starts_its_age_at_first_refresh_not_old_iat() {
     assert!((claims["authTime"].as_i64().unwrap()-now).abs()<=2);
     assert_eq!(claims["sessionId"], "legacy-jti");
     assert_ne!(claims["jti"], "legacy-jti");
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
 }
 
 
@@ -691,4 +696,160 @@ async fn restore_acknowledgement_is_epoch_bound_idempotent_and_leaves_schedule_o
     assert!(row.get::<_,bool>(1));
     assert!(!row.get::<_,bool>(2));
     assert!(db.client.execute("UPDATE backup_settings SET enabled=true",&[]).await.is_err());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn last_seen_tail_refresh_and_restricted_refresh() {
+    let db = test_db().await;
+    insert_user(&db.client, UserRow::default(), None).await;
+    let app = app(&db);
+    let now = nwui_api::auth::principal::now_unix_ms() / 1000;
+    let boundary = now / session::RENEW_BELOW_SECS * session::RENEW_BELOW_SECS;
+    let lifetime_left = 1800;
+    let tail_cookie = |issued, restricted| {
+        let auth_time = now - session::AUTH_MAX_AGE_SECS + lifetime_left;
+        let claims = json!({"id":"u1","sv":3,"authTime":auth_time,"requires2fa":restricted});
+        let token = session::encode(claims.as_object().unwrap(), auth_support::SECRET, session::COOKIE_NAME_PLAIN, issued, now + lifetime_left - issued).unwrap();
+        format!("authjs.session-token={token}")
+    };
+    let path = "/api/ui/v1/session/refresh";
+    let restricted = post_form(&app, path, "", Some(&tail_cookie(boundary - 1, true))).await;
+    assert_eq!(restricted.status, StatusCode::OK);
+    assert!(!restricted.set_cookies.is_empty());
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
+
+    let first = post_form(&app, path, "", Some(&tail_cookie(boundary - 1, false))).await;
+    assert_eq!(first.status, StatusCode::OK);
+    let renewed = stored_cookie(&first.set_cookies);
+    let recorded = auth_support::last_seen(&db, "u1").await.unwrap();
+    let second = post_form(&app, path, "", Some(&renewed)).await;
+    assert_eq!(second.status, StatusCode::OK);
+    assert!(!second.set_cookies.is_empty(), "the absolute lifetime still caps renewals");
+    assert_eq!(auth_support::last_seen(&db, "u1").await, Some(recorded));
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn last_seen_lock_is_bounded_and_does_not_leak_connection_settings() {
+    use std::time::{Duration, Instant};
+
+    let db = auth_support::test_db_with(&[("API_DB_POOL_SIZE", "1")]).await;
+    insert_user(&db.client, UserRow::default(), Some(&bcrypt::hash(PASSWORD, 4).unwrap())).await;
+    let app = app(&db);
+    let settings = "SELECT pg_backend_pid(), current_setting('lock_timeout'), current_setting('statement_timeout')";
+    let pool_settings = |row: tokio_postgres::Row| (row.get::<_, i32>(0), row.get::<_, String>(1), row.get::<_, String>(2));
+    let baseline = {
+        let client = db.state.db.get().await.unwrap();
+        pool_settings(client.query_one(settings, &[]).await.unwrap())
+    };
+    db.client.batch_execute("BEGIN; SELECT id FROM users WHERE id='u1' FOR SHARE").await.unwrap();
+    let (token, _) = token_with(3600, 3);
+    let cookie = format!("authjs.session-token={token}");
+    let password = login_body("u1@example.test", PASSWORD);
+    for (path, body, cookie) in [
+        ("/api/ui/v1/forms/login.loginAction", password.as_str(), None),
+        ("/api/ui/v1/session/refresh", "", Some(cookie.as_str())),
+    ] {
+        let start = Instant::now();
+        let reply = tokio::time::timeout(Duration::from_secs(2), post_form(&app, path, body, cookie))
+            .await.expect("the held row lock must not delay the response beyond the write deadline");
+        assert_eq!(reply.status, StatusCode::OK);
+        assert!(!stored_cookie(&reply.set_cookies).is_empty());
+        assert!(start.elapsed() >= Duration::from_millis(400), "exercise the lock timeout on {path}");
+        assert_eq!(auth_support::last_seen(&db, "u1").await, None);
+        let client = db.state.db.get().await.unwrap();
+        assert_eq!(pool_settings(client.query_one(settings, &[]).await.unwrap()), baseline);
+    }
+    db.client.batch_execute("ROLLBACK").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn last_seen_refresh_skips_a_pool_exhausted_after_authentication() {
+    use std::time::Duration;
+
+    let db = auth_support::test_db_with(&[("API_DB_POOL_SIZE", "1")]).await;
+    insert_user(&db.client, UserRow::default(), None).await;
+    let held = db.state.db.get().await.unwrap();
+    let (token, _) = token_with(3600, 3);
+    let router = app(&db);
+    let refresh = tokio::spawn(async move {
+        post_form(&router, "/api/ui/v1/session/refresh", "", Some(&format!("authjs.session-token={token}"))).await
+    });
+    let pool = &db.state.db;
+    let wait_for = |waiting| async move {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while pool.status().waiting < waiting {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+    };
+    wait_for(1).await;
+    let pool = db.state.db.clone();
+    let next = tokio::spawn(async move { pool.get().await.unwrap() });
+    wait_for(2).await;
+    drop(held);
+    let next = next.await.unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(1), refresh)
+        .await.expect("refresh must not wait for the pool's default timeout").unwrap();
+    assert_eq!(reply.status, StatusCode::OK);
+    assert!(!stored_cookie(&reply.set_cookies).is_empty());
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
+    drop(next);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn last_seen_failure_is_best_effort_but_login_audit_is_mandatory() {
+    let db = test_db().await;
+    insert_user(&db.client, UserRow::default(), Some(&bcrypt::hash(PASSWORD, 4).unwrap())).await;
+    let app = app(&db);
+    let form = login_body("u1@example.test", PASSWORD);
+    let path = "/api/ui/v1/forms/login.loginAction";
+    db.client.batch_execute("ALTER TABLE audit_logs ADD CONSTRAINT reject_login CHECK(action <> 'login')").await.unwrap();
+    let failed = post_form(&app, path, &form, None).await;
+    assert_ne!(failed.status, StatusCode::OK);
+    assert!(failed.set_cookies.is_empty());
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
+
+    db.client.batch_execute("ALTER TABLE audit_logs DROP CONSTRAINT reject_login;
+        ALTER TABLE users ADD CONSTRAINT reject_last_seen CHECK(last_seen_at IS NULL)").await.unwrap();
+    let issued = post_form(&app, path, &form, None).await;
+    assert_eq!(issued.body["redirectTo"], "/");
+    assert!(!stored_cookie(&issued.set_cookies).is_empty());
+    assert_eq!(audit_rows(&db.client, "login").await.len(), 1);
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn last_seen_older_writer_cannot_overwrite_a_concurrent_newer_value() {
+    use std::time::Duration;
+
+    let db = test_db().await;
+    insert_user(&db.client, UserRow::default(), None).await;
+    db.client.batch_execute("BEGIN; SELECT id FROM users WHERE id='u1' FOR NO KEY UPDATE").await.unwrap();
+    let (token, _) = token_with(3600, 3);
+    let router = app(&db);
+    let refresh = tokio::spawn(async move {
+        post_form(&router, "/api/ui/v1/session/refresh", "", Some(&format!("authjs.session-token={token}"))).await
+    });
+    let observer = db.state.db.get().await.unwrap();
+    tokio::time::timeout(Duration::from_millis(400), async {
+        loop {
+            let waiting: bool = observer.query_one(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                    AND wait_event_type='Lock' AND query LIKE 'UPDATE users SET last_seen_at%')", &[],
+            ).await.unwrap().get(0);
+            if waiting { break; }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.expect("refresh reached its timestamp update");
+    let newer = db.client.query_one("UPDATE users SET last_seen_at=clock_timestamp() WHERE id='u1' RETURNING last_seen_at", &[]).await.unwrap().get(0);
+    db.client.batch_execute("COMMIT").await.unwrap();
+    let issued = refresh.await.unwrap();
+    assert_eq!(issued.status, StatusCode::OK);
+    assert!(!stored_cookie(&issued.set_cookies).is_empty());
+    assert_eq!(auth_support::last_seen(&db, "u1").await, Some(newer));
 }

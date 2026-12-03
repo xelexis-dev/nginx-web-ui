@@ -309,6 +309,7 @@ export function AppShell({
             variant="ghost"
             size="sm"
             label={collapsed ? "메뉴 펼치기" : "메뉴 접기"}
+            aria-controls={sidebarId}
             aria-expanded={!collapsed}
             onClick={toggleCollapsed}
           >

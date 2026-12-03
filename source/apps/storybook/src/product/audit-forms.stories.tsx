@@ -7,7 +7,7 @@ import { ProviderForm } from "@/app/admin/oauth/provider-form";
 import { NodeEditForm } from "@/app/(node)/nodes/[id]/edit/node-edit-form";
 import { CancelIssuanceButton } from "@/components/certificates/cancel-button";
 import { NodeErrorCard } from "@/components/node-error";
-import { formatAuditTime } from "@/components/audit/audit-list";
+import { Time } from "@/components/time/time";
 import type { NodeActionState } from "@/lib/node-action-state";
 import { productFrame, productViewports } from "./frame";
 import layout from "@/components/page-layout.module.css";
@@ -22,8 +22,8 @@ function AuditForms({kind}:{kind:"stream"|"upstream"|"provider"|"provider-edit"|
     {kind==="provider"?<ProviderForm mode="create"/>:null}
     {kind==="provider-edit"?<ProviderForm mode="edit" defaults={{id:"oidc",name:"OIDC",issuer:"https://issuer.example.test",clientId:"client",scope:"openid email profile",sortOrder:0,enabled:true}}/>:null}
     {kind==="node"?<NodeEditForm id="n1" defaults={{name:"운영 노드",baseUrl:"https://node.example.test",allowInsecureTls:false}} tokenRole="admin" registeredGatewayName="게이트웨이"/>:null}
-    {kind.startsWith("certificate")?<CertificateEditForm id="c1" action={reject} cancelHref="/certificates/c1" defaults={{domains:["app.example.test"],alias:"운영 인증서",email:"ops@example.test",staging:false,challengeType:"http-01",dnsProvider:""}} isIssued hasStoredToken={kind==="certificate-stored"}/>:null}
-    {kind==="errors"?<><NodeErrorCard failure={{kind:"node_error",message:"정해진 시간 안에 응답이 없습니다. 목록에서 결과를 먼저 확인하세요."}} nodeId="n1" retryHref="/nodes/n1/history" listHref="/nodes/n1/history"/><CancelIssuanceButton cancelPath="/__preview__/cancel"/><Facts items={[{term:"마지막 적용",value:formatAuditTime(new Date("2026-10-25T01:00:00Z"))}]}/></>:null}
+    {kind.startsWith("certificate")?<CertificateEditForm id="c1" action={reject} cancelHref="/certificates/c1" defaults={{domains:["app.example.test"],alias:"운영 인증서",email:"ops@example.test",staging:false,challengeType:"http-01",dnsProvider:""}} hasStoredToken={kind==="certificate-stored"}/>:null}
+    {kind==="errors"?<><NodeErrorCard failure={{kind:"node_error",message:"정해진 시간 안에 응답이 없습니다. 목록에서 결과를 먼저 확인하세요."}} nodeId="n1" retryHref="/nodes/n1/history" listHref="/nodes/n1/history"/><CancelIssuanceButton cancelPath="/__preview__/cancel"/><Facts items={[{term:"마지막 적용",value:<Time value="2026-10-25T01:00:00Z"/>}]}/></>:null}
   </section>;
 }
 const meta={id:"product-audit-forms",title:"Product/오류 후 입력 유지",component:AuditForms,tags:["!autodocs"],parameters:{layout:"fullscreen",viewport:{options:productViewports}},decorators:[productFrame(()=>({path:"/stream/s1/edit",label:"입력 확인",role:"admin"}))],args:{kind:"stream"}} satisfies Meta<typeof AuditForms>;

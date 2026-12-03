@@ -731,6 +731,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_mailRecipients_create"];
         delete?: never;
@@ -755,6 +757,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_mailRecipients_delete"];
         delete?: never;
@@ -779,6 +783,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_mailRecipients_test"];
         delete?: never;
@@ -803,6 +809,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_mailRecipients_update"];
         delete?: never;
@@ -907,6 +915,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_pending_approve"];
         delete?: never;
@@ -931,6 +941,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_pending_reject"];
         delete?: never;
@@ -995,6 +1007,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_settings_updateMetrics"];
         delete?: never;
@@ -1179,6 +1193,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_users_toggle"];
         delete?: never;
@@ -1203,6 +1219,8 @@ export interface paths {
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_admin_users_updateRole"];
         delete?: never;
@@ -1672,7 +1690,7 @@ export interface paths {
          *
          *     Use serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.
          *
-         *     A runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.
+         *     For a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.
          *
          *     Required ordered arguments: nodeId (ID from the gateway node list).
          *
@@ -2118,7 +2136,7 @@ export interface paths {
          *
          *     An update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list to identify the server, GET the corresponding /reverse-proxy/<id>/edit view for its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict.
          *
-         *     A runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.
+         *     For a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.
          *
          *     Required ordered arguments: nodeId (ID from the gateway node list).
          *
@@ -2283,6 +2301,8 @@ export interface paths {
          *     No form fields are required apart from any arguments specified above.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *
+         *     For user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.
          */
         post: operations["form_notifications_markSeen"];
         delete?: never;
@@ -2306,7 +2326,7 @@ export interface paths {
          *
          *     Use serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.
          *
-         *     A runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.
+         *     For a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.
          *
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
@@ -2382,7 +2402,7 @@ export interface paths {
          *
          *     An update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list to identify the server, GET the corresponding /reverse-proxy/<id>/edit view for its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict.
          *
-         *     A runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.
+         *     For a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.
          *
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
@@ -4041,6 +4061,8 @@ export interface components {
             hasPassword: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            lastSeenAt: string | null;
             totpEnabled: boolean;
         };
         AdminUserListItem: {
@@ -4052,6 +4074,8 @@ export interface components {
             hasPassword: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            lastSeenAt: string | null;
             displayName: string | null;
             providers: string[];
         };

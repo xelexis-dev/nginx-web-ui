@@ -287,15 +287,15 @@ fn fold(next: &JournalV1) -> Option<JournalV1> {
 }
 
 pub struct Journal { root: PathBuf, state: JournalV1 }
-/// In-memory only: old N2 records were discarded in this run and have not changed since.
-pub(crate) struct RolloverDiscarded {attempt_id:String,last_seq:u64}
 /// Frozen command fields; the private binding is in-memory only, never journal data.
+#[cfg(test)]
 #[derive(Clone,Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub(crate) struct RestorePg15Data {
     backup_id:String,generation:String,discard_id:String,
     #[serde(skip)] selector_sha256:String,
 }
+#[cfg(test)]
 impl RestorePg15Data {
     /// Bind the intended canonical selector BEFORE publishing it; never bind a reread file.
     pub(crate) fn bind(backup_id:&str,generation:&str,discard_id:&str,selector:&super::selector::Selector)->Result<Self,StepError> {
@@ -416,6 +416,7 @@ impl Journal {
         Self::begin_labeled(a_root,locks,branch,candidate,attempt_id,None)
     }
     /// Consume the initial upgrade label in the first durable frame, never in a second write.
+    #[cfg(test)]
     pub(crate) fn begin_upgrade(a_root:&Path,locks:&StorageLocks,candidate:Candidate,label:Option<&str>)->Result<Self,StepError>{
         Self::begin_labeled(a_root,locks,Branch::Upgrade,candidate,uuid::Uuid::new_v4().to_string(),label)
     }
@@ -458,36 +459,8 @@ impl Journal {
         next.records.push(Record {seq:self.next_seq()?,step:Step::Handoff,state:if state==Handoff::Intent{StepState::Intent}else{StepState::Done},at:chrono::Utc::now().to_rfc3339(),data:Some(serde_json::json!({"bootIdentity":boot_identity}))});
         self.commit(next)
     }
-    /// The rollover owner completes admission, settled-path checks and N2 discard first.
-    /// This is one slot-pool commit; no archived journal or second authority file exists.
-    pub(crate) async fn discard_for_rollover(&mut self,roots:&crate::db_upgrade::layout::Roots,locks:&StorageLocks)->Result<RolloverDiscarded,StepError> {
-        if !locks.holds_d() || !locks.matches_roots(&roots.db,&roots.app) || !self.belongs_to(&roots.app)
-            || matches!(self.state.outcome,Outcome::Upgrading|Outcome::Pg17|Outcome::ActivationFailed|Outcome::RestoreIncomplete)
-            || !moves_done(&self.state.moves) || !commands_settled(&self.state.records) {return Err(invalid());}
-        let prepared=crate::nonroot::prepared_from_journal(self).unwrap_or(crate::nonroot::Prepared{payload:None,key_receipt:None});
-        crate::nonroot::discard(prepared,self).await?;
-        Ok(RolloverDiscarded{attempt_id:self.state.attempt_id.clone(),last_seq:self.next_seq()?.saturating_sub(1)})
-    }
-    pub(crate) fn replace_attempt_locked(&mut self,roots:&crate::db_upgrade::layout::Roots,locks:&StorageLocks,next:JournalV1,discarded:RolloverDiscarded)->Result<(),StepError> {
-        if discarded.attempt_id!=self.state.attempt_id || discarded.last_seq!=self.next_seq()?.saturating_sub(1)
-            || !locks.holds_d() || !locks.matches_roots(&roots.db,&roots.app) || !self.belongs_to(&roots.app) || self.state.branch!=Branch::Upgrade
-            || matches!(self.state.outcome,Outcome::Upgrading|Outcome::Pg17|Outcome::ActivationFailed|Outcome::RestoreIncomplete)
-            || !moves_done(&self.state.moves) || !commands_settled(&self.state.records)
-            || next.version!=1 || next.attempt_id==self.state.attempt_id || !super::types::canonical_generation(&next.attempt_id)
-            || uuid::Uuid::parse_str(&next.attempt_id).is_err()
-            || uuid::Uuid::parse_str(&next.attempt_id).is_ok_and(|v|v.get_version()!=Some(uuid::Version::Random))
-            || next.branch!=Branch::Upgrade || next.outcome!=Outcome::Upgrading || next.handoff!=Handoff::None || !next.moves.is_empty()
-            || next.records.len()!=2 || next.records[0].seq!=1 || next.records[0].step!=Step::P0 || next.records[0].state!=StepState::Done || next.records[0].data.is_some()
-            || next.records[1].seq!=2 || next.records[1].step!=Step::P0b || next.records[1].state!=StepState::Intent || next.records[1].data.is_some()
-            || next.previous.first().is_none_or(|p|p.attempt_id!=self.state.attempt_id || p.outcome!=self.state.outcome || p.candidate!=self.state.candidate)
-            || next.previous[0].last_failure!=last_attempt_failure(&self.state.records)
-            || next.retry.interruptions!=self.state.retry.interruptions || next.retry.backoff_until!=self.state.retry.backoff_until
-            || !next.retry.consumed_labels.starts_with(&self.state.retry.consumed_labels) || next.retry.consumed_labels.len()>self.state.retry.consumed_labels.len()+1
-            || next.retry.consumed_labels.len()>self.state.retry.consumed_labels.len() && next.retry.consumed_labels.last().is_some_and(|label|self.state.retry.consumed_labels.contains(label))
-            || self.state.previous.iter().filter(|p|p.discard_id.is_some()).any(|p|!next.previous.contains(p)) {return Err(invalid());}
-        self.commit(next)
-    }
     /// A.25(g): finish only the fully restored, hash-bound offline command in one frame.
+    #[cfg(test)]
     pub(crate) fn finish_restore_pg15(&mut self,roots:&crate::db_upgrade::layout::Roots,locks:&StorageLocks,data:&RestorePg15Data)->Result<(),StepError> {
         use std::os::fd::AsRawFd;
         if !locks.matches_roots(&roots.db,&roots.app) || !self.belongs_to(&roots.app) || self.state.branch!=Branch::Upgrade
@@ -546,6 +519,7 @@ impl Journal {
         let seq=next.records.iter().map(|r|r.seq).chain(next.moves.iter().map(|m|m.seq)).max().unwrap_or(0).checked_add(1).ok_or_else(invalid)?;
         next.records.push(Record{seq,step:Step::P5Publish,state:StepState::Done,at:chrono::Utc::now().to_rfc3339(),data:Some(data)});Ok(())
     }
+    #[cfg(test)]
     pub fn record_move(&mut self, m: MoveRecord) -> Result<(), StepError> {
         if !safe_move(&m) { return Err(invalid()); }
         let mut next=self.state.clone(); next.moves.push(JournalMove { seq:self.next_seq()?, record:m }); self.commit(next)
@@ -553,29 +527,6 @@ impl Journal {
     pub fn set_outcome(&mut self, o: Outcome) -> Result<(), StepError> {
         if failure_outcome(o) && last_attempt_failure(&self.state.records).is_none() {return Err(invalid());}
         let mut next=self.state.clone(); next.outcome=o; self.commit(next)
-    }
-    /// Persist the failing step first; a crash can retain Upgrading, never an unexplained refusal.
-    pub(crate) fn restore_cleanup_ready(&self)->Result<(),StepError> {
-        let event=|name:&str,field:&str|self.state.records.iter().filter(|r|r.step==Step::RRestore && r.state==StepState::Done && r.data.as_ref().is_some_and(|d|d.get("recoveryEvent").and_then(|v|v.as_str())==Some(name) && d.get(field).and_then(|v|v.as_str())==Some(self.state.attempt_id.as_str()))).map(|r|r.seq).max();
-        if self.state.branch!=Branch::Upgrade || self.state.handoff!=Handoff::None || !matches!(self.state.outcome,Outcome::Upgrading|Outcome::RestoreIncomplete|Outcome::Restored)
-            || last_attempt_failure(&self.state.records).is_none() || !moves_done(&self.state.moves) || !commands_settled(&self.state.records)
-            || self.state.records.iter().any(|r|r.step==Step::P5Commit && r.state==StepState::Done && r.data.is_none())
-            || event("entries-verified","backupId").is_none() || event("key-discard-done","attemptId").is_none()
-            || self.state.records.iter().filter(|r|r.step==Step::S4Prepare).any(|r|r.seq>=event("entries-verified","backupId").unwrap_or(0) || r.seq>=event("key-discard-done","attemptId").unwrap_or(0))
-            || !self.state.records.iter().any(|r|r.step==Step::RRestore && r.state==StepState::Intent && r.data.as_ref().is_some_and(|d|d.get("recoveryEvent").and_then(|v|v.as_str())==Some("restore-marker-intent") && d.get("backupId").and_then(|v|v.as_str())==Some(self.state.attempt_id.as_str()))) {return Err(invalid());}Ok(())
-    }
-    pub(crate) fn restore_completion_ready(&self)->Result<(),StepError> {
-        self.restore_cleanup_ready()?;
-        if !self.state.records.iter().any(|r|r.step==Step::RRestore && r.state==StepState::Done && r.data.as_ref().is_some_and(|d|d.get("recoveryEvent").and_then(|v|v.as_str())==Some("work-discarded") && d.get("attemptId").and_then(|v|v.as_str())==Some(self.state.attempt_id.as_str()))) {return Err(invalid());}Ok(())
-    }
-    /// Caller has verified restored bytes and fsynced the last marker removal under A+D.
-    /// One frame prevents a crash from asking the now-consumed backup to restore again.
-    pub(crate) fn complete_precommit_restore(&mut self,identity:Option<&str>)->Result<(),StepError> {
-        let identity=identity.ok_or_else(||StepError{code:"verification_failed",message:"이 실행의 식별자를 확인하지 못해 시작 알림을 보류했습니다.",detail:Some("boot_identity".into())})?;
-        self.restore_completion_ready()?;
-        if !self.state.records.iter().any(|r|r.step==Step::RRestore && r.state==StepState::Intent && r.data.as_ref().is_some_and(|d|d.get("recoveryEvent").and_then(|v|v.as_str())==Some("restore-finish-intent") && d.get("backupId").and_then(|v|v.as_str())==Some(self.state.attempt_id.as_str()))) {return Err(invalid());}
-        if self.state.outcome==Outcome::Restored {return if self.state.records.iter().rev().find(|r|r.step==Step::RRestore).is_some_and(|r|r.state==StepState::Done && r.data.is_none()) && super::refusal::outcome(&self.state,identity)==Some(Outcome::Restored){Ok(())}else{Err(invalid())};}
-        let mut next=self.state.clone();next.records.push(Record{seq:self.next_seq()?,step:Step::RRestore,state:StepState::Done,at:chrono::Utc::now().to_rfc3339(),data:None});next.outcome=Outcome::Restored;Self::restore_receipt(&mut next,identity)?;self.commit(next)
     }
     pub(crate) fn fail_attempt(&mut self,step:Step,error:&StepError,outcome:Outcome,now:chrono::DateTime<chrono::Utc>)->Result<(),StepError> {
         self.fail_attempt_with_identity(step,error,outcome,now,None)
@@ -698,6 +649,7 @@ impl Journal {
         self.retry(||sync_dir(&slots))
     }
     /// The verified streaming payload uses a preallocated, journal-owned temporary inode.
+    #[cfg(test)]
     pub(crate) fn publish_backup_stream(&self,locks:&StorageLocks,header:&super::backup_format::Header,mut fill:impl FnMut(&mut File)->Result<super::backup_format::Summary,StepError>)->Result<super::backup_format::Summary,StepError> {
         if self.state.branch!=Branch::Upgrade || !locks.holds_d() || !locks.matches_app(self.root.parent().ok_or_else(invalid)?)
             || header.backup_id!=self.state.attempt_id || !header.valid() {return Err(invalid());}
@@ -719,6 +671,7 @@ impl Journal {
         self.retry(||fs::rename(&path,&destination))?;self.retry(||sync_dir(&slots))?;self.finish_backup_publication()?;
         Ok(summary)
     }
+    #[cfg(test)]
     pub(crate) fn finish_backup_publication(&self)->Result<(),StepError> {self.retry(||sync_dir(&self.root))?;self.refill_slots()}
     pub(crate) fn pre_pool(&self)->Result<bool,StepError>{
         files::real_path(&self.root).map_err(|_|write_failed())?;
@@ -890,55 +843,12 @@ mod storage_tests {
             assert_eq!(fs::read(app.join(".nwui-auto/journal-v1.json")).unwrap(),before);
         }
     }
-    #[tokio::test]
-    async fn w1_journal_rollover_never_folds_an_unfinished_operator_command() {
-        for step in [Step::CmdRestorePg15,Step::CmdRemoveBackup,Step::CmdRemoveDiscarded] {
-            for completion in [StepState::Done,StepState::Failed{code:"io_error".into()}] {
-                let (_t,app,locks,mut j)=fixture(Branch::Upgrade);let roots=fixture_roots(&app);j.set_outcome(Outcome::Restored).unwrap();
-                let next=rollover_frame(&j);let proof=j.discard_for_rollover(&roots,&locks).await.unwrap();
-                j.record(step,StepState::Intent,None).unwrap();
-                assert!(j.discard_for_rollover(&roots,&locks).await.is_err());
-                let current_proof=RolloverDiscarded{attempt_id:proof.attempt_id,last_seq:j.next_seq().unwrap()-1};
-                assert!(j.replace_attempt_locked(&roots,&locks,next,current_proof).is_err());
-                let failed=matches!(completion,StepState::Failed{..});j.record(step,completion,None).unwrap();
-                if failed{assert!(j.discard_for_rollover(&roots,&locks).await.is_err());j.record(step,StepState::Done,None).unwrap();}
-                let next=rollover_frame(&j);let proof=j.discard_for_rollover(&roots,&locks).await.unwrap();
-                j.replace_attempt_locked(&roots,&locks,next,proof).unwrap();assert!(j.load().moves.is_empty());
-            }
-        }
-    }
-    #[tokio::test]
-    async fn w1_journal_rollover_latest_completed_move_pair_passes_both_api_guards() {
-        let (_t,app,locks,mut j)=fixture(Branch::Upgrade);let roots=fixture_roots(&app);
-        for state in [StepState::Intent,StepState::Done] {j.record_move(MoveRecord{phase:MovePhase::Restore,entry:"base".into(),from:"BK".into(),to:"L".into(),state}).unwrap();}
-        j.set_outcome(Outcome::Restored).unwrap();assert!(moves_done(&j.load().moves));let next=rollover_frame(&j);let proof=j.discard_for_rollover(&roots,&locks).await.unwrap();j.replace_attempt_locked(&roots,&locks,next,proof).unwrap();assert!(j.load().moves.is_empty());
-    }
-    #[tokio::test]
-    async fn w1_journal_rollover_unmatched_move_tuple_refuses_both_api_guards() {
-        let (_t,app,locks,mut j)=fixture(Branch::Upgrade);let roots=fixture_roots(&app);j.set_outcome(Outcome::Restored).unwrap();let next=rollover_frame(&j);let proof=j.discard_for_rollover(&roots,&locks).await.unwrap();
-        for state in [StepState::Intent,StepState::Done] {j.record_move(MoveRecord{phase:MovePhase::Restore,entry:"base".into(),from:"BK".into(),to:"L".into(),state}).unwrap();}
-        j.record_move(MoveRecord{phase:MovePhase::SetAside,entry:"base".into(),from:"L".into(),to:"W".into(),state:StepState::Intent}).unwrap();assert!(!moves_done(&j.load().moves));
-        assert!(j.discard_for_rollover(&roots,&locks).await.is_err());let proof=RolloverDiscarded{attempt_id:proof.attempt_id,last_seq:j.next_seq().unwrap()-1};let before=fs::read(app.join(".nwui-auto/journal-v1.json")).unwrap();assert!(j.replace_attempt_locked(&roots,&locks,next,proof).is_err());assert_eq!(fs::read(app.join(".nwui-auto/journal-v1.json")).unwrap(),before);
-    }
     #[test]
     fn w1_journal_previous_last_failure_excludes_every_operator_command_step() {
         let (_t,_app,_locks,mut j)=fixture(Branch::Upgrade);j.record_retry_failure(Step::P2Preflight,"ledger_unknown",chrono::Utc::now()).unwrap();
         for step in [Step::CmdRestorePg15,Step::CmdRemoveBackup,Step::CmdRemoveDiscarded] {j.record(step,StepState::Failed{code:"invalid_arguments".into()},None).unwrap();}
         let mut next=rollover_frame(&j);assert_eq!(next.previous[0].last_failure.as_ref().unwrap().step,Step::P2Preflight);next.validate().unwrap();
         for step in [Step::CmdRestorePg15,Step::CmdRemoveBackup,Step::CmdRemoveDiscarded] {next.previous[0].last_failure=Some(PreviousFailure{step,code:"invalid_arguments".into()});assert!(next.validate().is_err());}
-    }
-    #[tokio::test]
-    async fn w1_journal_rollover_installer_replaces_old_records_and_preserves_retry_and_previous() {
-        let (_t,app,locks,mut j)=fixture(Branch::Upgrade);let roots=fixture_roots(&app);j.record(Step::P1Backup,StepState::Done,None).unwrap();j.record_retry_failure(Step::P2Preflight,"ledger_unknown",chrono::Utc::now()).unwrap();j.set_outcome(Outcome::Restored).unwrap();
-        let old_id=j.load().attempt_id.clone();let mut next=rollover_frame(&j);next.retry.consumed_labels.push("once".into());let new_id=next.attempt_id.clone();
-        let proof=j.discard_for_rollover(&roots,&locks).await.unwrap();j.replace_attempt_locked(&roots,&locks,next,proof).unwrap();let opened=Journal::open(&app,&locks).unwrap();assert_eq!(opened.load().attempt_id,new_id);assert_eq!(opened.load().previous[0].attempt_id,old_id);assert_eq!(opened.load().records.len(),2);assert!(!opened.load().records.iter().any(|r|r.step==Step::P1Backup));assert_eq!(opened.load().retry.consumed_labels,["once"]);
-    }
-    #[tokio::test]
-    async fn w1_journal_rollover_installer_rejects_stale_discard_proof_and_nonfresh_frames() {
-        for change in ["stale","records","id","retry","previous"] {let (_t,app,locks,mut j)=fixture(Branch::Upgrade);let roots=fixture_roots(&app);j.set_outcome(Outcome::Restored).unwrap();let mut next=rollover_frame(&j);let proof=j.discard_for_rollover(&roots,&locks).await.unwrap();
-            match change {"stale"=>j.record(Step::P0,StepState::Done,None).unwrap(),"records"=>next.records.push(Record{seq:3,step:Step::P1Backup,state:StepState::Done,at:"2026-10-28T00:00:00Z".into(),data:None}),"id"=>next.attempt_id=j.load().attempt_id.clone(),"retry"=>next.retry.interruptions+=1,_=>next.previous.clear()};
-            let before=fs::read(app.join(".nwui-auto/journal-v1.json")).unwrap();assert!(j.replace_attempt_locked(&roots,&locks,next,proof).is_err());assert_eq!(fs::read(app.join(".nwui-auto/journal-v1.json")).unwrap(),before);
-        }
     }
     #[test]
     fn w1_journal_previous_default_and_bounds_preserve_v1_compatibility() {

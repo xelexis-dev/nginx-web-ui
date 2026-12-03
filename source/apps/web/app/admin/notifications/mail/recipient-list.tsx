@@ -1,11 +1,10 @@
-import { formatServerTime } from "@/lib/format-time";
+import { Time, ZoneLabel } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
   Facts,
   StatusBadge,
   Banner,
-  linkClassName,
   EmptyState,
   Surface,
   buttonClassName,
@@ -35,15 +34,11 @@ export function RecipientListView({
   recipients: MailRecipientRow[];
   mailer: SmtpView["readiness"];
 }) {
+  const attempts = recipients.map((recipient) => recipient.lastAttemptAt);
   return (
     <section className={layout.page}>
       <PageHeader
         title={<>메일</>}
-        info={
-          <>
-            인증서 알림을 받을 주소를 등록합니다. 주소마다 받을 사건을 고릅니다.
-          </>
-        }
         actions={
           <>
             {" "}
@@ -66,14 +61,7 @@ export function RecipientListView({
             <>SMTP 가 준비되지 않아 메일이 나가지 않습니다 — {mailer.message}</>
           }
           role="alert"
-        >
-          <p className={styles.hint}>
-            <Link href="/admin/settings/smtp" className={linkClassName()}>
-              SMTP 설정
-            </Link>
-            을 마치면 등록해 둔 수신처가 그대로 동작합니다.
-          </p>
-        </Banner>
+        />
       ) : null}
 
       <Facts
@@ -95,7 +83,7 @@ export function RecipientListView({
               <Th>사건</Th>
               <Th>상태</Th>
               {/* 실제 알림 발송만 기록한다 — 테스트 발송은 여기 남지 않는다(상세 참조). */}
-              <Th>마지막 알림</Th>
+              <Th>마지막 알림<ZoneLabel values={attempts} /></Th>
             </Tr>
           </thead>
           <tbody>
@@ -106,8 +94,7 @@ export function RecipientListView({
                     description={
                       <>
                         {" "}
-                        등록된 수신처가 없습니다. 인증서 만기 안내를 받을 주소를
-                        추가하세요.{" "}
+                        등록된 수신처가 없습니다.{" "}
                       </>
                     }
                   />
@@ -148,12 +135,12 @@ export function RecipientListView({
                     ) : recipient.lastError ? (
                       <StatusBadge tone={"error"} size="sm">
                         실패 ·{" "}
-                        {formatServerTime(new Date(recipient.lastAttemptAt))}
+                        <Time value={recipient.lastAttemptAt} column={attempts} />
                       </StatusBadge>
                     ) : (
                       <span>
                         성공 ·{" "}
-                        {formatServerTime(new Date(recipient.lastAttemptAt))}
+                        <Time value={recipient.lastAttemptAt} column={attempts} />
                       </span>
                     )}
                   </Td>

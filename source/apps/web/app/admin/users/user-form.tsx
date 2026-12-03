@@ -54,10 +54,6 @@ export function UserForm() {
         }}
       />
       <FormStack>
-        <Banner
-          tone="info"
-          title={<>이메일, 비밀번호, 역할을 지정해 새 계정을 생성합니다.</>}
-        />
         <Card
           id="admin-user-create"
           title={<>새 사용자</>}

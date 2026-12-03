@@ -66,12 +66,6 @@ export default async function NewNodeCertificatePage({
         {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는
             `(prev, formData)` 그대로라 로컬 액션과 구분되지 않는다. */}
         <CertificateForm
-          info={
-            <>
-              이 노드에서 Let&apos;s Encrypt 인증서를 발급받습니다. 검증 방식에
-              따라 필요한 준비가 다릅니다.
-            </>
-          }
           target={{ kind: "node", id, name: auth.node.name }}
           action={{ id: "node.createNodeCertificate", args: [id] }}
           defaultEmail={current?.user.email ?? ""}

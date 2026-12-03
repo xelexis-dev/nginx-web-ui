@@ -3,7 +3,6 @@ import { CertificateDetail } from "@/components/certificates/certificate-detail"
 import { CertificateDetailActions } from "@/components/certificates/certificate-detail-actions";
 import { DnsChallengePanel } from "@/components/certificates/dns-challenge-panel";
 import { RestoreHoldActions, type RestoreHold } from "@/components/certificates/restore-hold-actions";
-import { API, type BackupSchema } from "@/app/admin/backups/backup-api";
 import { readSession } from "@/lib/api-client";
 import { readPageApi, readPageView } from "@/lib/api-page";
 import { certificateDetailPresentation } from "@/lib/certificate-api";
@@ -24,9 +23,6 @@ export default async function CertificateDetailPage({
     ? await readPageApi<RestoreHold[]>(`/api/ui/v1/certificates/${encodeURIComponent(id)}/restore-holds`)
     : [];
   const hold = holds[0];
-  const record = hold
-    ? (await readPageApi<BackupSchema<"BackupRestoreRecordResponse">>(`${API}/restore`)).restore
-    : null;
   const { canWrite, uncovered } = view;
   const data = certificateDetailPresentation(hold ? { ...view.data, dnsOrder: null } : view.data);
   const issued = data.status === "issued";
@@ -34,7 +30,7 @@ export default async function CertificateDetailPage({
     : data.dnsProvider === "cloudflare" ? "지금 갱신 (자동)" : "지금 갱신";
   return (
     <CertificateDetail
-      restore={hold ? { holds, record } : undefined}
+      restore={hold ? { holds } : undefined}
       data={data}
       basePath="/certificates"
       serverBasePath="/reverse-proxy"

@@ -6,10 +6,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Banner, Button, Card, Field, FormBar, FormStack, Icon, PageHeader, TextInput, buttonClassName, formFieldsClassName, linkClassName } from "@repo/ui";
 import { SixDigitCodeInput } from "@/components/auth/six-digit-code-input";
 import { usePasskeySupport } from "@/lib/passkey-client";
-import { HistoryTime } from "@/components/history/history-time";
+import { Time } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import { Attachment } from "./attachment";
-import styles from "./backup.module.css";
 import { RestoreRefreshBanner } from "./restore-notice";
 import { KeyExport } from "./key-export";
 import { BACKUPS, backupReason, backupRequest, exportFailure, failure, protectionReason, type BackupRequest, type BackupSchema, type Command, type Failure, type ProofOptions } from "./backup-api";
@@ -203,34 +202,27 @@ export function BackupOperation({ command, options, back, title, description, ar
             <Button variant="secondary" onClick={() => setArchiveProof(undefined)}>다시 본인 확인</Button></>
           : <form ref={form} method="post" onSubmit={submit}>
             <FormStack>
-              {command.action === "download" && <Banner tone="info" title={<>파일은 암호화돼 있습니다. 복원하려면 이 파일과 함께 백업 키{archiveKeyId && <> <code>{archiveKeyId}</code></>}가 필요합니다.</>} />}
-              {command.action === "delete" && !protectedReason && <Banner tone="warning" title="삭제하면 되돌릴 수 없습니다">
-                이 서버의 파일만 지웁니다. 내려받은 사본과 다른 곳의 사본은 그대로입니다.
-              </Banner>}
+              {command.action === "download" && <Banner tone="info" title={<>복원하려면 백업 키{archiveKeyId && <> <code>{archiveKeyId}</code></>}가 필요합니다.</>} />}
+              {command.action === "delete" && !protectedReason && <Banner tone="warning" title="삭제하면 되돌릴 수 없습니다" />}
               {retiredExportAt && <Banner tone="warning" title="폐기하면 이 서버에서 키를 지웁니다">
-                이 키로 만든 백업 사본을 서버 밖에 두었다면, 그 사본은 <HistoryTime iso={retiredExportAt} precision="calendar" />에 내보낸 키로만 열 수 있습니다. 내보낸 키를 지우지 마세요.
+                서버 밖 백업 사본은 <Time value={retiredExportAt} precision="date" />에 내보낸 키로만 열 수 있습니다. 내보낸 키를 지우지 마세요.
               </Banner>}
               {command.action === "rotate" && <Banner tone="info" title="새 키를 만들면 다음 백업부터 새 키로 만듭니다">
-                지금 키는 이전 키가 되고, 그 키로 만든 백업이 이 서버에 남아 있는 동안 폐기할 수 없습니다.
-                서버 밖에 둔 예전 백업 사본은 계속 예전 키가 있어야 열립니다. 새 키도 만든 뒤 바로 내보내세요.
+                서버 밖 예전 백업 사본은 예전 키로만 열립니다. 새 키도 만든 뒤 바로 내보내세요.
               </Banner>}
               {children}
               {!protectedReason && <Card id="backup-proof" title="본인 확인" errorCount={fieldCount}
-                description="이 작업 한 번에만 쓰는 확인입니다. 확인한 뒤 5분 안에 끝내지 않으면 다시 확인해야 합니다.">
+                description="5분 안에 끝내지 않으면 다시 확인해야 합니다.">
                 {!hasFactor ? <Banner tone="error" title="이 계정으로는 본인 확인을 할 수 없습니다"
                   action={<Link className={buttonClassName({ variant: "secondary", size: "sm" })} href="/account/2fa">2단계 인증 설정</Link>}>
-                  비밀번호도, 인증 앱이나 패스키도 없는 계정입니다(외부 로그인만 사용). 계정 → 2단계 인증에서 인증 앱을 등록한 뒤 다시 시도하세요. 서버의 <code>nwui-backup</code> 명령은 그대로 쓸 수 있습니다.
+                  계정 → 2단계 인증에서 인증 앱을 등록한 뒤 다시 시도하세요.
                 </Banner> : <>
                   {hasLocalFactor && <div className={formFieldsClassName()}>
                     {options.password && <Field label="현재 비밀번호" htmlFor="backup-password" error={fields?.currentPassword} required>
-                      <TextInput name="currentPassword" type="password" autoComplete="current-password" placeholder="현재 비밀번호 입력" required />
+                      <TextInput name="currentPassword" type="password" autoComplete="current-password" required />
                     </Field>}
-                    {options.password && !options.authenticator && !options.passkey && <p data-span="6" className={styles.passwordHint}>이 계정은 2단계 인증을 쓰지 않아 비밀번호만 확인합니다.</p>}
                     {options.authenticator && <Field label="인증 앱의 6자리 코드" htmlFor="backup-code" error={fields?.code}
-                      hint={!options.password
-                        ? "비밀번호가 없는 계정이라 인증 앱의 새 코드나 패스키로 확인합니다. 백업 코드는 쓸 수 없습니다."
-                        : options.passkey ? "패스키를 쓰려면 아래 「패스키로 확인」을 누르세요. 백업 코드는 쓸 수 없습니다."
-                          : "인증 앱에 표시된 새 코드를 입력하세요. 백업 코드는 쓸 수 없습니다."} required>
+                      hint="백업 코드는 쓸 수 없습니다." required>
                       <SixDigitCodeInput key={codeVersion} name="code" autoComplete="one-time-code" required />
                     </Field>}
                   </div>}
@@ -238,7 +230,7 @@ export function BackupOperation({ command, options, back, title, description, ar
                     onClick={() => void authenticate("passkey")}><Icon name="fingerprint" />패스키로 확인</Button>}
                 </>}
               </Card>}
-              <FormBar note={command.action === "download" ? "확인은 이 내려받기 한 번에만 쓰입니다." : undefined}>
+              <FormBar>
                 <Link className={buttonClassName({ variant: "secondary" })} href={back}>취소</Link>
                 {!protectedReason && hasFactor && <Button variant={destructive ? "danger" : "primary"} type={hasLocalFactor ? "submit" : "button"}
                   aria-busy={pending || !!request} disabled={pending || !!request || !ready || refreshRequired || (!hasLocalFactor && !passkeySupported)}

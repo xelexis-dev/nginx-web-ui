@@ -99,8 +99,12 @@ async fn two_factor_enrollment_round_trip() {
     let db = test_db().await;
     let app = app(&db);
     insert_user(&db.client, UserRow::default(), Some(&password::hash_password(PASSWORD).unwrap())).await;
-    // A user the policy confines to enrollment can still reach every enrollment step.
-    let session = cookie("u1", 3, true);
+    db.client.execute("INSERT INTO app_settings (id, require_2fa_user) VALUES ('current', true) ON CONFLICT (id) DO UPDATE SET require_2fa_user=true", &[]).await.unwrap();
+    let login = call(&app, "POST", "/api/ui/v1/forms/login.loginAction", "", Some(&format!("email=u1%40example.test&password={PASSWORD}"))).await;
+    assert_eq!(login.status, StatusCode::OK);
+    let session = login.set_cookies[0].split(';').next().unwrap().to_owned();
+    assert_eq!(claims_of(&login.set_cookies[0])["requires2fa"], true);
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
 
     let reply = call(&app, "GET", "/api/ui/v1/account/2fa", &session, None).await;
     assert_eq!(reply.status, StatusCode::OK);
@@ -132,6 +136,8 @@ async fn two_factor_enrollment_round_trip() {
     assert!(last_step.is_some(), "the enrollment code's step is consumed: it cannot sign in again");
     assert_eq!(audit_rows(&db.client, "user:2fa-enable").await.len(), 1);
     // The accepted code is this session's proof: enable re-issues the cookie with it.
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
+    auth_support::clear_last_seen(&db, "u1").await;
     let enabled_cookie = &reply.set_cookies[0];
     assert_eq!((&claims_of(enabled_cookie)["totpEnabled"], &claims_of(enabled_cookie)["mfaVerified"]), (&json!(true), &json!(true)));
     let proved = enabled_cookie.split(';').next().unwrap().to_owned();
@@ -141,6 +147,8 @@ async fn two_factor_enrollment_round_trip() {
     let reply = call(&app, "POST", "/api/ui/v1/forms/account.finishTwoFactorSetup", &proved, Some("")).await;
     assert_eq!(reply.body, json!({"redirectTo": "/account"}));
     assert_eq!((&claims_of(&reply.set_cookies[0])["totpEnabled"], &claims_of(&reply.set_cookies[0])["mfaVerified"]), (&json!(true), &json!(true)));
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
+    auth_support::clear_last_seen(&db, "u1").await;
     let reply = call(&app, "GET", "/api/ui/v1/account/2fa", &proved, None).await;
     assert_eq!(reply.body, json!({"enabled": true, "pending": null, "verificationRequired": false}));
     assert_eq!(call(&app, "GET", "/api/ui/v1/account", &proved, None).await.status, StatusCode::OK);
@@ -160,6 +168,7 @@ async fn two_factor_enrollment_round_trip() {
     assert_eq!(audit_rows(&db.client, "user:2fa-disable").await.len(), 1);
     assert!(token_revoked(&db).await);
     assert_eq!(audit_rows(&db.client,"token:revoke").await.len(),1);
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
     let disabled_cookie=reply.set_cookies[0].split(';').next().unwrap();
     let setup=call(&app,"GET","/api/ui/v1/account/2fa",disabled_cookie,None).await;
     let secret=setup.body["pending"]["secret"].as_str().unwrap();

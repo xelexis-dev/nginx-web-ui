@@ -61,11 +61,6 @@ const REWRITE_FLAG_OPTIONS = [
   { value: "permanent", label: "permanent" },
 ];
 
-const LOCATION_ADVANCED_HINT =
-  "예: proxy_redirect off;  ·  return 301 https://$host$request_uri;  ·  expires 30d;";
-const SERVER_ADVANCED_HINT =
-  "예: server_tokens off;  ·  keepalive_timeout 65s;  ·  gzip on;";
-
 /** Shared disclosures keep the current values visible before expanding an editor. */
 export function FormDisclosure({
   title,
@@ -145,39 +140,7 @@ export function DirectiveEditor({
           <UiField
             label="재시작 중 다른 인스턴스로 재시도"
             htmlFor={`${ownGroup}-retry`}
-            info="3초는 다음 시도를 시작할 수 있는 시간이며 전체 요청 제한이 아닙니다."
-            hint={
-              <>
-                {!retryAvailable ? <>1.19 노드에서는 사용할 수 없습니다. 노드를 2.0으로 업데이트하세요.<br /></> : null}
-                정상 인스턴스가 2개 이상 있어야 효과가 있습니다. 연결 실패나
-                502·503·504 응답이면 다른 인스턴스로 한 번 더 보냅니다.
-                <br />
-                연결 대기 제한: {retryInfo?.connectDisplay ?? "nginx 기본값"}.
-                연결 후 응답 대기는 읽기 제한(현재 {retryInfo?.read ?? "60s"})을
-                따릅니다.
-                <br />이 설정을 켠 상태에서 연결은 됐지만 응답하지 않는 대상은
-                읽기 제한까지 기다립니다. 읽기 대기로 재시도 시작 한도 3초가
-                지난 경우에는 다른 인스턴스로 다시 보내지 않습니다.
-                {retryInfo?.replacedServer ? (
-                  <>
-                    <br />
-                    서버 값 {retryInfo.replacedServer} 대신 2초를 적용합니다.
-                  </>
-                ) : null}
-                <br />
-                이미 보낸 POST·PATCH 요청은 다시 보내지 않습니다.
-                <br />
-                대상이 하나뿐이면 다른 대상으로 재시도할 수 없지만 연결 제한은
-                적용됩니다.
-                {!retryOtherInstances ? (
-                  <>
-                    <br />
-                    꺼져 있으면 추가 재시도 정책을 쓰지 않습니다 (nginx 기본
-                    재시도는 유지).
-                  </>
-                ) : null}
-              </>
-            }
+            hint={!retryAvailable ? "1.19 노드에서는 사용할 수 없습니다. 노드를 2.0으로 업데이트하세요." : undefined}
           >
             <Switch
               checked={retryOtherInstances}
@@ -190,11 +153,6 @@ export function DirectiveEditor({
           </UiField>
           {retryInfo?.warning ? (
             <Banner tone="warning" role="status" title={retryInfo.warning} />
-          ) : null}
-          {absent ? (
-            <p className={formStyles.directiveGroupNote}>
-              저장된 디렉티브 없음 — nginx가 기본값으로 Host $host만 보냅니다.
-            </p>
           ) : null}
           <WebSocketPresetControl value={value} onChange={onChange} />
           <div className={formStyles.gridFields}>
@@ -266,11 +224,6 @@ export function DirectiveEditor({
             />
           </Field>
         </div>
-        {isLocation ? (
-          <p className={formStyles.directiveGroupNote}>
-            비워 두면 서버 값 또는 nginx 기본값을 사용합니다.
-          </p>
-        ) : null}
       </FormDisclosure>
       <FormDisclosure
         group={group}
@@ -373,9 +326,7 @@ export function DirectiveEditor({
         }
       >
         <p className={formStyles.directiveGroupNote}>
-          한 줄에 하나. 허용된 디렉티브만 사용할 수 있습니다.
-          <br />
-          {isLocation ? LOCATION_ADVANCED_HINT : SERVER_ADVANCED_HINT}
+          한 줄에 하나. 허용된 디렉티브만 쓸 수 있습니다.
         </p>
         <TextArea
           mono
@@ -447,10 +398,7 @@ function KeyValueSection({
   valuePlaceholder: string;
   onChange: (rows: HeaderRow[]) => void;
 }) {
-  const nameOptions = catalog.headers.map((h) => ({
-    value: h.name,
-    hint: h.hint,
-  }));
+  const nameOptions = catalog.headers.map(({ name }) => ({ value: name }));
 
   return (
     <div className={formStyles.directiveSection}>

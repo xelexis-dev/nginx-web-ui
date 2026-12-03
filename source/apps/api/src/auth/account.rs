@@ -115,16 +115,28 @@ async fn write_audit(state: &AppState, principal: &SessionPrincipal, ctx: &Reque
 
 /// Re-issues this request's session cookie with `changes` applied (Auth.js `unstable_update`: the
 /// other claims are kept, iat/exp/jti renewed for a full session).
-pub(super) fn reissue(state: &AppState, headers: &HeaderMap, ctx: &RequestContext, changes: &[(&str, Value)]) -> Result<Vec<String>, ApiError> {
+pub(super) fn reissue(
+    state: &AppState, headers: &HeaderMap, ctx: &RequestContext, totp_enabled: bool, changes: &[(&str, Value)],
+) -> Result<(Vec<String>, Option<String>), ApiError> {
     let now = now_unix_ms() / 1000;
-    let Some(mut claims) = super::principal::session_claims(state, headers, ctx, now) else { return Ok(Vec::new()) };
+    let Some(mut claims) = super::principal::session_claims(state, headers, ctx, now) else {
+        return Ok((Vec::new(), None));
+    };
     for (key, value) in changes {
         claims.insert((*key).into(), value.clone());
     }
     let name = session::cookie_name(ctx.secure);
     let secret = state.config.auth_secrets.first().ok_or_else(ApiError::internal)?;
     let token = session::encode(&claims, secret, name, now, session::SESSION_MAX_AGE_SECS).map_err(|_| ApiError::internal())?;
-    Ok(session::issue_cookies(name, &token, &session::request_cookies(headers), ctx.secure, now + session::SESSION_MAX_AGE_SECS))
+    let cookies = session::issue_cookies(name, &token, &session::request_cookies(headers), ctx.secure, now + session::SESSION_MAX_AGE_SECS);
+    let claim = |key| claims.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let required = super::principal::requires_two_factor(claim("requires2fa"), claim("externalLogin"), totp_enabled);
+    let seen_user = if !cookies.is_empty() && super::last_seen::unrestricted(required, totp_enabled, claim("mfaVerified")) {
+        claims.get("id").and_then(Value::as_str).map(str::to_owned)
+    } else {
+        None
+    };
+    Ok((cookies, seen_user))
 }
 
 /// The stored hash, or the TS refusal for an OAuth-only account (a password there would open a
@@ -268,7 +280,10 @@ async fn enable_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     // The plaintext codes: this response only, never again. The accepted code is this session's
     // proof of the new factor.
     let body = Json(FormResult { result: Some(json!({"ok": true, "backupCodes": codes})), ..FormResult::default() }).into_response();
-    with_cookies(body, reissue(&state, &headers, &ctx, &[("totpEnabled", true.into()), ("mfaVerified", true.into()), ("sv", version.into())])?)
+    let (cookies, seen_user) = reissue(&state, &headers, &ctx, true, &[("totpEnabled", true.into()), ("mfaVerified", true.into()), ("sv", version.into())])?;
+    let response = with_cookies(body, cookies)?;
+    super::last_seen::record(&state, None, seen_user.as_deref()).await;
+    Ok(response)
 }
 
 /// After the user acknowledged the backup codes. Mirrors the DB's `totpEnabled`, never the
@@ -278,7 +293,10 @@ async fn finish_two_factor_setup(State(state): State<AppState>, Extension(ctx): 
     if !principal.totp_enabled {
         return Ok(redirect("/account/2fa"));
     }
-    with_cookies(redirect("/account"), reissue(&state, &headers, &ctx, &[("totpEnabled", true.into())])?)
+    let (cookies, seen_user) = reissue(&state, &headers, &ctx, true, &[("totpEnabled", true.into())])?;
+    let response = with_cookies(redirect("/account"), cookies)?;
+    super::last_seen::record(&state, None, seen_user.as_deref()).await;
+    Ok(response)
 }
 
 /// Re-authentication with the current password, counted like a sign-in (10 per 15 minutes per
@@ -337,12 +355,13 @@ async fn disable_two_factor(State(state): State<AppState>, Extension(ctx): Exten
         ..Default::default()
     }).await.map_err(|_| db_unavailable())?;
     // If the policy requires 2FA, the gate now confines them to re-enrollment.
-    let cookies = reissue(&state, &headers, &ctx, &[("totpEnabled", false.into()), ("mfaVerified", false.into()), ("sv", version.into())])?;
+    let (cookies, seen_user) = reissue(&state, &headers, &ctx, false, &[("totpEnabled", false.into()), ("mfaVerified", false.into()), ("sv", version.into())])?;
     if cookies.is_empty() {
         return Err(ApiError::unauthorized());
     }
     let response = with_cookies(redirect("/account/2fa"), cookies)?;
     tx.commit().await.map_err(|_| db_unavailable())?;
+    super::last_seen::record(&state, Some(client), seen_user.as_deref()).await;
     Ok(response)
 }
 
@@ -563,7 +582,10 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     drop(account_attempt);
     throttle.clear_account(&account);
     write_audit(&state, &principal, &ctx, "user:2fa-verify").await?;
-    with_cookies(redirect("/"), reissue(&state, &headers, &ctx, &[("mfaVerified", true.into())])?)
+    let (cookies, seen_user) = reissue(&state, &headers, &ctx, principal.totp_enabled, &[("mfaVerified", true.into())])?;
+    let response = with_cookies(redirect("/"), cookies)?;
+    super::last_seen::record(&state, None, seen_user.as_deref()).await;
+    Ok(response)
 }
 
 // ─────────────────────────────── tokens ───────────────────────────────

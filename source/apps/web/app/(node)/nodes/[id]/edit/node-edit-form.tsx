@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import {
   TextInput,
@@ -40,8 +40,6 @@ function preserveEditForm(form: HTMLFormElement | null) {
 
 export interface NodeEditFormProps {
   id: string;
-  /** A separate destructive form must stay outside the settings form. */
-  unpair?: ReactNode;
   defaults: {
     name: string;
     baseUrl: string;
@@ -72,7 +70,6 @@ export function NodeEditForm({
   defaults,
   tokenRole,
   registeredGatewayName,
-  unpair,
 }: NodeEditFormProps) {
   const [state, formAction, pending] = useActionState(
     useApiAction<ActionState>({ id: "nodes.updateNode", args: [] }),
@@ -120,11 +117,6 @@ export function NodeEditForm({
               <Field
                 label="이름"
                 htmlFor="node-name"
-                hint={
-                  state.fieldErrors?.name
-                    ? undefined
-                    : "이 게이트웨이의 목록에서 이 노드를 부를 이름입니다."
-                }
                 error={state.fieldErrors?.name}
               >
                 <TextInput
@@ -142,7 +134,7 @@ export function NodeEditForm({
                 hint={
                   state.fieldErrors?.baseUrl
                     ? undefined
-                    : "노드가 이사했다면 여기서 바꾸세요. 스킴(http:// 또는 https://)을 포함합니다."
+                    : "http:// 또는 https://를 포함하세요."
                 }
                 error={state.fieldErrors?.baseUrl}
               >
@@ -177,10 +169,6 @@ export function NodeEditForm({
                     value: (
                       <>
                         {tokenRole}
-                        <p className={styles.hint}>
-                          노드가 발급한 값이라 여기서 바꿀 수 없습니다. 등급을
-                          바꾸려면 연결을 해제하고 다시 연결하세요.
-                        </p>
                       </>
                     ),
                   },
@@ -189,10 +177,7 @@ export function NodeEditForm({
                     value: (
                       <>
                         {registeredGatewayName ??
-                          "알 수 없음 — 다시 연결하면 기록됩니다."}
-                        <p className={styles.hint}>
-                          노드에 등록된 이름입니다. 바꾸려면 다시 연결하세요.
-                        </p>
+                          "알 수 없음"}
                       </>
                     ),
                   },
@@ -202,7 +187,6 @@ export function NodeEditForm({
           </Card>
         </FormStack>
       </form>
-      {unpair}
       <FormBar
         note={
           <>

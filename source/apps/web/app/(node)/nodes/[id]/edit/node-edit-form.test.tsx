@@ -68,3 +68,29 @@ it("associates the one save button with the settings form without adding editabl
   expect(html).not.toContain('name="gatewayName"');
   expect(html).not.toContain('name="token"');
 });
+
+import { NodeEditView } from "./node-edit-view";
+it("puts the one unpair button in the page title row, outside the settings form, with no unpair card", () => {
+  const html = renderToStaticMarkup(
+    <NodeEditView
+      node={{
+        id: "n1",
+        name: "Node",
+        baseUrl: "https://node.example.test",
+        allowInsecureTls: false,
+        tokenRole: "admin",
+        gatewayName: null,
+      } as Parameters<typeof NodeEditView>[0]["node"]}
+    />,
+  );
+  const unpair = /<button[^>]*type="submit"[^>]*>연결 해제<\/button>/g;
+  expect(html.match(unpair)).toHaveLength(1);
+  const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+  expect(header).toContain("<h1");
+  expect(header).toMatch(unpair);
+  const settings = html.slice(html.indexOf('<form id="node-edit-form"'));
+  expect(settings.slice(1, settings.indexOf("</form>"))).not.toContain("<form");
+  expect(html).not.toContain('id="node-unpair"');
+  for (const card of html.matchAll(/<section[^>]*data-card[^>]*>.*?<\/section>/g))
+    expect(card[0]).not.toContain("연결 해제");
+});

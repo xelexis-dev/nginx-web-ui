@@ -90,7 +90,6 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
     <section className={layout.page}>
       <PageHeader
         title="Stream"
-        info="L4 (TCP/UDP) stream 서버를 관리하고, 변경 사항을 nginx에 적용합니다."
         actions={
           canWrite ? (
             <Link href={`${basePath}/new`} className={buttonClassName()}>
@@ -129,9 +128,7 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
               켜진 stream 이 :8443」이면 가드는 격리하지 않고 그 stream 은 **정상
               동작한다.** 「nginx 가 건너뛰었으므로 동작하지 않습니다」로 쓰면 그
               경우에 화면이 거짓을 말한다. 확실한 것은 조합이 위험하다는 것뿐이다. */}
-          그 항목이 함께 켜지는 순간 nginx 가 시작하지 못하므로, 부팅할 때 해당
-          stream 이 자동으로 제외될 수 있습니다 — 아래 표시된 행의 포트를
-          바꾸거나 지운 뒤 설정을 다시 적용하세요.
+          표시된 행의 포트를 바꾸거나 지운 뒤 다시 적용하세요.
         </Banner>
       ) : null}
 

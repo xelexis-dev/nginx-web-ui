@@ -21,7 +21,7 @@ function ResourceForm({ kind }: { kind: keyof typeof pages }) {
     {kind === "upstream" ? <UpstreamForm runtimeDns={{ available: true, reason: null }} action={{ id: "upstreams.createUpstream", args: [] }} cancelHref="/reverse-proxy/upstreams" /> : null}
     {kind === "stream" ? <StreamForm runtimeDns={{ available: true, reason: null }} action={{ id: "stream.createStream", args: [] }} cancelHref="/stream" reservedListenPorts={[80, 3000, 3001]} /> : null}
     {kind === "certificateEdit" ? <CertificateEditForm action={{ id: "certificates.updateCertificate", args: [] }}
-      id="preview" cancelHref="/certificates/preview" isIssued hasStoredToken={false}
+      id="preview" cancelHref="/certificates/preview" hasStoredToken={false}
       defaults={{ domains: ["app.example.test"], alias: "서비스 인증서", email: "operator@example.test",
         staging: false, challengeType: "dns-01", dnsProvider: "" }} /> : null}
     {kind === "certificate" ? <CertificateForm action={{ id: "certificates.createCertificate", args: [] }} defaultEmail="operator@example.test" cancelHref="/certificates" /> : null}

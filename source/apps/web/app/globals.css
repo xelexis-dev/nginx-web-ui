@@ -78,7 +78,8 @@
     overflow-wrap: anywhere;
   }
 
-  table {
+  table,
+  time {
     font-variant-numeric: tabular-nums;
   }
 

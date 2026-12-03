@@ -63,8 +63,7 @@ it.each(["direct", "upstream"] as const)(
       route({ mode, upstreamId: mode === "upstream" ? "u" : "" }),
     );
     expect(html).toContain("재시작 중 다른 인스턴스로 재시도");
-    expect(html).toContain("nginx 기본 재시도는 유지");
-    expect(html).toContain("이미 보낸 POST·PATCH 요청은 다시 보내지 않습니다.");
+    expect(html).toContain("추가 재시도: 끄기");
   },
 );
 it("passes only the optional retry flag without modifying the directive editor state", () => {
@@ -86,10 +85,8 @@ it("shows generated 2s instead of server 10s, while retaining the effective read
   const html = render(route({ retryOtherInstances: true }), server);
   expect(html).toContain("재시도: 최대 2회 · 연결 2초 · 3초 안에 재시도");
   expect(html).toContain("연결 2초 (재시도 설정)");
-  expect(html).toContain("서버 값 10s 대신 2초");
-  expect(html).toContain("읽기 제한(현재 24s)");
+  expect(html).toContain('placeholder="24s"');
   expect(html).not.toContain("연결 서버 값 사용 (10s)");
-  expect(html).toContain("전체 요청 제한이 아닙니다");
 });
 it.each([
   ["field", "2500ms", false],
@@ -106,7 +103,7 @@ it.each([
       route({ retryOtherInstances: true, directives: state }),
     );
     expect(html).toContain(`연결 ${value}(경로 값)`);
-    expect(html.includes("재시도 시작 한도 3초 이상이라")).toBe(warn);
+    expect(html.includes("연결 대기가 3초 이상이라")).toBe(warn);
   },
 );
 it("shows server fallback when the retry switch is off", () => {
@@ -116,7 +113,7 @@ it("shows server fallback when the retry switch is off", () => {
   server.advanced = server.advanced.replace("; ", ";\n");
   const html = render(route(), server);
   expect(html).toContain("연결 서버 값 사용 (8s)");
-  expect(html).toContain("읽기 제한(현재 17s)");
+  expect(html).toContain('placeholder="17s"');
 });
 it("adds retry to both the route list and unconditional summary rail text", () => {
   const location = route({ retryOtherInstances: true });
@@ -156,42 +153,18 @@ it("adds retry to both the route list and unconditional summary rail text", () =
   ).toBeGreaterThanOrEqual(3);
 });
 
-it("qualifies silent-peer behavior when a short read limit still fits the retry window", () => {
+it("preserves an explicitly configured read limit", () => {
   const directives = emptyDirectiveState();
   directives.timeouts.read = "1s";
   const html = render(route({ retryOtherInstances: true, directives }));
-  expect(html).toContain("읽기 제한(현재 1s)");
-  expect(html).toContain(
-    "읽기 대기로 재시도 시작 한도 3초가 지난 경우에는 다른 인스턴스로 다시 보내지 않습니다.",
-  );
+  expect(html).toMatch(/<input[^>]*aria-label="proxy_read_timeout"[^>]*value="1s"/);
 });
 
-it("keeps retry limits visible and moves only the three-second definition into its tip", () => {
+it("keeps the retry summary and default read limit without an explanation tip", () => {
   const html = render(route({ retryOtherInstances: true }));
-  const tips = [
-    ...html.matchAll(
-      /<div[^>]*role="tooltip"[^>]*hidden=""[^>]*>(.*?)<\/div>/g,
-    ),
-  ];
-  const tip = tips.find((match) => match[1]?.includes("3초는 다음 시도를"));
-  expect(tip?.[1]).toBe(
-    "3초는 다음 시도를 시작할 수 있는 시간이며 전체 요청 제한이 아닙니다.",
-  );
-  const visible = html.replace(
-    /<div[^>]*role="tooltip"[^>]*hidden=""[^>]*>.*?<\/div>/g,
-    "",
-  );
-  expect(visible).not.toContain("전체 요청 제한이 아닙니다");
-  expect(visible).toContain("읽기 제한(현재 60s)");
-  expect(visible).toContain(
-    "읽기 대기로 재시도 시작 한도 3초가 지난 경우에는 다른 인스턴스로 다시 보내지 않습니다.",
-  );
-  expect(visible).toContain(
-    "이미 보낸 POST·PATCH 요청은 다시 보내지 않습니다.",
-  );
-  expect(visible).toContain(
-    "대상이 하나뿐이면 다른 대상으로 재시도할 수 없지만 연결 제한은 적용됩니다.",
-  );
+  expect(html).toContain("재시도: 최대 2회 · 연결 2초 · 3초 안에 재시도");
+  expect(html).toContain('placeholder="60s"');
+  expect(html).not.toContain("3초는 다음 시도를");
 });
 
 it("outlines the request, response and rewrite text row deletes", () => {

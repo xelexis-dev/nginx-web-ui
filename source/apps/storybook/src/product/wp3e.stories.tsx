@@ -1,14 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { HistoryDetailView } from "@/lib/overview-views";
-import { HistoryList, NODE_HISTORY_LIST_INFO } from "@/components/history/history-list";
+import { HistoryList } from "@/components/history/history-list";
 import { HistoryDetail } from "@/components/history/history-detail";
 import { AuditList } from "@/components/audit/audit-list";
 import { AuditDetail } from "@/components/audit/audit-detail";
 import { ProductFrame } from "./frame";
 
 const iso = "2026-11-11T09:00:00Z";
-const info =
-  "설정 적용(apply) 시점마다 저장된 스냅샷 이력을 확인합니다. 최근 50건을 표시하며, 각 항목을 열면 스냅샷 내용과 롤백 버튼을 확인할 수 있습니다.";
 const rows = [0, 1, 2].map((i) => ({
   id: `snapshot-${i}`,
   iso,
@@ -72,7 +70,6 @@ function Pages(args: Props) {
   if (args.mode === "history")
     return (
       <HistoryList
-        info={args.node ? NODE_HISTORY_LIST_INFO : info}
         basePath={basePath}
         data={{ items: args.empty ? [] : rows, showDetails: !args.node }}
       />
@@ -96,7 +93,7 @@ function Pages(args: Props) {
         basePath={basePath}
         data={{
           action: "config.apply",
-          time: "2026. 11. 11. 09:00:00 UTC",
+          at: "2026-11-11T09:00:00Z",
           actorEmail: args.missing ? null : "admin@example.test",
           actorLabel: args.missing ? "운영 게이트웨이" : null,
           target: args.missing ? null : "nginx",
@@ -114,7 +111,7 @@ function Pages(args: Props) {
           ? []
           : rows.map((row, i) => ({
               id: `audit-${i}`,
-              time: "2026. 11. 11. 09:00:00 UTC",
+              at: "2026-11-11T09:00:00Z",
               actorEmail: row.actorEmail,
               actorLabel: i === 1 ? "운영 게이트웨이" : null,
               action: ["config.apply", "auth.login", "server.update"][i]!,

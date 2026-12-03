@@ -41,6 +41,7 @@ const user = {
   approved: true,
   hasPassword: false,
   totpEnabled: false,
+  lastSeenAt: null,
   createdAt: "2026-09-22T01:00:00Z",
 };
 beforeEach(() => {
@@ -117,6 +118,7 @@ it("renders policy and connected gateways from one authorized API response", asy
     gateways,
   });
   const page = await SecurityPage();
+  expect(propsOf(page, "Banner")).toHaveLength(0);
   expect(propsOf(page, "SecurityForm")[0]).toMatchObject({
     requireAdmin: true,
     requireUser: false,

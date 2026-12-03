@@ -640,6 +640,197 @@ async fn bearer_is_exclusive_and_cookie_csrf_stays_in_force() {
     assert_eq!(app.oneshot(request).await.unwrap().status(), 401);
 }
 
+async fn response_bytes(response: Response) -> (u16, HeaderMap, Vec<u8>) {
+    let (parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, 1 << 20).await.unwrap().to_vec();
+    (parts.status.as_u16(), parts.headers, bytes)
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn server_bearer_preserves_ui_cookie_and_origin_precedence() {
+    let db = fixture(&["config:read"]).await;
+    let app = nwui_api::server::router(db.state.clone());
+    let valid_cookie = review_cookie();
+    let server_auth = format!("Bearer nwu_s_{}", URL_SAFE_NO_PAD.encode([8; 32]));
+    let user_auth = format!("Bearer {}", credential());
+    for (method, path) in [
+        ("GET", "/api/ui/v1/notifications"),
+        ("POST", "/api/ui/v1/notifications/seen"),
+    ] {
+        for (cookie_state, cookie) in [
+            ("absent", None),
+            ("valid", Some(valid_cookie.as_str())),
+            ("invalid", Some("authjs.session-token=broken")),
+        ] {
+            for origin in [None, Some("http://ui.example.test"), Some("http://elsewhere.test")] {
+                let good_origin = origin == Some("http://ui.example.test");
+                let extra: Vec<_> = origin.into_iter().map(|origin| ("origin", origin)).collect();
+                for (kind, auth) in [
+                    ("server", server_auth.as_str()),
+                    ("user", user_auth.as_str()),
+                    ("foreign", "Bearer foreign"),
+                ] {
+                    let expected = match (kind, method, cookie_state, good_origin) {
+                        ("user", _, _, _) | (_, "GET", "valid", _) => (200, None),
+                        ("server", _, "absent", _) => (401, Some("wrong_token_kind")),
+                        (_, "POST", _, false) => (403, Some("invalid_origin")),
+                        (_, "POST", "valid", true) => (200, None),
+                        ("server", _, "invalid", _) => (401, Some("wrong_token_kind")),
+                        _ => (401, Some("unauthorized")),
+                    };
+                    let response = call(&app, method, path, Some(auth), cookie, &extra).await;
+                    assert_eq!(
+                        response.status().as_u16(), expected.0,
+                        "{method} {cookie_state} {origin:?} {kind}"
+                    );
+                    if let Some(code) = expected.1 {
+                        assert_eq!(body(response).await["error"]["code"], code);
+                    }
+                }
+            }
+        }
+    }
+
+    let account = "/api/ui/v1/account";
+    let response = call(&app, "GET", account, Some(&server_auth), None, &[]).await;
+    assert_eq!(response.status(), 401);
+    assert_eq!(body(response).await["error"]["code"], "wrong_token_kind");
+    assert_eq!(
+        call(&app, "GET", account, Some(&server_auth), Some(&valid_cookie), &[]).await.status(),
+        200,
+    );
+
+    let seen = "/api/ui/v1/notifications/seen";
+    for cookie in ["authjs.session-token=", "__Secure-authjs.session-token.1=broken"] {
+        let response = call(&app, "POST", seen, Some(&server_auth), Some(cookie), &[]).await;
+        assert_eq!(response.status(), 403);
+        assert_eq!(body(response).await["error"]["code"], "invalid_origin");
+    }
+    let response = call(
+        &app, "POST", seen, Some(&server_auth), None,
+        &[("authorization", &server_auth)],
+    ).await;
+    assert_eq!(response.status(), 403);
+    assert_eq!(body(response).await["error"]["code"], "invalid_origin");
+
+    let unrelated_cookie = call(&app, "POST", seen, Some(&server_auth), Some("other=1"), &[]).await;
+    assert_eq!(unrelated_cookie.status(), 401);
+    assert_eq!(body(unrelated_cookie).await["error"]["code"], "wrong_token_kind");
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn wrong_ui_token_kind_is_independent_of_server_token_lifecycle() {
+    let db = fixture(&["config:read"]).await;
+    let app = nwui_api::server::router(db.state.clone());
+    let server_token = |byte| format!("nwu_s_{}", URL_SAFE_NO_PAD.encode([byte; 32]));
+    for (id, token, revoked) in [("active", server_token(1), false), ("revoked", server_token(2), true)] {
+        db.client.execute(
+            "INSERT INTO access_tokens(id,name,kind,scopes,token_hash,token_suffix,created_by_user_id,revoked_at)
+             VALUES($1,$1,'server',$2,$3,'test','u1',CASE WHEN $4 THEN now() END)",
+            &[&id, &json!(["node:pair"]), &nwui_api::auth::token_digest(&token), &revoked],
+        ).await.unwrap();
+    }
+    let path = "/api/ui/v1/notifications";
+    let unknown = format!("Bearer {}", server_token(3));
+    // One counted refusal would exhaust the remaining budget for this address.
+    for _ in 1..nwui_api::auth::throttle::MAX_IP_FAILURES {
+        db.state.runtime.login_throttle.record_ip_failure("127.0.0.1", principal::now_unix_ms());
+    }
+    let expected = response_bytes(call(&app, "GET", path, Some(&unknown), None, &[]).await).await;
+    assert_eq!(expected.0, 401);
+    assert_eq!(expected.1[header::WWW_AUTHENTICATE], "Bearer realm=\"nginx-web-ui\"");
+    for absent in [header::SET_COOKIE.as_str(), header::RETRY_AFTER.as_str(), "x-node-version"] {
+        assert!(!expected.1.contains_key(absent), "{absent}");
+    }
+    assert_eq!(serde_json::from_slice::<Value>(&expected.2).unwrap(), json!({"error": {
+        "code": "wrong_token_kind",
+        "message": "서버 토큰으로는 이 API를 쓸 수 없습니다. 사용자 토큰이나 웹 로그인이 필요합니다."
+    }}));
+    for index in 0..20 {
+        let auth = format!("Bearer {}", server_token(1 + index % 3));
+        let response = call(&app, "GET", path, Some(&auth), None, &[]).await;
+        assert_eq!(response_bytes(response).await, expected);
+    }
+    let user = format!("Bearer {}", credential());
+    assert_eq!(call(&app, "GET", path, Some(&user), None, &[]).await.status(), 200);
+    let used: i64 = db.client.query_one(
+        "SELECT count(*) FROM access_tokens WHERE kind='server' AND last_used_at IS NOT NULL", &[],
+    ).await.unwrap().get(0);
+    assert_eq!(used, 0);
+
+    db.state.db.close();
+    for cookie in [None, Some("authjs.session-token=broken")] {
+        assert_eq!(
+            response_bytes(call(&app, "GET", path, Some(&unknown), cookie, &[]).await).await,
+            expected,
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn node_routes_and_other_excluded_operations_keep_their_existing_responses() {
+    let db = fixture(&["config:read"]).await;
+    let app = nwui_api::server::router(db.state.clone());
+    let server = format!("Bearer nwu_s_{}", URL_SAFE_NO_PAD.encode([7; 32]));
+    let user = format!("Bearer {}", credential());
+    let version = db.state.config.version.as_str();
+    let headers = [("x-gateway-version", version)];
+    for route in route_policy::ROUTES.iter().filter(|route| route.path.starts_with("/api/v1/")) {
+        let path = route.path.split('/').map(|segment| {
+            if segment.starts_with('{') { "example" } else { segment }
+        }).collect::<Vec<_>>().join("/");
+        let response = call(&app, route.method, &path, Some("Bearer foreign"), None, &headers).await;
+        let expected = response_bytes(response).await;
+        for auth in [&server, &user] {
+            let response = call(&app, route.method, &path, Some(auth), None, &headers).await;
+            assert_eq!(response_bytes(response).await, expected, "{} {path}", route.method);
+        }
+    }
+    let info = "/api/v1/info";
+    let (status, headers, bytes) = response_bytes(
+        call(&app, "GET", info, Some(&server), None, &headers).await,
+    ).await;
+    assert_eq!(status, 401);
+    assert_eq!(headers[header::WWW_AUTHENTICATE], "Bearer realm=\"nginx-web-ui\"");
+    assert!(!headers.contains_key("x-node-version"));
+    assert_eq!(bytes, r#"{"error":{"code":"unauthorized","message":"토큰이 유효하지 않거나 해지되었습니다."}}"#.as_bytes());
+    assert_eq!(call(&app, "GET", info, Some(&server), None, &[]).await.status(), 409);
+
+    let node_dns = "/api/v1/runtime-dns";
+    for (id, prefix) in [("gateway-s", "nwu_s_"), ("gateway-u", "nwu_u_")] {
+        let token = format!("{prefix}{}", "A".repeat(37));
+        db.client.execute(
+            "INSERT INTO gateway_tokens(id,name,token_hash,role,created_by_user_id)
+             VALUES($1,$1,$2,'viewer','u1')",
+            &[&id, &nwui_api::auth::token_digest(&token)],
+        ).await.unwrap();
+        let auth = format!("Bearer {token}");
+        let response = call(&app, "GET", node_dns, Some(&auth), None, &[("x-gateway-version", version)]).await;
+        assert_eq!(response.status(), 200, "{id}");
+    }
+
+    for (method, path, status) in [
+        ("GET", "/api/ui/v1/auth/options", 200),
+        ("GET", "/api/ui/v1/session", 401),
+        ("POST", "/api/ui/v1/session/refresh", 403),
+        ("POST", "/api/ui/v1/forms/session.signOut", 403),
+        ("POST", "/api/ui/v1/forms/login.loginAction", 403),
+        ("POST", "/api/ui/v1/forms/setup.createFirstAdmin", 403),
+        ("GET", "/api/ui/v1/unknown", 404),
+        ("GET", "/api/auth/callback/example", 302),
+        ("GET", "/api/nodes/example/metrics", 401),
+    ] {
+        let baseline = call(&app, method, path, None, None, &[]).await;
+        let expected = response_bytes(baseline).await;
+        assert_eq!(expected.0, status, "{method} {path}");
+        let response = call(&app, method, path, Some(&server), None, &[]).await;
+        assert_eq!(response_bytes(response).await, expected, "{method} {path}");
+    }
+}
+
 async fn database_snapshot(db: &TestDb) -> BTreeMap<String, Value> {
     let mut snapshot = BTreeMap::new();
     for row in db
@@ -1398,6 +1589,37 @@ async fn api_form_boundaries_are_precise_and_existing_browser_envelopes_are_stab
         assert_eq!(token["error"]["code"], code);
         assert!(token["error"]["fieldErrors"][field].is_string());
     }
+
+    for form in [
+        "admin.mailRecipients.create", "admin.mailRecipients.delete",
+        "admin.mailRecipients.test", "admin.mailRecipients.update",
+        "admin.pending.approve", "admin.pending.reject", "admin.settings.updateMetrics",
+        "admin.users.toggle", "admin.users.updateRole", "notifications.markSeen",
+    ] {
+        let malformed = args("[");
+        let (status, token) = issue(&app, form, malformed.clone(), true).await;
+        assert_eq!(status, 400, "{form}: {token}");
+        assert_eq!(token["error"]["code"], "bad_request", "{form}");
+        assert!(token["error"]["fieldErrors"]["_apiArgs"].is_string(), "{form}: {token}");
+        let (status, browser) = issue(&app, form, malformed, false).await;
+        assert_eq!(status, 400, "{form}: {browser}");
+        assert!(browser["error"].get("fieldErrors").is_none(), "{form}: {browser}");
+        assert_eq!(browser["error"]["message"], token["error"]["message"], "{form}");
+
+        let (status, token) = issue(&app, form, args(r#"["sentinel"]"#), true).await;
+        assert_eq!(status, 400, "{form}: {token}");
+        assert_eq!(token["error"]["code"], "bad_request", "{form}");
+        assert!(token["error"]["fieldErrors"]["_apiArgs"].is_string(), "{form}: {token}");
+        assert!(!token.to_string().contains("sentinel"), "{form}");
+    }
+    let (status, browser) = issue(&app, "notifications.markSeen", args(r#"["extra"]"#), false).await;
+    assert_eq!(status, 400);
+    assert_eq!(browser, json!({"error": {
+        "code": "bad_request", "message": "이 작업은 인수를 받지 않습니다."
+    }}));
+    let (status, browser) = issue(&app, "admin.settings.updateMetrics",
+        format!("{}&metricsRetentionDays=7", args(r#"["extra"]"#)), false).await;
+    assert_eq!(status, 200, "{browser}");
 
     for (form, fields, code, field) in [
         ("reverse-proxy.deleteServer", "".into(), "bad_request", "id"),

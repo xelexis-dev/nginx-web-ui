@@ -74,7 +74,7 @@ describe("where the page sends people", () => {
     mocks.readAuthOptions.mockResolvedValue(signedOut);
     const html = await render();
     expect(mocks.redirect).not.toHaveBeenCalled();
-    expect(html).toContain("이메일과 비밀번호로 로그인하세요.");
+    expect(html).not.toContain("이메일과 비밀번호로 로그인하세요.");
     expect(input(html, "email")).not.toBe("");
   });
 });

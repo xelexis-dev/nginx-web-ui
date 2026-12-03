@@ -17,7 +17,6 @@ import {
 } from "@repo/ui";
 import { useApiAction } from "@/lib/use-api-action";
 import type { ProviderFormState } from "./form-types";
-import styles from "./oauth.module.css";
 
 const INITIAL: ProviderFormState = { ok: false };
 
@@ -80,18 +79,6 @@ export function ProviderForm({
         }}
       />
       <FormStack>
-        {mode === "create" ? (
-          <Banner
-            tone="info"
-            title={
-              <>
-                공급자 쪽에서 애플리케이션을 먼저 만들고, 거기서 받은 클라이언트
-                ID 와 비밀키를 넣으세요. 저장하면 등록해야 할 콜백 주소를 알려
-                드립니다.
-              </>
-            }
-          />
-        ) : null}
         <Card
           id="admin-provider"
           title={isEdit ? "공급자 수정" : "공급자 추가"}
@@ -108,19 +95,7 @@ export function ProviderForm({
               <Field
                 label="공급자 ID"
                 htmlFor="provider-id"
-                hint={
-                  isEdit ? (
-                    "ID 는 콜백 주소에 그대로 들어가므로 만든 뒤에는 바꿀 수 없습니다."
-                  ) : (
-                    <>
-                      영소문자·숫자·하이픈. 콜백 주소{" "}
-                      <code className={styles.hintCode}>
-                        /api/auth/callback/&lt;ID&gt;
-                      </code>{" "}
-                      에 그대로 들어가며 나중에 바꿀 수 없습니다.
-                    </>
-                  )
-                }
+                hint={isEdit ? undefined : "영소문자·숫자·하이픈. 나중에 바꿀 수 없습니다."}
                 error={state.fieldErrors?.id}
               >
                 {isEdit ? (
@@ -140,7 +115,6 @@ export function ProviderForm({
               <Field
                 label="표시 이름"
                 htmlFor="provider-name"
-                hint="로그인 화면 버튼에 「○○ 로 로그인」으로 적힙니다."
                 error={state.fieldErrors?.name}
               >
                 <TextInput
@@ -155,15 +129,7 @@ export function ProviderForm({
               <Field
                 label="로그인 서버 주소 (issuer)"
                 htmlFor="provider-issuer"
-                hint={
-                  <>
-                    이 주소의{" "}
-                    <code className={styles.hintCode}>
-                      /.well-known/openid-configuration
-                    </code>{" "}
-                    을 읽어 나머지 설정을 자동으로 맞춥니다. https 만 됩니다.
-                  </>
-                }
+                hint="https만 됩니다."
                 error={state.fieldErrors?.issuer}
                 wide
               >
@@ -193,11 +159,6 @@ export function ProviderForm({
               <Field
                 label="클라이언트 비밀키"
                 htmlFor="provider-client-secret"
-                hint={
-                  isEdit
-                    ? "그대로 두면 저장된 비밀키를 유지합니다. 바꾸려면 지우고 새 값을 넣으세요."
-                    : "저장할 때 암호로 잠급니다. 이후 화면에 다시 보여주지 않습니다."
-                }
                 error={state.fieldErrors?.clientSecret}
               >
                 <TextInput
@@ -211,7 +172,6 @@ export function ProviderForm({
               <Field
                 label="scope"
                 htmlFor="provider-scope"
-                hint="비워 두면 기본값을 씁니다. openid 는 자동으로 포함됩니다."
               >
                 <TextInput
                   name="scope"
@@ -224,7 +184,6 @@ export function ProviderForm({
               <Field
                 label="정렬 순서"
                 htmlFor="provider-sort"
-                hint="작을수록 로그인 화면에서 위에 옵니다."
                 error={state.fieldErrors?.sortOrder}
               >
                 <TextInput
@@ -238,7 +197,6 @@ export function ProviderForm({
               <Field
                 label="사용"
                 htmlFor="provider-enabled"
-                hint="끄면 설정만 보관합니다."
               >
                 {(control) => (
                   <>
@@ -264,7 +222,6 @@ export function ProviderForm({
                   <CodePane
                     title="공급자 쪽에 등록할 콜백 주소"
                     code={callbackUrl}
-                    description="이 주소를 공급자의 「승인된 리디렉션 URI」에 그대로 넣으세요."
                   />
                 </div>
               ) : null}

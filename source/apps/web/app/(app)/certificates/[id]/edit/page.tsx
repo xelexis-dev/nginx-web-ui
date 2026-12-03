@@ -26,20 +26,11 @@ export default async function EditCertificatePage({
     <section className={layout.page}>
       <PageHeader
         title={<>인증서 수정</>}
-        info="발급 설정을 바꿉니다."
       />
       <CertificateEditForm
-        info={
-          <>
-            인증서 ID는 그대로라 <strong>연결된 서버는 그대로 유지</strong>
-            됩니다. 저장은 설정만 바꾸며, 실제 재발급은 상세 화면에서
-            실행합니다.
-          </>
-        }
         action={{ id: "certificates.updateCertificate", args: [] }}
         id={id}
         cancelHref={`/certificates/${id}`}
-        isIssued={view.isIssued}
         hasStoredToken={view.hasStoredToken}
         defaults={view.defaults}
       />

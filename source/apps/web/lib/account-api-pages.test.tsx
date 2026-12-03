@@ -68,7 +68,7 @@ describe("account and settings SSR API boundary", () => {
     );
     const { default: Page } = await import("../app/(app)/account/page");
     const html = renderToStaticMarkup(
-      await Page({ searchParams: Promise.resolve({}) }),
+      await Page(),
     );
     expect(read).toHaveBeenCalledWith("/api/ui/v1/account");
     expect(html).toContain("member@example.test");

@@ -126,7 +126,7 @@ async fn the_view_never_carries_the_password_and_says_whether_mail_can_go() {
         json!({
             "config": {"enabled": false, "host": "", "port": 587, "secure": false, "username": "", "fromEmail": "", "fromName": "", "rejectUnauthorized": true},
             "hasStoredPassword": false,
-            "readiness": {"ok": false, "reason": "not-configured", "message": "SMTP가 설정되지 않았습니다. 관리자 패널 → 사이트 설정 → SMTP 설정에서 설정하세요."},
+            "readiness": {"ok": false, "reason": "not-configured", "message": "SMTP가 설정되지 않았습니다. 관리자 › SMTP 설정에서 설정하세요."},
         })
     );
     let sealed = db.state.secrets.seal("SECRET-PW").unwrap();
@@ -136,12 +136,15 @@ async fn the_view_never_carries_the_password_and_says_whether_mail_can_go() {
         .unwrap();
     let (_, body) = call(&app, "GET", view, &boss, None).await;
     assert_eq!((&body["hasStoredPassword"], &body["readiness"]["reason"]), (&json!(true), &json!("disabled")));
+    assert_eq!(body["readiness"]["message"], "SMTP가 꺼져 있습니다. 관리자 › SMTP 설정에서 켜세요.");
     assert!(!body.to_string().contains("SECRET") && !body.to_string().contains("enc:v1"));
     db.client.execute("UPDATE smtp_settings SET enabled = true", &[]).await.unwrap();
     assert_eq!(call(&app, "GET", view, &boss, None).await.1["readiness"], json!({"ok": true}));
     let foreign = nwui_api::crypto::SecretBox::from_key([5u8; 32]).seal("x").unwrap();
     db.client.execute("UPDATE smtp_settings SET password_enc = $1", &[&foreign]).await.unwrap();
-    assert_eq!(call(&app, "GET", view, &boss, None).await.1["readiness"]["reason"], "password-unreadable");
+    let (_, view) = call(&app, "GET", view, &boss, None).await;
+    assert_eq!(view["readiness"]["reason"], "password-unreadable");
+    assert_eq!(view["readiness"]["message"], "저장된 SMTP 비밀번호를 열 수 없습니다. 비밀번호를 다시 입력하세요.");
 }
 
 #[tokio::test]
@@ -248,7 +251,7 @@ async fn a_mail_recipient_test_sends_the_sample_through_the_saved_settings() {
     let (status, body) = call(&app, "POST", &test, &boss, Some("address=nope")).await;
     assert_eq!((status, body["error"]["fieldErrors"]["address"].as_str()), (StatusCode::BAD_REQUEST, Some("먼저 올바른 수신 주소를 입력한 뒤 다시 시도하세요.")));
     let (status, body) = call(&app, "POST", &test, &boss, Some("address=ops%40example.test")).await;
-    assert_eq!((status, body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("메일을 보낼 수 없습니다 — 관리자 패널 → 사이트 설정 → SMTP 설정을 먼저 마치세요.")));
+    assert_eq!((status, body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("메일을 보낼 수 없습니다 — 관리자 › SMTP 설정을 먼저 마치세요.")));
 
     assert!(audit_rows(&db.client, "settings:mail-recipient-test").await.is_empty());
     let (port, seen) = fake_smtp().await;

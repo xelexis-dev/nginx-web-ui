@@ -69,6 +69,7 @@ const fixture: CertificateDetailVM = {
   issueLog: [
     {
       at: "2026-10-01 04:00:00",
+      zone: "UTC",
       level: "info",
       msg: "TXT " + "abcdefghijklmnopqrstuvwxyz0123456789".repeat(12),
     },
@@ -309,7 +310,6 @@ function CertificateRoute(args: Parameters<typeof routeMeta.component>[0]) {
           }}
           id="cert-api"
           cancelHref={cancelHref}
-          isIssued
           hasStoredToken
           defaults={{
             alias: "API 서비스 인증서",

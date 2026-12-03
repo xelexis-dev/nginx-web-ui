@@ -37,7 +37,6 @@ export default async function NewNodeUpstreamPage({
     <section className={layout.page}>
       <PageHeader
         title="새 Upstream"
-        info="새 upstream 그룹을 등록합니다."
       />
 
       {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는

@@ -161,19 +161,7 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
           </Banner>
         </div>
       ) : null}
-      {/* Below, an error takes the hint's place, as before. */}
       <FormStack>
-        <Banner
-          tone="info"
-          title={
-            <>
-              원격 nginx-web-ui 인스턴스를 노드로 연결합니다. 연결할 노드의
-              관리자 패널 → 액세스 토큰에서 node:pair 권한으로 발급한 서버
-              토큰이 필요합니다 — 이 게이트웨이에서 발급한 토큰이 아닙니다.
-              연결이 끝나면 그 뒤로는 노드가 발급해 준 토큰으로 접속합니다.
-            </>
-          }
-        />
         <Card
           id="node-connection"
           title="노드 연결"
@@ -187,11 +175,6 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
             <Field
               label="이름"
               htmlFor="node-name"
-              hint={
-                state.fieldErrors?.name
-                  ? undefined
-                  : "이 게이트웨이의 목록에서 이 노드를 부를 이름입니다."
-              }
               error={state.fieldErrors?.name}
             >
               <TextInput
@@ -211,11 +194,10 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
                 state.fieldErrors
                   ?.baseUrl ? undefined : showInsecureHttpWarning ? (
                   <p className={styles.hintWarning}>
-                    평문 http 주소입니다. 사내망 등 신뢰할 수 있는 경로가
-                    아니라면 https 사용을 권장합니다.
+                    평문 http입니다. 신뢰할 수 있는 경로가 아니면 https를 쓰세요.
                   </p>
                 ) : (
-                  "스킴(http:// 또는 https://)을 포함해 입력하세요."
+                  "http:// 또는 https://를 포함하세요."
                 )
               }
               error={state.fieldErrors?.baseUrl}
@@ -232,15 +214,6 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
             <Field
               label="이 게이트웨이의 이름"
               htmlFor="node-gateway-name"
-              hint={
-                state.fieldErrors?.gatewayName ? undefined : (
-                  <p>
-                    노드의 감사 기록과 「연결된 게이트웨이」 목록에 이 이름이
-                    표시됩니다. 위 「이름」(우리가 그 노드를 부르는 이름)과는
-                    반대 방향입니다.
-                  </p>
-                )
-              }
               error={state.fieldErrors?.gatewayName}
             >
               <TextInput
@@ -256,7 +229,6 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
             <Field
               label="토큰 등급"
               htmlFor="node-role"
-              hint="이 게이트웨이가 노드에서 할 수 있는 최대 권한을 요청합니다. 노드가 실제로 발급하는 등급이 최종값입니다."
               error={state.fieldErrors?.role}
             >
               <Select
@@ -298,22 +270,7 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
           <Field
             label="액세스 토큰"
             htmlFor="node-token"
-            hint={
-              <>
-                {state.fieldErrors?.token ? null : (
-                  <p>
-                    연결할 노드의 관리자 패널 → 액세스 토큰에서 node:pair
-                    권한으로 발급한 토큰을 붙여넣으세요. 이 게이트웨이의 액세스
-                    토큰이 아니라 <strong>그 노드에서</strong> 발급한 것입니다.
-                  </p>
-                )}
-                <p>
-                  붙여넣은 토큰은 이 연결 요청에만 실려 나가고 이 게이트웨이
-                  어디에도 저장되지 않습니다. 연결에 실패하면 이 칸은 비워지니
-                  다시 붙여넣으세요.
-                </p>
-              </>
-            }
+            hint={state.fieldErrors?.token ? undefined : "연결할 노드에서 node:pair 권한으로 발급한 토큰을 붙여넣으세요."}
             error={state.fieldErrors?.token}
             wide
           >

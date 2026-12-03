@@ -77,7 +77,6 @@ export interface CertificateEditFormProps {
     dnsProvider: "" | "cloudflare";
   };
   /** issued 인증서를 고치는 중인지 — 살아 있는 인증서라 안내 문구가 달라진다. */
-  isIssued: boolean;
   /** 이 인증서에 Cloudflare 토큰이 저장돼 있는지 — 원문은 내려보내지 않는다. */
   hasStoredToken: boolean;
 }
@@ -90,7 +89,7 @@ export interface CertificateEditFormProps {
  *
  * 저장은 설정만 바꾸고 발급을 시작하지 않는다. 살아 있는 인증서의 status를 건드리면
  * 다음 apply에서 연결된 서버의 TLS가 내려가기 때문이다(actions.ts updateCertificate
- * 주석 참조). 그래서 "무엇이 바뀌면 재발급이 필요한지"를 저장 전에 여기서 알린다.
+ * 주석 참조).
  */
 export function CertificateEditForm({
   info,
@@ -99,7 +98,6 @@ export function CertificateEditForm({
   cancelHref,
   target,
   defaults,
-  isIssued,
   hasStoredToken,
 }: CertificateEditFormProps) {
   // Stored credentials are never returned; clear each submitted replacement after the request.
@@ -125,18 +123,6 @@ export function CertificateEditForm({
   const [dnsProvider, setDnsProvider] = useState<"" | "cloudflare">(
     defaults.dnsProvider,
   );
-
-  const domainsChanged =
-    domains
-      .split(/\r?\n/)
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean)
-      .join("\n") !== defaults.domains.join("\n");
-  const stagingChanged = staging !== defaults.staging;
-  const challengeChanged = challengeType !== defaults.challengeType;
-  // 도메인·발급 대상이 바뀌면 지금 들고 있는 인증서는 새 설정과 맞지 않는다.
-  // 검증 방식만 바꾸는 건 "다음 갱신을 어떻게 할지"의 변경이라 재발급이 필요 없다.
-  const needsReissue = domainsChanged || stagingChanged;
 
   return (
     <form action={formAction} className={styles.form}>
@@ -178,7 +164,6 @@ export function CertificateEditForm({
               className={styles.verificationChoice}
               data-wide
               aria-labelledby="certificate-verification-heading"
-              aria-describedby="cert-challenge-hint"
             >
               <SegmentedControl
                 label="검증 방식"
@@ -186,39 +171,14 @@ export function CertificateEditForm({
                 onChange={setChallengeType}
                 options={[
                   { value: "http-01", label: "HTTP-01 (자동)" },
-                  { value: "dns-01", label: "DNS-01 (수동 TXT)" },
+                  { value: "dns-01", label: "DNS-01 (TXT)" },
                 ]}
               />
-              <div id="cert-challenge-hint" className={styles.verificationHint}>
-                {
-                  <>
-                    <p>
-                      {challengeType === "dns-01"
-                        ? "갱신할 때마다 TXT 레코드를 다시 넣어야 합니다 — 자동 갱신되지 않으며, 갱신 시점이 되면 아래 연락 이메일로 안내 메일이 갑니다."
-                        : "인증기관이 이 서버의 80 포트로 직접 확인합니다. 만료 30일 전부터 자동으로 갱신됩니다."}
-                    </p>
-                    {challengeChanged &&
-                    defaults.challengeType === "dns-01" &&
-                    challengeType === "http-01" ? (
-                      <p>
-                        DNS-01 → HTTP-01 로 바꾸면 다음 갱신부터 자동으로
-                        처리됩니다. 도메인 DNS가 이 서버의 공인 IP를 가리키고 80
-                        포트가 열려 있어야 합니다.
-                      </p>
-                    ) : null}
-                  </>
-                }
-              </div>
             </fieldset>
             {challengeType === "dns-01" ? (
               <FieldGroup
                 id="cert-dns-provider"
                 legend="TXT 자동 등록"
-                hint={
-                  dnsProvider === "cloudflare"
-                    ? "갱신할 때마다 _acme-challenge TXT 를 Cloudflare API 로 직접 등록·삭제합니다. 사람이 손댈 일이 없어 만료 30일 전 자동 갱신되며, 갱신 안내 메일도 보내지 않습니다."
-                    : "도메인이 Cloudflare 네임서버를 쓴다면 'Cloudflare (자동)'을 고르세요 — DNS-01 도 자동 갱신됩니다."
-                }
                 wide
               >
                 <SegmentedControl
@@ -236,17 +196,7 @@ export function CertificateEditForm({
               <Field
                 label="Cloudflare API 토큰"
                 htmlFor="cert-dns-token"
-                hint={
-                  <>
-                    필요한 권한: <strong>Zone:DNS:Edit</strong> +{" "}
-                    <strong>Zone:Zone:Read</strong>. 이 인증서의 도메인 zone
-                    에만 범위를 좁힌 토큰을 권장합니다. 저장할 때{" "}
-                    <strong>
-                      이 인증서의 도메인 zone 을 실제로 볼 수 있는지
-                    </strong>
-                    확인하며, 통과하지 못하면 저장하지 않습니다.
-                  </>
-                }
+                hint="필요한 권한: Zone:DNS:Edit, Zone:Zone:Read"
                 wide
               >
                 <TextInput
@@ -298,7 +248,6 @@ export function CertificateEditForm({
             <Field
               label="별칭 (선택)"
               htmlFor="cert-alias"
-              hint="인증서 선택 목록에 별칭과 도메인을 함께 표시합니다. 발급되는 인증서 내용은 바뀌지 않습니다. 비우면 별칭을 지웁니다."
               error={state.fieldErrors?.alias}
             >
               <TextInput
@@ -327,14 +276,6 @@ export function CertificateEditForm({
             <Field
               label="연락 이메일 (ACME 계정)"
               htmlFor="cert-email"
-              hint={
-                <>
-                  이 주소는 인증서가 아니라 ACME 계정(운영/스테이징 각각)에
-                  붙습니다 — 같은 대상을 쓰는 다른 인증서의 갱신 안내도 이
-                  주소로 갑니다. 인증기관에 등록된 연락처가 바뀌는 것은
-                  아닙니다.
-                </>
-              }
               error={state.fieldErrors?.email}
             >
               <TextInput
@@ -344,13 +285,6 @@ export function CertificateEditForm({
                 onChange={(event) => setEmail(event.target.value)}
               />
             </Field>
-            {needsReissue ? (
-              <p data-wide className={styles.hint}>
-                {isIssued
-                  ? "도메인 또는 발급 대상이 바뀌었습니다. 저장해도 지금 서빙 중인 인증서는 그대로 유지되며, 새 설정은 상세 화면에서 갱신을 실행할 때 적용됩니다."
-                  : "도메인 또는 발급 대상이 바뀌었습니다. 저장한 뒤 상세 화면에서 발급을 다시 시작하세요."}
-              </p>
-            ) : null}
           </div>
         </Card>
         <Card

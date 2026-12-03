@@ -770,7 +770,7 @@ fn server_config(
     validate(&cfg["serverDirectives"])?;
     let check = |location: &Value| -> Result<bool> {
         let rows = validate(&location["directives"])?;
-        let protected = super::self_proxy::requires_admin_headers(location, resolve)?;
+        let protected = super::self_proxy::points_at_admin_ui_for_location(location, resolve)?;
         if refuse_admin_headers && protected
             && rows.iter().any(|d| {
                 d.name == "proxy_set_header"

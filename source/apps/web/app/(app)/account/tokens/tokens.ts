@@ -1,4 +1,3 @@
-import { formatServerTime } from "@/lib/format-time";
 import type { TokenScope } from "@repo/contracts";
 
 /**
@@ -33,31 +32,8 @@ export const STATUS_LABELS: Record<TokenStatus, string> = {
 };
 
 /**
- * 화면에 쓰는 시각 표기.
- *
- * ⚠ **`timeZone` 을 주지 않으므로 도는 곳의 TZ 를 쓴다. 그래서 서버에서만 불러야
- * 한다** — 이 저장소의 관용이 그렇고(`admin/users`·`admin/pending` 등 전부 서버
- * 컴포넌트가 날짜를 만든다), 컨테이너는 TZ 를 정하지 않으므로 UTC 다.
- *
- * **클라이언트 컴포넌트에서 부르면 실제로 틀린다.** 그 컴포넌트는 SSR 된 뒤 브라우저에서
- * **다시 실행**되고, 그때는 브라우저 TZ 로 계산된다. 실측(2026-08-30, 서버 `TZ=UTC` +
- * 브라우저 `Asia/Seoul`): 같은 토큰의 만료가 목록에서 `2026. 11. 28. AM 1:38`,
- * 상세에서 `2026. 11. 28. 오전 10:38` 로 **9시간 어긋났고**, 상세 첫 로드에서 React
- * 오류 #418(hydration text mismatch)이 났다.
- *
- * 그래서 `lib/token-api.ts` 의 `tokenPresentation` 이 **서버에서** 문자열로 만들어 내려보내고, 화면
- * 컴포넌트(`TokenList`·`TokenDetail`)는 `Date` 를 아예 받지 않는다 — 규칙이 아니라
- * **타입이** 이 함수를 클라이언트에서 못 부르게 막는다. 목록과 상세가 같은 값을
- * 보이는 것도 그래서 자동이다(둘 다 같은 함수가 만든다).
- */
-export function formatDateTime(value: Date | null, fallback: string): string {
-  if (value === null) return fallback;
-  return formatServerTime(value, { dateStyle: "medium", timeStyle: "short" });
-}
-
-/**
- * 화면이 받는 한 줄. **`Date` 가 하나도 없다** — 시각은 이미 문자열이고 상태도 이미
- * 판정돼 있다. 위 `formatDateTime` 주석이 그 이유다.
+ * 화면이 받는 한 줄. 시각은 ISO-8601 문자열(없으면 `null`)이고, 화면이 `<Time>` 으로
+ * 설치 시간대에 맞춰 그린다. 상태는 이미 판정돼 있다.
  *
  * `revoked` 를 따로 두는 것도 의도다. 「해지 버튼을 그릴까」를 `revokedAt` **문자열**로
  * 되묻게 하면 그 판정이 문구("해지되지 않음")에 걸리고, 문구를 고치는 날 버튼이
@@ -70,9 +46,9 @@ export interface TokenRowView {
   scopes: string[];
   status: TokenStatus;
   createdAt: string;
-  lastUsedAt: string;
-  expiresAt: string;
-  revokedAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
   revoked: boolean;
 }
 

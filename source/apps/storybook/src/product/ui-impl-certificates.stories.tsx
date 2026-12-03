@@ -33,7 +33,7 @@ const certificate: CertificateDetailVM = {
   source: "acme", status: "issued", staging: false, challengeType: "http-01", dnsProvider: null,
   issuedAt: new Date("2026-10-01T04:00:00Z"), expiresAt: new Date("2026-12-30T04:00:00Z"), lastAttemptAt: new Date("2026-10-01T04:00:00Z"),
   failureCount: 0, lastError: null, dnsOrder: null,
-  issueLog: [{ at: "2026-10-01 04:00:00", level: "info", msg: "인증서 발급을 완료했습니다." }], linkedServers: [],
+  issueLog: [{ at: "2026-10-01 04:00:00", zone: "UTC", level: "info", msg: "인증서 발급을 완료했습니다." }], linkedServers: [],
 };
 function RoutePage({ route, node, offline, viewer, linkedCount }: { route: Route; node: boolean; offline: boolean; viewer: boolean; linkedCount: number }) {
   const prefix = node ? "/nodes/preview-node" : "";
@@ -52,7 +52,7 @@ function RoutePage({ route, node, offline, viewer, linkedCount }: { route: Route
     <PageHeader title={routes[route][1]} />
     {route === "streamNew" || route === "streamEdit" ? <StreamForm target={target} action={node ? { id: route === "streamEdit" ? "node.updateNodeStream" : "node.createNodeStream", args: ["preview-node"] } : { id: route === "streamEdit" ? "stream.updateStream" : "stream.createStream", args: [] }} cancelHref={cancelHref} defaultValues={route === "streamEdit" ? { ...stream, version: "2026-10-31T12:00:00Z" } : undefined} reservedListenPorts={node ? undefined : [80, 3000, 3001]} /> : null}
     {route === "certificateNew" ? <CertificateForm target={target} action={node ? { id: "node.createNodeCertificate", args: ["preview-node"] } : { id: "certificates.createCertificate", args: [] }} defaultEmail="operator@example.test" cancelHref={cancelHref} /> : null}
-    {route === "certificateEdit" ? <CertificateEditForm target={target} action={node ? { id: "node.updateNodeCertificate", args: ["preview-node"] } : { id: "certificates.updateCertificate", args: [] }} id="cert-api" cancelHref={cancelHref} isIssued hasStoredToken defaults={{ alias: certificate.alias ?? "", domains: ["api.example.test"], email: "operator@example.test", staging: false, challengeType: "dns-01", dnsProvider: "cloudflare" }} /> : null}
+    {route === "certificateEdit" ? <CertificateEditForm target={target} action={node ? { id: "node.updateNodeCertificate", args: ["preview-node"] } : { id: "certificates.updateCertificate", args: [] }} id="cert-api" cancelHref={cancelHref} hasStoredToken defaults={{ alias: certificate.alias ?? "", domains: ["api.example.test"], email: "operator@example.test", staging: false, challengeType: "dns-01", dnsProvider: "cloudflare" }} /> : null}
     {route === "certificateReplace" || route === "certificateImport" ? <ImportForm target={target} action={node ? { id: route === "certificateReplace" ? "node.replaceNodeCertificate" : "node.importNodeCertificate", args: ["preview-node"] } : { id: route === "certificateReplace" ? "certificates.replaceCertificate" : "certificates.importCertificate", args: [] }} certId={route === "certificateReplace" ? "cert-api" : undefined} cancelHref={cancelHref} /> : null}
   </section>;
 }

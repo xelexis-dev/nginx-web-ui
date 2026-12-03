@@ -103,12 +103,11 @@ export default async function ReplaceNodeCertificatePage({
               같은 곳(인증서 목록)을 가리킨다. */}
       <PageHeader
         title={<>인증서 교체</>}
-        info="새 PEM으로 이 인증서를 교체합니다."
       />
       {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는
           `(prev, formData)` 그대로라 로컬 액션과 구분되지 않는다. */}
       <ImportForm
-        info={<>연결된 서버가 있으면 이 노드에서 즉시 재적용됩니다.</>}
+        info={<>연결된 서버에 바로 적용됩니다.</>}
         target={{ kind: "node", id, name: loaded.node.name }}
         action={{ id: "node.replaceNodeCertificate", args: [id] }}
         certId={cid}

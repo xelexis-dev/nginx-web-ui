@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { HistoryList, NODE_HISTORY_LIST_INFO, type HistoryListVM } from "@/components/history/history-list";
+import { HistoryList, type HistoryListVM } from "@/components/history/history-list";
 import { productFrame, productViewports } from "./frame";
 
 const data: HistoryListVM = {
@@ -11,7 +11,7 @@ const data: HistoryListVM = {
 };
 
 function NodeHistoryPreview() {
-  return <HistoryList data={data} basePath="/nodes/preview-node/history" info={NODE_HISTORY_LIST_INFO} />;
+  return <HistoryList data={data} basePath="/nodes/preview-node/history" />;
 }
 
 const meta = {

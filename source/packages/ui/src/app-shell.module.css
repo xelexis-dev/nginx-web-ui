@@ -211,6 +211,14 @@
 :global(html[data-nav-collapsed="true"]) .sidebarFoot {
   justify-content: center;
 }
+.collapseToggle {
+  background: transparent;
+  color: var(--text-2);
+}
+.collapseToggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
 @media (min-width: 769px) and (max-width: 1279px) {
   .shell {
     --shell-nav-width: var(--size-nav-collapsed);

@@ -59,12 +59,6 @@ export default async function ImportNodeCertificatePage({
       {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는
           `(prev, formData)` 그대로라 로컬 액션과 구분되지 않는다. */}
       <ImportForm
-        info={
-          <>
-            보유한 PEM 인증서와 개인키를 붙여넣거나 파일로 업로드해 이 노드에
-            등록합니다. 도메인·만료일은 인증서에서 자동 추출됩니다.
-          </>
-        }
         target={{ kind: "node", id, name: auth.node.name }}
         action={{ id: "node.importNodeCertificate", args: [id] }}
         cancelHref={basePath}

@@ -159,17 +159,6 @@
   font-size: var(--fs-sm);
 }
 
-.optionHint {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .check {
   flex-shrink: 0;
   color: var(--accent);
@@ -181,14 +170,6 @@
   color: var(--text-2);
   font-size: var(--fs-md);
   text-align: center;
-}
-
-/* Narrow columns cannot hold name + hint on one line; the hint is supporting
-   detail, so it yields rather than squeezing the value it explains. */
-@media (max-width: 768px) {
-  .optionHint {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

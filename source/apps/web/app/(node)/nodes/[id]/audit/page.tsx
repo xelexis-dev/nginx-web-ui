@@ -1,7 +1,7 @@
 import type { AuditVia } from "@repo/contracts";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
-import { AuditList, formatAuditTime, type AuditListVM, type AuditRowVM } from "@/components/audit/audit-list";
+import { AuditList, type AuditListVM, type AuditRowVM } from "@/components/audit/audit-list";
 import { loadNodePage } from "@/lib/node-page";
 
 // 노드의 감사 목록. `GET /api/v1/audit` 하나로 그린다(app/api/v1/audit/route.ts
@@ -69,7 +69,8 @@ export default async function NodeAuditPage({
       const res = raw as NodeAuditResponse;
       const items: AuditRowVM[] = res.items.map((row) => ({
         id: row.id,
-        time: formatAuditTime(new Date(row.createdAt)),
+        // Throws on an unreadable instant, so a malformed node reply becomes the node error card.
+        at: new Date(row.createdAt).toISOString(),
         actorEmail: row.actorEmail,
         actorLabel: row.actorLabel,
         via: row.via,

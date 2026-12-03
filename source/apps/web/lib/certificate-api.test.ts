@@ -25,7 +25,8 @@ it("API certificate dates become instants while display domains and log times re
   const value = certificateDetailPresentation(detail);
   expect(value.issuedAt?.toISOString()).toBe(detail.issuedAt);
   expect(value.lastAttemptAt).toBeNull();
-  expect(value.issueLog).toEqual(detail.issueLog);
+  // The gateway sends UTC without a zone mark; the screen shows it in the installation zone (TZ=Asia/Seoul here).
+  expect(value.issueLog).toEqual([{ at: "2026-09-01 09:00:00", zone: "UTC+9", level: "info", msg: "발급 완료" }]);
   expect(value.dnsOrder).toEqual(detail.dnsOrder);
 });
 

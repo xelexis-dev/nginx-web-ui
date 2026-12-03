@@ -31,6 +31,8 @@ import {
   Surface,
 } from "@repo/ui";
 import { parseAccessSuffix } from "@repo/presentation/nginx/access-log";
+import { formatTime, sharedZoneLabel, zoneLabel, type TimePrecision } from "@repo/presentation/time";
+import { Time, ZoneSuffix, useTimeZone } from "@/components/time/time";
 import styles from "./logs.module.css";
 
 type LogFile = "access" | "error";
@@ -133,13 +135,7 @@ function processingFacts(
   copy: (text: string) => void,
 ): FactsProps["items"] {
   const suffix = parseAccessSuffix(line);
-  if (!suffix) {
-    return [{
-      term: "처리 정보",
-      value: "2.3 이전 형식 줄이라 처리 시간·요청 ID·업스트림 값이 기록되지 않았습니다.",
-      wide: true,
-    }];
-  }
+  if (!suffix) return [];
   const term = (label: string, key: string) =>
     <span className={styles.factTerm}><span>{label}</span>{" "}<span className={styles.factKey}>{key}</span></span>;
   const seconds = (value: string | null) => value === null ? "없음" : `${value}초`;
@@ -150,7 +146,7 @@ function processingFacts(
         { term: term("업스트림 연결 시간", "uct"), value: seconds(suffix.uct) },
         { term: term("업스트림 응답 시간", "urt"), value: seconds(suffix.urt) },
       ]
-    : [{ term: "업스트림", value: "업스트림 없음 — nginx가 직접 응답했습니다(캐시, 리다이렉트, 접근 거부 등).", wide: true }];
+    : [{ term: "업스트림", value: "업스트림 없음", wide: true }];
   return [
     { term: term("처리 시간", "rt"), value: seconds(suffix.rt) },
     {
@@ -220,45 +216,6 @@ function parseLine(file: LogFile, text: string, offset: number | null = null): R
     }
   }
   return { kind: "raw" };
-}
-
-/**
- * 표시 시간대: 브라우저 OS 시간대, 못 찾으면 KST. History의 HistoryTime과 같은
- * 규칙이다(update/2026-07-23/history-local-timezone.md).
- */
-const FALLBACK_TIME_ZONE = "Asia/Seoul";
-
-function resolveTimeZone(): string {
-  try {
-    return (
-      Intl.DateTimeFormat().resolvedOptions().timeZone || FALLBACK_TIME_ZONE
-    );
-  } catch {
-    return FALLBACK_TIME_ZONE;
-  }
-}
-
-/**
- * 로그 표는 밀도가 높아 `2026-07-24 19:31:18`로 고정 폭·정렬 가능한 형태로 쓴다
- * (History 상세는 ko-KR 서술형 — 용도가 달라 일부러 다르게 둔다).
- */
-function makeStamper(timeZone: string): (atMs: number) => string {
-  const fmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  return (atMs: number) => {
-    const parts = fmt.formatToParts(new Date(atMs));
-    const get = (type: string) =>
-      parts.find((p) => p.type === type)?.value ?? "";
-    return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}:${get("second")}`;
-  };
 }
 
 interface LogLine {
@@ -379,14 +336,12 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
     setExpanded((current) => (current === id ? null : id));
   }
 
-  // SSR과 첫 클라이언트 렌더가 같은 값을 쓰도록 KST로 시작한 뒤 브라우저 시간대로 교체한다.
-  const [timeZone, setTimeZone] = useState(FALLBACK_TIME_ZONE);
-  useEffect(() => setTimeZone(resolveTimeZone()), []);
-  const stamp = useMemo(() => makeStamper(timeZone), [timeZone]);
+  // 설치 시간대(컨테이너 TZ)로 고정 폭 `2026-07-24 19:31:18` 을 쓴다. SSR과 첫 렌더가 같은 글자를 낸다.
+  const zone = useTimeZone();
   const formatAt = useCallback(
-    (rec: { atMs: number | null; rawTime: string }) =>
-      rec.atMs === null ? rec.rawTime : stamp(rec.atMs),
-    [stamp],
+    (rec: { atMs: number | null; rawTime: string }, precision: TimePrecision = "seconds") =>
+      rec.atMs === null ? rec.rawTime : formatTime(rec.atMs, zone, precision),
+    [zone],
   );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -568,6 +523,8 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   }, [lines, file, search, status, method, level, hideNoise]);
 
   const shown = rows;
+  // One offset for every row on screen → the head carries it; rows across a daylight-saving change carry their own.
+  const headZone = useMemo(() => sharedZoneLabel(shown.map(({ rec }) => rec.kind === "raw" ? null : rec.atMs), zone), [shown, zone]);
   const otherCount = lines.filter(({ rec }) => levelGroup(rec) === "other").length;
   const levelChips = otherCount || level === "other" ? [...LEVEL_CHIPS, { value: "other", label: "기타" }] : LEVEL_CHIPS;
   const chips = (file === "access" ? STATUS_CHIPS : levelChips).map((chip) => ({
@@ -643,23 +600,28 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
     : autoScroll ? { tone: "success", text: "실시간 수신 중" }
     : { tone: "neutral", text: "일시 정지" };
   const last = lines.at(-1)?.rec;
-  const lastTime = last && last.kind !== "raw" ? formatAt(last).slice(-8) : null;
+  const zoneOf = (rec: { atMs: number | null }) => rec.atMs === null ? undefined : zoneLabel(rec.atMs, zone);
+  const lastTime = !last || last.kind === "raw" ? null : headZone === undefined
+    ? <>{formatAt(last, "timeSeconds")}<ZoneSuffix text={zoneOf(last)} /></> : formatAt(last, "timeSeconds");
   const isFiltered = Boolean(search.trim() || (file === "access" ? status || method || hideNoise : level));
   const number = (value: number) => value.toLocaleString("en-US");
   const size = (value: string) => /^\d+$/.test(value) ? number(Number(value)) : value;
   const time = (rec: Rec) => {
     if (rec.kind === "raw") return "—";
     const value = formatAt(rec);
+    if (rec.atMs === null) return value;
     const split = value.lastIndexOf(" ");
-    return split < 0 ? value : <><span className={styles.date}>{value.slice(0, split)}</span> {value.slice(split + 1)}</>;
+    return <Time value={rec.atMs} label={headZone !== undefined ? "narrow" : "after"}>
+      {split < 0 ? value : <><span className={styles.date}>{value.slice(0, split)}</span> {value.slice(split + 1)}</>}</Time>;
   };
+  const withZone = (rec: { atMs: number | null; rawTime: string }) => rec.atMs === null ? rec.rawTime : <Time value={rec.atMs} />;
   const empty = <EmptyState
-    description={lines.length === 0 ? connection === "connecting" ? "연결하는 중…" : "대기 중입니다. 새 로그 줄이 들어오면 여기에 표시됩니다." : "필터에 맞는 로그가 없습니다."}
+    description={lines.length === 0 ? connection === "connecting" ? "연결하는 중…" : "대기 중입니다." : "필터에 맞는 로그가 없습니다."}
     action={lines.length > 0 && isFiltered ? <Button size="sm" variant="secondary" onClick={clearFilters}>필터 지우기</Button> : undefined}
   />;
 
   return <>
-    <PageHeader title="로그" info="access.log / error.log를 실시간으로 확인합니다."
+    <PageHeader title="로그"
       status={<StatusBadge tone={badge.tone} pulse={connection === "live" && autoScroll}>{badge.text}</StatusBadge>} />
     <Surface>
       <div className={styles.toolbar}>
@@ -684,11 +646,12 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
         title={retriesExhausted ? "연결이 끊어져 자동 재연결을 멈췄습니다." : "연결이 끊어졌습니다. 자동으로 다시 연결하는 중입니다…"}
         action={retriesExhausted ? <Button size="sm" variant="secondary" onClick={handleManualReconnect}><Icon name="refresh" />다시 연결</Button> : undefined} /></div> : null}
       {view === "raw" ? <section className={styles.rawPane} aria-label="원문 로그">
-        <div className={styles.rawHead}><div><h2>{file}.log</h2><p>원문 {number(shown.length)}줄 · 앞의 시각과 상태는 복사되지 않습니다</p></div>
+        <div className={styles.rawHead}><div><h2>{file}.log<ZoneSuffix text={headZone} /></h2><p>원문 {number(shown.length)}줄</p></div>
           <Button size="sm" variant="secondary" onClick={() => copy(shown.map((line) => line.text).join("\n"))}><Icon name="copy" />보이는 줄 복사</Button></div>
         <div className={styles.rawViewport} data-log-view="raw" ref={viewportRef} onScroll={handleScroll} tabIndex={0} aria-label="원문 로그 줄">
           {shown.length === 0 ? empty : shown.map((line) => <div key={line.id} className={styles.line}>
-            <time aria-hidden="true" className={styles.rawTime}>{line.rec.kind === "raw" ? "—" : formatAt(line.rec).slice(-8)}</time>
+            <time aria-hidden="true" className={styles.rawTime}>{line.rec.kind === "raw" ? "—" : headZone === undefined
+              ? <>{formatAt(line.rec, "timeSeconds")}<ZoneSuffix text={zoneOf(line.rec)} /></> : formatAt(line.rec, "timeSeconds")}</time>
             <span aria-hidden="true" data-tone={recordTone(line.rec)} className={styles.rawLevel}>{line.rec.kind === "error" ? line.rec.level : line.rec.kind === "access" ? line.rec.statusRaw : "원문"}</span>
             <span className={styles.rawMessage}>{line.text}</span>
           </div>)}
@@ -700,7 +663,7 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
             <colgroup><col className={styles.colTime} /><col className={file === "error" ? styles.colLevel : styles.colStatus} />
               {file === "access" ? <><col className={styles.colMethod} /><col className={styles.colHost} /><col /><col className={styles.colBytes} /><col className={styles.colIp} /></> : <col />}
               <col className={styles.colAction} /></colgroup>
-            <thead><Tr><Th>일시 <span className={styles.zone}>({timeZone})</span></Th><Th>{file === "access" ? "상태" : "레벨"}</Th>
+            <thead><Tr><Th>일시<ZoneSuffix text={headZone} /></Th><Th>{file === "access" ? "상태" : "레벨"}</Th>
               {file === "access" ? <><Th>메서드</Th><Th>도메인</Th><Th>경로</Th><Th align="end">크기</Th><Th>IP</Th></> : <Th>메시지</Th>}
               <Th>상세</Th></Tr></thead>
             <tbody>
@@ -711,10 +674,10 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
                 const facts = !open ? [] : r.kind === "access" ? [
                   { term: "전체 경로", value: `${r.method} ${r.path} ${r.proto}`, wide: true },
                   { term: "도메인", value: r.host || "—" }, { term: "IP", value: r.ip },
-                  { term: "일시", value: `${formatAt(r)} (${timeZone})` }, { term: "크기", value: `${size(r.bytes)} bytes` },
+                  { term: "일시", value: withZone(r) }, { term: "크기", value: `${size(r.bytes)} bytes` },
                   ...processingFacts(line.text, r.ip, copy),
                   { term: "Referer", value: r.referer || "—", wide: true }, { term: "User-Agent", value: r.ua || "—", wide: true },
-                ] : r.kind === "error" ? [{ term: "일시", value: `${formatAt(r)} (${timeZone})` }, { term: "레벨", value: r.level }, { term: "전체 메시지", value: r.message, wide: true }] : [];
+                ] : r.kind === "error" ? [{ term: "일시", value: withZone(r) }, { term: "레벨", value: r.level }, { term: "전체 메시지", value: r.message, wide: true }] : [];
                 return <Fragment key={line.id}>
                   <Tr className={styles.row} data-open={open ? "" : undefined} tabIndex={0} aria-expanded={open}
                     aria-controls={open ? `${detailPrefix}-${line.id}` : undefined}
@@ -741,7 +704,7 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
         </div>
       </>}
       <div className={styles.foot}>
-        <p className={styles.tail}>{!autoScroll ? <><b>새 줄 {number(waiting)}개</b>가 기다리고 있습니다{lastTime ? ` · 화면의 마지막 줄 ${lastTime}` : ""}</>
+        <p className={styles.tail}>{!autoScroll ? <><b>새 줄 {number(waiting)}개</b>가 기다리고 있습니다{lastTime ? <> · 화면의 마지막 줄 {lastTime}</> : null}</>
           : lastTime ? <>마지막 줄 <b>{lastTime}</b></> : lines.length ? `받은 줄 ${number(lines.length)}개` : connection === "connecting" ? "연결하는 중…" : "아직 받은 줄이 없습니다"}</p>
         <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => {
           pendingLines.current = []; received.current = []; arrivalCount.current = 0; setWaiting(0); setLines([]); setExpanded(null);

@@ -404,7 +404,7 @@ pub(crate) mod publisher_caller_tests {
         } else {
             request=request.header("authorization","Bearer caller-gateway-secret").header("x-gateway-version",&f.state.config.version);String::new()
         };
-        let context=RequestContext{ip:Some("198.51.100.42".into()),external_origin:"http://caller.example.test".into(),secure:false,origin_configured:false};
+        let context=RequestContext{ip:Some("198.51.100.42".into()),external_origin:"http://caller.example.test".into(),secure:false,origin_configured:false,protected_ui_route:false};
         let app=router().with_state(f.state.clone()).layer(Extension(context));
         let response=tokio::time::timeout(Duration::from_secs(5),app.oneshot(request.body(Body::from(body)).unwrap())).await.unwrap().unwrap();
         let status=response.status().as_u16();let bytes=axum::body::to_bytes(response.into_body(),65536).await.unwrap();

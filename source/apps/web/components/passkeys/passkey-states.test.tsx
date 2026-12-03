@@ -35,9 +35,8 @@ const row = {
   origin: "https://admin.example.test:8443",
   address: "admin.example.test:8443",
   rpId: "admin.example.test",
-  createdAt: "등록 시각",
-  createdOn: "등록일",
-  lastUsedAt: "사용한 적 없음",
+  createdAt: "2026-12-02T02:04:23Z",
+  lastUsedAt: null,
   backupEligible: true,
   backupState: true,
   unavailableHere: true,
@@ -69,6 +68,7 @@ describe("account list", () => {
     expect(output).not.toContain('href="/account/passkeys/new"');
     expect(output).toContain('data-narrow="stacked"');
     expect(output).toContain('data-density="comfortable"');
+    expect(output).toMatch(/<td[^>]*data-wrap=""[^>]*data-label="최근 사용">/);
   });
   it("uses the API's unavailableHere, not browser location, and keeps backup state on detail only", () => {
     const value = data();
@@ -81,11 +81,18 @@ describe("account list", () => {
     expect(output).not.toContain("백업됨");
     expect(output).toContain("사용한 적 없음");
   });
+  it("shows the zero as the centred EmptyState also where the address cannot use passkeys", () => {
+    const value = data();
+    value.passkeys = [];
+    value.availability = { available: false, reason: "ip_host" };
+    const output = html(<AccountPasskeys data={value} />);
+    expect(output).toMatch(/data-align="center"[^>]*><p[^>]*>등록한 패스키가 없습니다\.<\/p>/);
+  });
   it("renders empty, OAuth-only, limit and removal-success states", () => {
     const empty = data();
     empty.passkeys = [];
     const emptyOutput = html(<AccountPasskeys data={empty} />);
-    expect(emptyOutput).toMatch(/<h2[^>]*>패스키<\/h2><span[^>]*data-tag=""[^>]*>0\/10<\/span>/);
+    expect(emptyOutput).toMatch(/<h1[^>]*>패스키<\/h1><span[^>]*data-tag=""[^>]*>0\/10<\/span>/);
     expect(emptyOutput).toContain("등록한 패스키가 없습니다");
     const oauth = data();
     oauth.hasPassword = false;
@@ -100,7 +107,7 @@ describe("account list", () => {
     }));
     const limitOutput = html(<AccountPasskeys data={limit} />);
     expect(limitOutput).toMatch(/<span[^>]*data-tag=""[^>]*>10\/10<\/span>/);
-    expect(limitOutput).toContain("10개를 모두 등록했습니다.");
+    expect(limitOutput).toContain("10개를 모두 등록했습니다. 사용하지 않는 패스키를 삭제하세요.");
     expect(limitOutput).not.toContain(
       'href="/account/passkeys/new"',
     );
@@ -112,6 +119,7 @@ describe("registration and removal", () => {
     const output = html(<RegisterPasskeyForm data={data()} />);
     expect(output).toContain("이 브라우저에서는 패스키를 등록할 수 없습니다.");
     expect(output).toMatch(/<button[^>]*disabled/);
+    expect(output).not.toContain('placeholder="현재 비밀번호 입력"');
   });
   it.each([
     ["waiting", "기기에서 확인해 주세요."],
@@ -162,6 +170,7 @@ describe("registration and removal", () => {
       />,
     );
     expect(output.includes('name="userId"')).toBe(Boolean(props.userId));
+    expect(output).not.toMatch(/placeholder="(?:현재|관리자) 비밀번호 입력"/);
     expect(output.includes('name="id"')).toBe(Boolean(props.id));
     expect(output.includes('name="all"')).toBe(props.all);
     expect(output).toContain('name="currentPassword"');
@@ -170,13 +179,14 @@ describe("registration and removal", () => {
     expect(html(<RenamePasskeyForm row={row} />)).toMatch(/max[Ll]ength="64"/);
   });
   it.each([false, true])(
-    "keeps the current session in self-target removal (all=%s)",
+    "warns about removed passkeys without redundant session copy (all=%s)",
     (all) => {
       const output = html(
         <RemovePasskeyDialog
           action={{ id: "admin.users.passkeys.remove", args: [] }}
           userId="u1"
           email="admin@example.test"
+          name={all ? undefined : row.name}
           isSelf
           all={all}
           id={all ? undefined : "key-1"}
@@ -184,8 +194,9 @@ describe("registration and removal", () => {
         />,
       );
       expect(output).toContain(
-        "이 계정의 다른 세션은 모두 로그아웃되고, 지금 세션은 유지됩니다.",
+        all ? "삭제한 패스키는 다시 등록해야 합니다." : `「${row.name}」 패스키로는 더 이상 로그인할 수 없습니다.`,
       );
+      expect(output).not.toContain("이 계정의 다른 세션은 모두 로그아웃되고");
       expect(output).not.toContain(
         "사용자의 모든 기기에서 로그인이 종료됩니다.",
       );
@@ -220,8 +231,8 @@ describe("registration and removal", () => {
 });
 describe("login", () => {
   it.each([
-    ["idle", "이메일이나 비밀번호를 입력하지 않아도 됩니다."],
-    ["waiting", "기기의 인증 창에서 로그인을 완료하세요."],
+    ["idle", "패스키로 로그인"],
+    ["waiting", "기기에서 확인해 주세요"],
     ["cancelled", "로그인을 취소했습니다."],
     ["failed", "패스키를 확인하지 못했습니다."],
   ])("renders %s without marking password inputs", (phase, text) => {
@@ -232,6 +243,7 @@ describe("login", () => {
     expect(output).toContain(text);
     expect(output).not.toContain('aria-invalid="true"');
     expect(output).not.toMatch(/name="password"[^>]*disabled/);
+    expect(output).not.toContain('placeholder="비밀번호 입력"');
   });
   it("uses one divider before passkey and providers and hides unavailable passkeys", () => {
     const providers = [{ id: "oidc", name: "회사" }];
@@ -281,7 +293,7 @@ it("prioritizes passwordless, count, then connection blocks without a disabled f
   expect(output).not.toContain("<form");
   value.hasPassword = true;
   output = html(<NewPasskeyView data={value} role="admin" />);
-  expect(output).toContain("최대 10개까지");
+  expect(output).toContain("패스키는 10개까지 등록할 수 있습니다. 사용하지 않는 패스키를 삭제하세요.");
   expect(output).not.toContain("<form");
   value.passkeys = [];
   output = html(<NewPasskeyView data={value} role="admin" />);
@@ -290,7 +302,7 @@ it("prioritizes passwordless, count, then connection blocks without a disabled f
   value.availability = { available: true, reason: null };
   expect(html(<NewPasskeyView data={value} />)).toContain("패스키 만들기");
 });
-it("describes a scheme-only mismatch and the historical backup state truthfully", () => {
+it("shows a scheme-only mismatch and the backup status", () => {
   const output = html(
     <PasskeyDetailView
       data={{
@@ -307,12 +319,26 @@ it("describes a scheme-only mismatch and the historical backup state truthfully"
       }}
     />,
   );
-  expect(output).toContain("프로토콜 또는 주소·포트");
-  expect(output).toContain("등록 시 또는 마지막 패스키 로그인에서 확인한 상태");
+  expect(output).toContain("이 주소(localhost:8080)에서는 쓸 수 없습니다.");
+  expect(output).toContain("백업 상태");
   expect(output).toContain('data-notes=""');
   expect(output).not.toContain("기기를 잃어도");
   const opener = output.match(/<button[^>]*>삭제<\/button>/)?.[0];
   expect(opener).toContain(`class="${buttonClassName({ variant: "dangerOutline" })}"`);
+});
+it("uses the short passkey note when the current origin is unavailable", () => {
+  const output = html(
+    <PasskeyDetailView
+      data={{
+        passkey: { ...row, createdAt: "2026-11-01T00:00:00Z", lastUsedAt: null },
+        currentOrigin: null,
+        availability: { available: false, reason: "insecure_origin" },
+        hasPassword: true,
+        canRemove: true,
+      }}
+    />,
+  );
+  expect(output).toContain("이 접속에서는 쓸 수 없습니다.</");
 });
 it("keeps an admin table name plain and retains the action column", () => {
   const output = html(

@@ -7,7 +7,6 @@ import type {
   NodesListView,
   ServerListView,
 } from "@repo/contracts";
-import { formatAuditTime } from "@/components/audit/audit-list";
 import { readInstant } from "@/components/certificates/certificate-vm";
 import {
   byHealth,
@@ -57,7 +56,8 @@ export interface OverviewNodeVM {
 
 export interface OverviewEventVM {
   id: string;
-  time: string;
+  /** ISO-8601 instant. */
+  at: string;
   action: string;
   target: string | null;
   actor: string | null;
@@ -85,7 +85,7 @@ export interface OverviewVM {
   certificates: Optional<{ total: number; expiring: number; failed: number }>;
   nodes: Optional<OverviewNodeVM[]>;
   events: Optional<OverviewEventVM[]>;
-  lastApply: Optional<{ time: string; label: string | null; actor: string | null } | null>;
+  lastApply: Optional<{ at: string; label: string | null; actor: string | null } | null>;
 }
 
 /** 개요의 서버 상태 표에 보이는 줄 수. 나머지는 「전체 N개」로 목록에 넘긴다. */
@@ -154,7 +154,7 @@ export function toOverviewVM(src: OverviewSources): OverviewVM {
     events: mapOptional(src.audit, (view) =>
       view.items.slice(0, OVERVIEW_EVENTS).map((row) => ({
         id: row.id,
-        time: formatAuditTime(new Date(row.createdAt)),
+        at: row.createdAt,
         action: row.action,
         target: row.action.startsWith("node:") ? "노드" : row.target ?? null,
         actor: row.actorEmail ?? row.actorLabel ?? null,
@@ -162,7 +162,7 @@ export function toOverviewVM(src: OverviewSources): OverviewVM {
     ),
     lastApply: mapOptional(src.history, (view) => {
       const latest = view.data.items[0];
-      return latest ? { time: formatAuditTime(new Date(latest.iso)), label: latest.label, actor: latest.actorEmail ?? null } : null;
+      return latest ? { at: latest.iso, label: latest.label, actor: latest.actorEmail ?? null } : null;
     }),
   };
 }

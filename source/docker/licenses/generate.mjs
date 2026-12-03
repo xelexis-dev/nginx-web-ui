@@ -1,6 +1,6 @@
 // Offline checker: upstream texts occur only in THIRD_PARTY_NOTICES.md.
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, readdirSync, realpathSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, realpathSync, existsSync, lstatSync } from 'node:fs';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,20 +8,38 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 const order = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const read = (base,path) => readFileSync(join(base,path),'utf8');
+const nodeGypPatchPath = '.yarn/patches/node-gyp-13.0.1-tar8.patch';
+const nodeGypPatchLocator = `node-gyp@patch:node-gyp@npm%3A13.0.1#~/${nodeGypPatchPath}::version=13.0.1&hash=a10472`;
+const nodeGypPatchSha256 = '641d04152de3aa89cd923c86cd8a996ba585ff337877afee657428fff0ea099f';
+function verifyNodeGypPatch(base) {
+  const directory = realpathSync(base), file = join(directory,nodeGypPatchPath);
+  if(!lstatSync(join(directory,'.yarn')).isDirectory() ||
+     !lstatSync(join(directory,'.yarn/patches')).isDirectory() ||
+     !lstatSync(file).isFile() || realpathSync(file)!==file)throw new Error('Invalid node-gyp patch path');
+  const bytes=readFileSync(file), hash=sha256(bytes);
+  const headers=bytes.toString('utf8').match(/^(?:diff --git |--- |\+\+\+ ).*$/gm);
+  if(hash!==nodeGypPatchSha256 || headers?.join('\n')!=='diff --git a/lib/install.js b/lib/install.js\n--- a/lib/install.js\n+++ b/lib/install.js')throw new Error('Changed node-gyp patch');
+  return hash;
+}
 export function inputs(base=root) {
   const paths=['docker/licenses/spdx-lock.json','package.json','yarn.lock','docker/turbo/package-lock.json','apps/api/Cargo.lock',
     ...readdirSync(join(base,'docker/pins/inventory')).filter(p=>p.endsWith('.tsv')).map(p=>'docker/pins/inventory/'+p)];
   const hashes=Object.fromEntries(paths.sort(order).map(p=>[p,sha256(read(base,p))]));
+  if(read(base,'yarn.lock').includes(`  resolution: "${nodeGypPatchLocator}"`))hashes[nodeGypPatchPath]=verifyNodeGypPatch(base);
   // Other Dockerfile edits must not invalidate the report; all pinned ARG inputs do.
   hashes['Dockerfile:ARG']=sha256(read(base,'Dockerfile').split('\n').filter(l=>/^ARG [A-Z][A-Z0-9_]*=/.test(l)).join('\n')+'\n');
   return hashes;
 }
 export function inventory(base=root) {
   const rows=[];
+  let patchProvenance;
   const yarn=read(base,'yarn.lock');
   for(const m of yarn.matchAll(/^  resolution: "([^"\n]+)"$/gm)) {
     let resolution=m[1];
-    if(resolution.includes('@patch:')) {
+    if(resolution===nodeGypPatchLocator) {
+      patchProvenance=`${resolution} SHA-256 ${verifyNodeGypPatch(base)}`;
+      resolution='node-gyp@npm:13.0.1';
+    }else if(resolution.includes('@patch:')) {
       const patch=resolution.match(/^.+@patch:([^#]+)#optional!builtin<compat\/[a-z-]+>::version=[^&]+&hash=[a-f0-9]+$/);
       if(!patch)throw new Error('Unsupported Yarn patch source');
       resolution=decodeURIComponent(patch[1]);
@@ -60,7 +78,9 @@ export function inventory(base=root) {
     rows.push({id:`component:${key}=${pins[key]}`,name:key,version:pins[key],ecosystem:'component',arch:'amd64/arm64',coverage:key==='RUST_IMAGE'?'build':'build/runtime'});
   }
   rows.push({id:`component:DEBIAN_COMMON_LICENSES=${pins.NODE_IMAGE}`,name:'DEBIAN_COMMON_LICENSES',version:pins.NODE_IMAGE,ecosystem:'component',arch:'amd64/arm64',coverage:'build/runtime'});
-  return [...new Map(rows.map(r=>[r.id,r])).values()].sort((a,b)=>order(a.id,b.id));
+  const unique = new Map(rows.map(r=>[r.id,r]));
+  if(patchProvenance)unique.get('npm:node-gyp=13.0.1').patchProvenance=patchProvenance;
+  return [...unique.values()].sort((a,b)=>order(a.id,b.id));
 }
 export const approved = Object.fromEntries([
   ['cargo:r-efi=5.3.0','elected','MIT OR Apache-2.0 OR LGPL-2.1-or-later','Apache-2.0'],
@@ -145,6 +165,7 @@ export function render(hashes,entries,texts) {
   output+='## Package inventory\n\n';
   for(const e of entries)output+=`### ${e.id}\n\nCoverage: ${e.coverage}; architecture: ${e.arch}; licence: ${e.spdx}.\n`+
     `Evidence: ${e.method??'archive'}; source archive SHA-256: ${e.archiveSha256}.\n`+
+    (e.patchProvenance?`Local patch: ${e.patchProvenance}.\n`:'')+
     (e.declaredLicense?`Declared licence: ${e.declaredLicense}.\n`:'')+
     (e.source?`Debian source: ${e.source} ${e.sourceVersion}.\n`:'')+
     [...new Set(e.parts.map(p=>p.sha256))].map(h=>`- Text ${h}\n`).join('')+'\n';
@@ -163,6 +184,7 @@ export function check(base=root) {
   for(let i=0;i<rows.length;i++) {
     const entry=e.entries[i],row=rows[i];
     for(const [key,value] of Object.entries(row))if(entry[key]!==value)throw new Error('Licence inventory mismatch');
+    if(entry.patchProvenance!==row.patchProvenance)throw new Error('Licence patch provenance mismatch');
     if(!/^[a-f0-9]{64}$/.test(entry.archiveSha256)||(row.lockedChecksum&&entry.archiveSha256!==row.lockedChecksum)||!entry.spdx||/unknown|unlicensed|noassertion/i.test(entry.spdx)||/[^A-Za-z0-9.()+ _-]/.test(entry.spdx))throw new Error('Unknown licence evidence');
     if(!Array.isArray(entry.parts)||!entry.parts.length)throw new Error('Missing package licence parts');
     if(!Array.isArray(entry.encodings)||!entry.encodings.length||entry.encodings.some(e=>!['utf-8','latin-1'].includes(e.encoding)||!/^[a-f0-9]{64}$/.test(e.sha256)||!/^[a-f0-9]{64}$/.test(e.archiveSha256)||!Number.isInteger(e.replacementCharacters)||e.replacementCharacters<0))throw new Error('Missing text encoding evidence');

@@ -88,7 +88,6 @@ export function ServerList({
     <div className={layout.page}>
       <PageHeader
         title="리버스 프록시"
-        info="상태는 저장된 설정과 인증서 기준입니다(서버 응답 확인이 아님). 트래픽은 접속 지표에서 봅니다."
         actions={
           <>
             {!navigation ? (
@@ -134,10 +133,7 @@ export function ServerList({
           tone="warning"
           title="인증서 상태를 읽지 못했습니다"
           role="status"
-        >
-          TLS 칸과 인증서에 따른 상태를 확인할 수 없어 「확인 불가」로
-          표시합니다.
-        </Banner>
+         />
       ) : null}
       <ServerTable
         servers={items}

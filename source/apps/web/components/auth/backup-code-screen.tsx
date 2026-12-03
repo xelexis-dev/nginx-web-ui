@@ -31,7 +31,6 @@ export function BackupCodeScreen({ state }: { state: BackupCodeScreenState }) {
   return (
     <AuthFrame
       title="백업 코드로 인증"
-      subtitle="2단계 인증을 설정할 때 받은 백업 코드 하나를 입력하세요."
     >
       <div className={styles.stack}>
         <ApiForm
@@ -42,7 +41,7 @@ export function BackupCodeScreen({ state }: { state: BackupCodeScreenState }) {
           <Field
             label="백업 코드"
             htmlFor="backup-code"
-            hint="xxxxx-xxxxx 형식이며 각 코드는 한 번만 쓸 수 있습니다. 5분 안에 마치지 않으면 처음부터 다시 로그인합니다."
+            hint="xxxxx-xxxxx 형식"
             describedBy={wrongCode ? ERROR_ID : undefined}
           >
             <TextInput

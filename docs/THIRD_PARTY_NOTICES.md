@@ -19,8 +19,9 @@ are available from https://snapshot.debian.org/ at the source versions listed be
 - docker/pins/inventory/runtime-amd64.tsv: a6d284ce805efcc9263fe536fc41e54348f2b2c3ac0a9b95c42c668f2eb9d143
 - docker/pins/inventory/runtime-arm64.tsv: af17fa290528fab1a5ecf36417dce863883f1b04a32ce78324eeb6458152471d
 - docker/turbo/package-lock.json: 90541d8aac02c8edc1506278f64156743e6bc4f4278be7bb0ecb28a7b3e82254
-- package.json: 91af8c58d9fa0674485207703d6ddc2e31aa5b95192e5295da22f1ad9cfe7731
-- yarn.lock: 52e904d286c71d11a978d7c41d712fd594824517e16cda67dcf0ed7fd7da113d
+- package.json: bd870e054dfe87a839f7320e649a58e6d1bc0aaa35787e0b7159c30b52397aa3
+- yarn.lock: 705cf65c2f394a01c7e98f72d7073885b6b85256fbd1e5d6dc542f1c2a4de270
+- .yarn/patches/node-gyp-13.0.1-tar8.patch: 641d04152de3aa89cd923c86cd8a996ba585ff337877afee657428fff0ea099f
 - Dockerfile:ARG: bbe1c2fa04e2eea5388d74388eb4533c15e8ee97968aec01754b53f4c4164bac
 
 ## Text 000cbb5bea6f21829c8f0d9e1fe87410bd5ef0453412ffc017845982a3e19824
@@ -26055,7 +26056,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <!-- /nwui-text:2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef -->
 
 Applies to:
-- npm:ws=8.21.3 — package/LICENSE
+- npm:ws=8.23.0 — package/LICENSE
 
 ## Text 2b385ff0158e2dc2715f247258e8806c7033dc868c2faf08a168913ed6a41a96
 
@@ -26766,7 +26767,7 @@ software or this license, under any kind of legal claim._**
 <!-- /nwui-text:2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901 -->
 
 Applies to:
-- npm:minimatch=11.0.1 — package/LICENSE.md
+- npm:minimatch=11.0.8 — package/LICENSE.md
 
 ## Text 2cb7b7b9cf9f4f2d3b33363cc1e4da691e2dc3d8fca33415d857eee363a29878
 
@@ -41611,7 +41612,6 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 <!-- /nwui-text:4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b -->
 
 Applies to:
-- npm:@isaacs/fs-minipass=4.0.1 — package/LICENSE
 - npm:@next/env=16.4.5 — package/dist/compiled/semver/LICENSE
 - npm:@next/swc-darwin-arm64=16.4.5 — package/dist/compiled/semver/LICENSE
 - npm:@next/swc-darwin-x64=16.4.5 — package/dist/compiled/semver/LICENSE
@@ -67986,7 +67986,7 @@ Applies to:
 - npm:minipass=7.1.3 — package/LICENSE.md
 - npm:next=16.4.5 — package/dist/compiled/tar/LICENSE
 - npm:path-scurry=3.0.0 — package/LICENSE.md
-- npm:tar=7.5.21 — package/LICENSE.md
+- npm:tar=8.1.0 — package/LICENSE.md
 
 ## Text 8a35369f3ca263b3c62fbb5032947e53b6bfebc6c8a4d1bb982de1c069f6fba5
 
@@ -81458,9 +81458,7 @@ software or this license, under any kind of legal claim.***
 <!-- /nwui-text:a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09 -->
 
 Applies to:
-- npm:chownr=3.0.0 — package/LICENSE.md
-- npm:glob=14.0.2 — package/LICENSE.md
-- npm:yallist=5.0.0 — package/LICENSE.md
+- npm:glob=14.0.6 — package/LICENSE.md
 
 ## Text a4ca6399e60700314e5cd7bee4af52aeed01843143aa759993615dc095439401
 
@@ -83803,7 +83801,7 @@ Applies to:
 - npm:@next/swc-linux-x64-musl=16.4.5 — package/dist/compiled/cross-spawn/LICENSE
 - npm:@next/swc-win32-arm64-msvc=16.4.5 — package/dist/compiled/cross-spawn/LICENSE
 - npm:@next/swc-win32-x64-msvc=16.4.5 — package/dist/compiled/cross-spawn/LICENSE
-- npm:cross-spawn=7.0.6 — package/LICENSE
+- npm:cross-spawn=7.1.0 — package/LICENSE
 - npm:next=16.4.5 — package/dist/compiled/cross-spawn/LICENSE
 
 ## Text aabcda2d2974edc956d45b43657e356b6fe53b436579f13512809095c1c41ddb
@@ -109324,42 +109322,6 @@ Apache License, version 2.0
 
 Applies to:
 - cargo:rcgen=0.14.10 — rcgen-0.14.10/LICENSE
-
-## Text df05697a04b8997c79d423930534e59cc18828f6e22d0c8c2d62fcbea1c4f50b
-
-<!-- nwui-text:df05697a04b8997c79d423930534e59cc18828f6e22d0c8c2d62fcbea1c4f50b -->
-```text
-Minizlib was created by Isaac Z. Schlueter.
-It is a derivative work of the Node.js project.
-
-"""
-Copyright (c) 2017-2023 Isaac Z. Schlueter and Contributors
-Copyright (c) 2017-2023 Node.js contributors. All rights reserved.
-Copyright (c) 2017-2023 Joyent, Inc. and other Node contributors. All rights reserved.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of this software and associated documentation files (the "Software"),
-to deal in the Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
-OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-"""
-```
-<!-- /nwui-text:df05697a04b8997c79d423930534e59cc18828f6e22d0c8c2d62fcbea1c4f50b -->
-
-Applies to:
-- npm:minizlib=3.1.0 — package/LICENSE
 
 ## Text df07039938c9d1e6f2aac348e86d6ccd6c112ce2074c7eae37d19f2f3532f17d
 
@@ -138257,12 +138219,6 @@ Coverage: source/build/runtime-superset; architecture: all; licence: Apache-2.0 
 Evidence: archive; source archive SHA-256: 16a804181ddd258ca6fe7079b2faa0c0356654c9db3d93ab0a80ec5e5161c3d4.
 - Text 73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68
 
-### npm:@isaacs/fs-minipass=4.0.1
-
-Coverage: source/build/runtime-superset; architecture: all; licence: ISC.
-Evidence: archive; source archive SHA-256: 7ac286e3cccc1ea8980e79e2039def6bb97d3182e17951cd9094f0400ed98236.
-- Text 4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b
-
 ### npm:@isaacs/nonrecursive-glob-match=1.1.0
 
 Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
@@ -140182,12 +140138,6 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: 8e249638e449af571a62783cbc6686fe2defba14f2d6ee59a60168b5379d6df0.
 - Text e5aee0714b6ecc416454b968d1017570ef609f20d8722ab84b07acd550b78198
 
-### npm:chownr=3.0.0
-
-Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
-Evidence: archive; source archive SHA-256: 4c24f5daa630142252da89de655f7df090ea479450a8825897751d78321b1360.
-- Text a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09
-
 ### npm:client-only=0.0.1
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
@@ -140232,10 +140182,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: 17f7253ec7e4e09f68371192fded2b5241a5cf85e610e5059b1d49e878fe1898.
 - Text 1fa6ee8bb95a81ae3d73a5bd074a3ac380ffec13697051063ca1a601921b91db
 
-### npm:cross-spawn=7.0.6
+### npm:cross-spawn=7.1.0
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 188c320cdc413adfec03098fda72af7a9b02152ba13d3a8f87f172d93ced38ea.
+Evidence: archive; source archive SHA-256: 45f2ecc5c1000c8043132b2b69fede0148a67d90ff07ce3eac8da7c74c2d3aa2.
 - Text aaa78451b6fecd1b9c4594c796c133c0e90cad100372ff8bc6de615e9ef9adf1
 
 ### npm:css.escape=1.5.1
@@ -140558,10 +140508,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: ISC.
 Evidence: archive; source archive SHA-256: 345bb942f3be1fe234cab09ddc1df2c443cb2e84aaf5743c1862cf2b4e8d5066.
 - Text fc68eb8f1c8e1d6b8be50f3c177927e24791cae7dc251e6253a012f37926a30c
 
-### npm:glob=14.0.2
+### npm:glob=14.0.6
 
 Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
-Evidence: archive; source archive SHA-256: dc6b6adfdeb67d7aefdc9c639d715a9420ad5970118cb977df342927da398f0a.
+Evidence: archive; source archive SHA-256: 25783530017d408140b709492053f419379b272ecd6ec36b09e23b65bc2e7467.
 - Text a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09
 
 ### npm:globals=14.0.0
@@ -140890,10 +140840,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: e8a7c0aece6d8a4e5552a897057b0f9d58eac932eb2b0dfab559bbf9caca0767.
 - Text a292a098207735327223dab98274f6691f74cfb68bd42f4e7ee2e5de552ca72d
 
-### npm:minimatch=11.0.1
+### npm:minimatch=11.0.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
-Evidence: archive; source archive SHA-256: 8e6e370e8cc4d4d0d9e6b041f5ef888dbd9a15b5bdb1957794fe8eef6d60ac62.
+Evidence: archive; source archive SHA-256: 1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a.
 - Text 2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901
 
 ### npm:minimatch=3.1.5
@@ -140919,12 +140869,6 @@ Evidence: archive; source archive SHA-256: 350a76c115b393c19d24654834261e5dc9f0e
 Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
 Evidence: archive; source archive SHA-256: 52ac61be743755e3fdc98e560086d0d4a1e2c7fd3643387792db38e322d27d12.
 - Text 8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004
-
-### npm:minizlib=3.1.0
-
-Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 99bf2e29618172dd71f0654737490c68f71bc7e2379d473e38f9fef2dbece2e3.
-- Text df05697a04b8997c79d423930534e59cc18828f6e22d0c8c2d62fcbea1c4f50b
 
 ### npm:ms=2.1.3
 
@@ -141051,6 +140995,7 @@ Evidence: archive; source archive SHA-256: a9b934c4deda237c1a269da4e68be28f39c7c
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: 455327cde805c299d5a16603419e106853db5b9257dfb85e44eb7f4ec4d99de5.
+Local patch: node-gyp@patch:node-gyp@npm%3A13.0.1#~/.yarn/patches/node-gyp-13.0.1-tar8.patch::version=13.0.1&hash=a10472 SHA-256 641d04152de3aa89cd923c86cd8a996ba585ff337877afee657428fff0ea099f.
 - Text 662a1b0115251cfb29c6aed0f221f8847bc49c6365d1c53a62c9f4bccc2489c3
 - Text ca90abb6ed71de0774461ef9f928de33e748b617aeb79f9e52415cf08d69230e
 - Text cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48
@@ -141506,10 +141451,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: 97da1160af5344534182e72502978374d20875d32c6071cd2dae997be604f7f9.
 - Text 0f0ca96f50793990031ebc488a38f7292ff70bce8ab6a8e5eeda674abc32ccdf
 
-### npm:tar=7.5.21
+### npm:tar=8.1.0
 
 Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
-Evidence: archive; source archive SHA-256: bcedf25a21daecd1a18fb5e19ab855b7d79ec8ef1da175e8ba85cfc0ed0069d1.
+Evidence: archive; source archive SHA-256: 025f45c1ad5cffea5a1a45a95d04212848d57f6e1b7ff49440238acb1f77d7ba.
 - Text 8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004
 
 ### npm:tiny-invariant=1.3.3
@@ -141715,10 +141660,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: d46fc412f04d873700a557bc9686d42c0d6c7979e1825cefebf4279ca9d678f8.
 - Text 48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0
 
-### npm:ws=8.21.3
+### npm:ws=8.23.0
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: df3454ef205791ce50b5b9241762dcf9bfe1aa9f7f01d3057229be7dac0c2dc3.
+Evidence: archive; source archive SHA-256: b8bd105a274ae9ca114f8c6ce4d9dbb0c764fe5118ba633c557e1703e297c587.
 - Text 2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef
 
 ### npm:wsl-utils=0.1.0
@@ -141738,12 +141683,6 @@ Evidence: archive; source archive SHA-256: bc4970449801429ba77228a26f03e05ba7e9a
 Coverage: source/build/runtime-superset; architecture: all; licence: ISC.
 Evidence: archive; source archive SHA-256: 50f14ae6cfe8360cb2259ba3e93305e069036f13251d69d3cbee9e1d4775ca04.
 - Text 4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b
-
-### npm:yallist=5.0.0
-
-Coverage: source/build/runtime-superset; architecture: all; licence: BlueOak-1.0.0.
-Evidence: archive; source archive SHA-256: 7c9d43dbab7cab3b3133b0e6a5af14014482285316b39ec9f508efadd9ebce95.
-- Text a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09
 
 ### npm:yaml-ast-parser=0.0.43
 

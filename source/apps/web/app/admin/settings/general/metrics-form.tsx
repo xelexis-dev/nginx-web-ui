@@ -48,7 +48,6 @@ export function MetricsForm({
           }
           id="admin-metrics"
           title="접속 지표"
-          info="접속 지표를 얼마나 오래 보관할지, 어떤 도메인을 집계에서 뺄지 정합니다."
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -58,16 +57,6 @@ export function MetricsForm({
               <Field
                 label="보존 기간 (일)"
                 htmlFor="metrics-retention-days"
-                hint={
-                  <>
-                    무제한으로 두면 1분 간격 기준 연 약 50 MB, 도메인별 집계까지
-                    합쳐 연 약 300 MB 늘어납니다. 보존 기간을 줄여도{" "}
-                    <strong>
-                      이미 확보된 디스크 공간은 즉시 반환되지 않고
-                    </strong>{" "}
-                    새 데이터에 재사용됩니다.
-                  </>
-                }
                 error={state.fieldErrors?.metricsRetentionDays}
               >
                 <TextInput
@@ -82,45 +71,7 @@ export function MetricsForm({
               <Field
                 label="집계 제외 도메인"
                 htmlFor="metrics-excluded-hosts"
-                hint={
-                  <>
-                    <p>
-                      한 줄에 하나씩. 이 관리 화면이 도메인 뒤에 있다면 그
-                      도메인을 넣으세요.
-                    </p>
-                    <p>
-                      <strong>적용은 지금부터입니다.</strong> 제외는 기록을 쌓는
-                      시점에 걸리므로,{" "}
-                      <strong>이미 쌓인 과거 구간은 그대로 남습니다</strong> —
-                      어제 그래프가 안 바뀌었다고 설정이 안 먹은 것은 아닙니다.
-                    </p>
-                    <p>
-                      기록은 몇 분씩 모아 처리하므로,{" "}
-                      <strong>저장 직전 몇 분치가 함께 빠질 수 있습니다</strong>{" "}
-                      — 그래프가 저장 시각보다 조금 앞에서 끊겨 보이면 그
-                      때문이며, 정상입니다.
-                    </p>
-                  </>
-                }
-                info={
-                  <>
-                    <p>
-                      관리 UI 요청은 nginx 를 두 번 지나 요청 수가 두 배로
-                      잡힙니다.
-                    </p>
-                    <p>
-                      과거까지 정리하려면 보존 기간을 줄여 그 구간이 지나가길
-                      기다려야 합니다.
-                    </p>
-                    <p>
-                      경계는{" "}
-                      <strong>
-                        저장한 시각이 아니라 접속 기록을 읽어들인 시각
-                      </strong>
-                      입니다.
-                    </p>
-                  </>
-                }
+                hint="한 줄에 하나씩"
                 error={state.fieldErrors?.metricsExcludedHosts}
               >
                 <TextArea

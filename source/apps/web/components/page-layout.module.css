@@ -72,17 +72,18 @@
   }
 }
 
+.sectionLink {
+  display: inline-block;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.sectionLink:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+
 .sectionHead {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   min-width: 0;
-}
-
-.listNote {
-  margin: var(--sp-4) 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  font-variant-numeric: tabular-nums;
 }

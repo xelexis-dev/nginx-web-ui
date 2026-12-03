@@ -24,12 +24,12 @@ function ResourceList({ kind }: { kind: keyof typeof pages }) {
     { id: "cert-files", alias: null, domains: { primary: "files.example.test", all: "files.example.test", extra: 0 }, status: "failed", source: "acme", staging: false, expiresAt: null, linkedCount: 1 },
   ] }} />;
   if (kind === "audit") return <AuditList basePath="/audit" data={{ total: 3, page: 1, totalPages: 1, actions: ["nginx.reload", "server.update", "auth.login"], actionFilter: "", items: [
-    { id: "audit-1", time: "2026. 10. 2. 오후 2:20:00", actorEmail: "operator@example.test", actorLabel: null, action: "nginx.reload", target: "local" },
-    { id: "audit-2", time: "2026. 10. 2. 오후 2:18:00", actorEmail: "operator@example.test", actorLabel: null, action: "server.update", target: "api.example.test" },
-    { id: "audit-3", time: "2026. 10. 2. 오후 2:10:00", actorEmail: "operator@example.test", actorLabel: null, action: "auth.login", target: null },
+    { id: "audit-1", at: "2026-10-02T05:20:00Z", actorEmail: "operator@example.test", actorLabel: null, action: "nginx.reload", target: "local" },
+    { id: "audit-2", at: "2026-10-02T05:18:00Z", actorEmail: "operator@example.test", actorLabel: null, action: "server.update", target: "api.example.test" },
+    { id: "audit-3", at: "2026-10-02T05:10:00Z", actorEmail: "operator@example.test", actorLabel: null, action: "auth.login", target: null },
   ] }} />;
   return <AccountTokensView rows={[
-    { id: "preview-token", name: "지표 수집", masked: "nwui_…demo", scopes: ["metrics:read"], status: "active", createdAt: "2026. 10. 1.", lastUsedAt: "2026. 10. 2.", expiresAt: "2026. 12. 30.", revokedAt: "—", revoked: false },
+    { id: "preview-token", name: "지표 수집", masked: "nwui_…demo", scopes: ["metrics:read"], status: "active", createdAt: "2026-10-01T00:00:00Z", lastUsedAt: "2026-10-02T00:00:00Z", expiresAt: "2026-12-30T00:00:00Z", revokedAt: null, revoked: false },
   ]} />;
 }
 const meta = {

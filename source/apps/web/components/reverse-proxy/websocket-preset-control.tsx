@@ -14,7 +14,7 @@ export function WebSocketPresetFeedback({ result, onReplace, onDismiss }: {
   if (result.status === "applied") return null;
   if (result.status === "invalid") return <Banner tone="error" role="alert" title="고급 디렉티브를 먼저 확인하세요">{result.error}</Banner>;
   return <Banner tone="warning" role="status" title="기존 WebSocket 설정과 충돌합니다">
-    <p>다음 설정을 교체할지 선택하세요. 다른 헤더와 시간 제한은 유지됩니다.</p>
+    <p>다음 설정을 교체할지 선택하세요.</p>
     <ul>{result.conflicts.map(conflict => <li key={conflict.field}>
       {conflict.field === "httpVersion" ? "HTTP 버전" : conflict.field}: {conflict.existingValues.map(value => value || "(빈 값)").join(", ")} → {conflict.expectedValue}
     </li>)}</ul>

@@ -46,7 +46,7 @@ export function RestoreHoldActions({ hold, restartLabel, showRelease = true, det
     {showRelease && <>
       <Button variant="secondary" size={detail ? undefined : "sm"} disabled={pending || done} onClick={() => setConfirm(true)}>보류 풀기</Button>
       <ConfirmDialog portal={!detail} open={confirm} onClose={() => setConfirm(false)} title="보류 풀기" target={hold.displayName}
-        description="예전 주문을 버립니다. 주문을 다시 실행하거나 남아 있는 DNS TXT 레코드를 지우지 않습니다. 인증서가 남아 있으면 마지막 보류를 푼 뒤 원래 갱신 방식으로 돌아갑니다."
+        description="예전 주문을 버립니다."
         confirmLabel="보류 풀기" pending={pending} onConfirm={() => void resolve("release")} />
     </>}
     {!detail && restart}

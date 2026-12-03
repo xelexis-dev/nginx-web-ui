@@ -218,7 +218,7 @@ pub async fn delete(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
 }
 
 pub const TEST_ADDRESS_REQUIRED: &str = "먼저 올바른 수신 주소를 입력한 뒤 다시 시도하세요.";
-pub const TEST_MAILER_UNAVAILABLE: &str = "메일을 보낼 수 없습니다 — 관리자 패널 → 사이트 설정 → SMTP 설정을 먼저 마치세요.";
+pub const TEST_MAILER_UNAVAILABLE: &str = "메일을 보낼 수 없습니다 — 관리자 › SMTP 설정을 먼저 마치세요.";
 
 /// `testMailRecipient`: the sample event, as the real notification mail, to the form's address
 /// (possibly unsaved) through the saved SMTP settings. Not recorded as the recipient's last

@@ -6,6 +6,7 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => [initial, initial === null ? h.publish : () => {}],
   useCallback: (fn: unknown) => fn,
+  useContext: () => null,
   useEffect: (run: () => void | (() => void)) => {
     const cleanup = run();
     if (cleanup) h.cleanups.push(cleanup);

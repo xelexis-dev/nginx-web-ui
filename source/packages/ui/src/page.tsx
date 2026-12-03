@@ -29,7 +29,7 @@ export function PageHeader({
     <header className={styles.pageHeader}>
       <div className={styles.heading}>
         {eyebrow ? <div className={styles.eyebrow}>{eyebrow}</div> : null}
-        <div className={styles.titleRow}>
+        <div className={styles.titleRow} data-info-only={info && !status ? "" : undefined}>
           <h1 className={styles.title}>{title}</h1>
           {status}
           {info ? <InfoTip label="페이지 설명">{info}</InfoTip> : null}

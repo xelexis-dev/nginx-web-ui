@@ -1,5 +1,4 @@
 "use client";
-import { UNAPPLIED_CONFIG_INFO } from "@/components/reverse-proxy/save-info";
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { RuntimeDnsStatus } from "@repo/contracts";
 import { Banner, FormStack } from "@repo/ui";
@@ -600,7 +599,7 @@ export function ServerForm({
           value={JSON.stringify(tlsOptions)}
         />
       ) : null}
-      {hasGeneralError || runtimeDns?.available !== true ? (
+      {hasGeneralError || (activeRuntimeDns && runtimeDns?.available !== true) ? (
         <div className={formStyles.pfWide}>
           {hasGeneralError ? (
             <div
@@ -626,9 +625,7 @@ export function ServerForm({
         inert={pending}
       >
         <FormStack>
-          <Banner tone="info" title={UNAPPLIED_CONFIG_INFO} />
           <IdentityStrip
-            nodeName={nodeName}
             serverName={serverName}
             onServerNameChange={setServerName}
             listen={listen}
@@ -752,13 +749,6 @@ export function ServerForm({
                     locations[index]!.originalDirectives === null &&
                     directiveStateUnchanged(null, locations[index]!.directives)
                   }
-                  carried={
-                    Array.isArray(locations[index]!.originalDirectives) &&
-                    directiveStateUnchanged(
-                      locations[index]!.originalDirectives,
-                      locations[index]!.directives,
-                    )
-                  }
                   upstreams={upstreams}
                   runtimeDns={runtimeDns}
                   legacyNode={legacyNode}
@@ -793,7 +783,6 @@ export function ServerForm({
         items={summary}
         errors={errorItems}
         onSaveErrorJump={hasGeneralError ? jumpToSaveError : undefined}
-        converted={converted}
         pending={pending}
         cancelHref={cancelHref}
         submitLabel={submitLabel}

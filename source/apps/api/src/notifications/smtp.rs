@@ -60,14 +60,14 @@ pub async fn mailer_config(state: &AppState) -> Result<MailerConfig, String> {
         .get()
         .await
         .map_err(|_| "SMTP 설정을 읽을 수 없습니다.")?;
-    let row=client.query_opt("SELECT enabled,host,port,secure,username,password_enc,from_email,from_name,reject_unauthorized FROM smtp_settings WHERE id='current'",&[]).await.map_err(|_|"SMTP 설정을 읽을 수 없습니다.")?.ok_or("SMTP가 설정되지 않았습니다. 관리자 패널 → 사이트 설정 → SMTP 설정에서 설정하세요.")?;
+    let row=client.query_opt("SELECT enabled,host,port,secure,username,password_enc,from_email,from_name,reject_unauthorized FROM smtp_settings WHERE id='current'",&[]).await.map_err(|_|"SMTP 설정을 읽을 수 없습니다.")?.ok_or("SMTP가 설정되지 않았습니다. 관리자 › SMTP 설정에서 설정하세요.")?;
     if !row.get::<_, bool>("enabled") {
         return Err(
-            "SMTP가 꺼져 있습니다. 관리자 패널 → 사이트 설정 → SMTP 설정에서 켜세요.".into(),
+            "SMTP가 꺼져 있습니다. 관리자 › SMTP 설정에서 켜세요.".into(),
         );
     }
     let sealed: Option<String> = row.get("password_enc");
-    let password=match sealed.filter(|s|!s.is_empty()){Some(value)=>Some(state.secrets.open(Some(&value)).ok_or("저장된 SMTP 비밀번호를 복호화할 수 없습니다(암호화 키 유실). 비밀번호를 다시 입력하세요.")?),None=>None};
+    let password=match sealed.filter(|s|!s.is_empty()){Some(value)=>Some(state.secrets.open(Some(&value)).ok_or("저장된 SMTP 비밀번호를 열 수 없습니다. 비밀번호를 다시 입력하세요.")?),None=>None};
     let port = u16::try_from(row.get::<_, i32>("port"))
         .ok()
         .filter(|p| *p > 0)

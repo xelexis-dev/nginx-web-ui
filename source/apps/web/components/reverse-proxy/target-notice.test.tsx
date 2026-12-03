@@ -14,10 +14,10 @@ it("lists every use of an unresolved name and announces unchecked names once", (
   }} />);
   expect(html).toContain("지금 주소를 찾지 못한 대상 이름 1개");
   expect(html).toContain("<code>fixture.test:8000</code>");
-  expect(html).toContain("이 경로는 적용에서 빠질 수 있습니다.");
+  expect(html).toContain("다음 이름의 주소를 찾지 못했습니다.");
   expect(html).toContain("location /one");
   expect(html).toContain("location /two → Upstream pool");
-  expect(html.match(/이름 1개는 확인하지 않았습니다/g)).toHaveLength(1);
+  expect(html.match(/이름 1개를 확인하지 않았습니다/g)).toHaveLength(1);
   expect(html).not.toContain("일부 경로는 아직 확인하지 않았습니다");
 });
 

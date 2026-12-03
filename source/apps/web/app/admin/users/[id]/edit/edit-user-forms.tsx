@@ -58,12 +58,7 @@ export function EditUserForms({
       {!hasPassword ? (
         <Banner
           tone="info"
-          title={
-            <>
-              이 계정은 OAuth 로그인만 사용합니다 — 비밀번호가 없어 재설정할 수
-              없습니다.
-            </>
-          }
+          title="OAuth 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다."
         />
       ) : null}
       <form action={roleAction} className={resourceStyles.form}>

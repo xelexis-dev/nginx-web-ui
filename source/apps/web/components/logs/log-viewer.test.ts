@@ -24,6 +24,8 @@ vi.mock("react", async (original) => {
     useMemo: (fn: () => unknown, deps: unknown[]) => h.active ? fn() : react.useMemo(fn, deps),
     useCallback: (fn: () => unknown, deps: unknown[]) => h.active ? fn : react.useCallback(fn, deps),
     useId: () => h.active ? "log-detail" : react.useId(),
+    // No provider in this harness: the installation zone falls back to the test's TZ.
+    useContext: (context: React.Context<unknown>) => h.active ? null : react.useContext(context),
     useEffect: (run: () => void | (() => void), deps?: unknown[]) => {
       if (!h.active) return react.useEffect(run, deps);
       const i = h.effectIndex++;
@@ -411,13 +413,25 @@ it("adds processing facts only to the expanded row and copies the nginx request 
 });
 
 it.each([
-  ["", "2.3 이전 형식 줄이라 처리 시간·요청 ID·업스트림 값이 기록되지 않았습니다."],
-  [" nv=2", "2.3 이전 형식 줄이라 처리 시간·요청 ID·업스트림 값이 기록되지 않았습니다."],
+  ["", undefined],
+  [" nv=2", undefined],
   [" nv=1 rt=0.000 rid=00000000000000000000000000000000 sn=example.test sp=80 peer=192.0.2.1 us=- uct=- urt=- ua=-", "업스트림 없음"],
-])("uses one detail note for a line without upstream fields (%s)", (suffix, message) => {
+])("shows missing upstream only when the current format identifies it (%s)", (suffix, message) => {
   render(); live(); send(access("/plain") + suffix);
   click(button("보기"));
-  expect(html()).toContain(message);
+  expect(html().includes("업스트림 없음")).toBe(Boolean(message));
+  expect(html()).not.toContain("2.3 이전 형식 줄이라");
   expect(html()).not.toContain("직접 연결한 주소");
   expect(html()).not.toContain("업스트림 연결 시간");
+});
+
+it("puts the zone label once in the Raw pane head, not on each gutter time or the foot", () => {
+  errorStream(); send(errorLine("18:40:14", "one"), errorLine("18:40:15", "two"));
+  change(SegmentedControl, "label", "보기 모드", "raw");
+  const head = html().match(/<h2>error\.log(.*?)<\/h2>/)?.[1] ?? "";
+  expect(head).toMatch(/^<span class="[^"]*zone[^"]*"> UTC\+9<\/span>$/);
+  const gutters = elements(tree).filter((node) => node.type === "time" && node.props["aria-hidden"] === "true");
+  expect(gutters).toHaveLength(2);
+  for (const gutter of gutters) expect(renderToStaticMarkup(gutter)).not.toContain("UTC");
+  expect(html().match(/UTC\+9/g)).toHaveLength(1);
 });

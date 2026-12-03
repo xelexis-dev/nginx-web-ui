@@ -75,7 +75,6 @@ it("renders setting/before/after columns, missing sides and edit routes only for
     "이전",
     "이후",
     "없음",
-    "마지막으로 적용된 설정이 계속 사용됩니다.",
     "전체 설정 보기",
   ])
     expect(html).toContain(label);

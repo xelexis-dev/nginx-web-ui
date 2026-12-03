@@ -24,7 +24,6 @@ export default async function MetricsPage({
     <section className={layout.page}>
       <PageHeader
         title={<>접속 지표</>}
-        info={<>nginx 연결·요청 추이와 도메인별 요청 수입니다. 1분마다 수집합니다.</>}
       />
 
       <MetricsView initialRange={initialRange} dataPath="/api/ui/v1/metrics" />

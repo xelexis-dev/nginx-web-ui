@@ -61,12 +61,33 @@ export function CommonView({
         </Button>
       ) : null,
     );
+  // Jumps to routes that override server timeouts or body size: the card's secondary actions.
+  const overrides = locations.map((route, index) => {
+    const values = [
+      route.directives.bodySize
+        ? `본문 ${route.directives.bodySize}`
+        : "",
+      ...Object.entries(route.directives.timeouts)
+        .filter(([, value]) => value)
+        .map(([key, value]) => `${key} ${value}`),
+    ].filter(Boolean);
+    return values.length ? (
+      <Button
+        key={index}
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={() => onRoute(index)}
+      >
+        {route.path}: {values.join(" · ")}
+      </Button>
+    ) : null;
+  });
   return (
     <>
       <Card
         id="server-form-cache"
         title="프록시 캐시"
-        description="같은 요청에 원본 서버의 응답을 재사용합니다."
         errorCount={fieldErrors?.cache ? 1 : 0}
         off={!c.enabled && !fieldErrors?.cache}
         actions={
@@ -153,15 +174,7 @@ export function CommonView({
               ))}
             </div>
             <p className={formStyles.directiveGroupNote}>
-              로그인·분석 쿠키나 인증 헤더가 있는 요청과 원본 서버가 저장을
-              금지한 응답은 캐시하지 않습니다. 정적 자원도 요청에 쿠키가 실리면
-              캐시를 우회합니다. 유효기간은 원본 서버가 기간을 지정하지 않은
-              200·301·302 응답에 적용됩니다.
-            </p>
-            <p className={formStyles.directiveGroupNote}>
-              상태 헤더를 켜면 X-Cache-Status에서 HIT·MISS·BYPASS를 확인할 수
-              있습니다. 캐시를 켠 경로는 응답 버퍼링도 켜져 있어야 합니다. 캐시
-              파일은 컨테이너를 재생성하면 사라집니다.
+              캐시를 켠 경로는 응답 버퍼링을 켜야 합니다.
             </p>
           </FormDisclosure>
           {fieldErrors?.cache ? (
@@ -172,7 +185,6 @@ export function CommonView({
       <Card
         id="server-form-gzip"
         title="gzip"
-        description="압축을 지원하는 클라이언트에 응답을 작게 전송합니다."
         errorCount={fieldErrors?.gzip ? 1 : 0}
         off={!g.enabled && !(legacyGzip && !gzip) && !fieldErrors?.gzip}
         actions={
@@ -243,7 +255,7 @@ export function CommonView({
               <Field
                 label="최소 응답 크기 (바이트)"
                 htmlFor="gzip-min-length"
-                hint="0~1,048,576바이트. Content-Length 응답 헤더가 있는 경우에만 적용합니다."
+                hint="0–1,048,576바이트"
               >
                 <TextInput
                   inputMode="numeric"
@@ -272,11 +284,6 @@ export function CommonView({
                 />
               </Field>
             </div>
-            <p className={formStyles.directiveGroupNote}>
-              Vary 헤더는 중간 캐시가 압축 응답과 일반 응답을 구분하도록 합니다.
-              프록시 요청 압축은 Via 요청 헤더가 있는 경우에도 적용합니다. 아래
-              압축 조건은 모든 경로가 공유합니다.
-            </p>
           </FormDisclosure>
           {fieldErrors?.gzip ? (
             <Banner tone="error" role="alert" title={fieldErrors.gzip} />
@@ -286,8 +293,8 @@ export function CommonView({
       <Card
         id="server-form-common"
         title="server 블록 디렉티브"
-        info="경로에서 따로 정하지 않으면 이 서버 값을 사용합니다."
         errorCount={fieldErrors?.serverDirectives ? 1 : 0}
+        actions={overrides.some(Boolean) ? <div className={formStyles.pfOverrides}>{overrides}</div> : undefined}
       >
         <div className={formStyles.pfCategory}>
           {fieldErrors?.serverDirectives ? (
@@ -297,29 +304,6 @@ export function CommonView({
               title={fieldErrors.serverDirectives}
             />
           ) : null}
-          <div className={formStyles.pfOverrides}>
-            {locations.map((route, index) => {
-              const values = [
-                route.directives.bodySize
-                  ? `본문 ${route.directives.bodySize}`
-                  : "",
-                ...Object.entries(route.directives.timeouts)
-                  .filter(([, value]) => value)
-                  .map(([key, value]) => `${key} ${value}`),
-              ].filter(Boolean);
-              return values.length ? (
-                <Button
-                  key={index}
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onRoute(index)}
-                >
-                  {route.path}: {values.join(" · ")}
-                </Button>
-              ) : null;
-            })}
-          </div>
           <DirectiveEditor
             group={group}
             context="server"

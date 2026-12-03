@@ -43,8 +43,7 @@ export default function GlobalError({
             <div className="rule" />
             <h1 className="title">화면을 불러오지 못했습니다</h1>
             <p className="desc">
-              다시 시도하면 대부분 해결됩니다. 계속 같은 화면이 뜨면 아래 오류 ID로 서버 로그를
-              확인하세요.
+              계속 같은 화면이 뜨면 아래 오류 ID로 서버 로그를 확인하세요.
             </p>
             {error.digest ? (
               <p className="digest">

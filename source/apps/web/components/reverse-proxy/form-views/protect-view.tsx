@@ -9,7 +9,6 @@ import {
   buttonClassName,
   FieldGroup,
   Banner,
-  InfoTip,
   Select,
   SegmentedControl,
   Switch,
@@ -126,12 +125,13 @@ function TlsFields({
           onCheckedChange={tls.setHttp2}
           disabled={!tls.certificateId || !tls.http2Supported}
         />
-        <p className={formStyles.directiveGroupNote}>
-          {!tls.http2Supported
-            ? "이 노드는 HTTP/2 설정을 지원하지 않습니다. 노드를 2.1 이상으로 업데이트하세요."
-            : !tls.certificateId ? "HTTP/2를 사용하려면 인증서를 선택하세요."
-            : "HTTPS 연결에서 HTTP/2를 허용합니다. 저장한 뒤 설정을 적용하세요."}
-        </p>
+        {(!tls.http2Supported || !tls.certificateId) && (
+          <p className={formStyles.directiveGroupNote}>
+            {!tls.http2Supported
+              ? "이 노드는 HTTP/2 설정을 지원하지 않습니다. 노드를 2.1 이상으로 업데이트하세요."
+              : "HTTP/2를 사용하려면 인증서를 선택하세요."}
+          </p>
+        )}
         {fieldErrors?.http2 ? <Banner tone="error" role="alert" title={fieldErrors.http2} /> : null}
       </FieldGroup>
       {tls.certificateId ? (
@@ -246,7 +246,7 @@ function TlsFields({
                   error={
                     preloadAllowed
                       ? undefined
-                      : `preload는 max-age ≥ ${preloadMinMaxAge} + includeSubDomains일 때만 켤 수 있습니다. (브라우저 preload 목록 등재는 되돌리기 어려우니 신중히)`
+                      : `max-age ≥ ${preloadMinMaxAge}와 includeSubDomains가 있어야 켤 수 있습니다.`
                   }
                 >
                   <SegmentedControl
@@ -272,7 +272,6 @@ function TlsFields({
                 </>
               }
             >
-              해당 이름으로 접속하면 브라우저 인증서 경고가 발생합니다.
               <p>
                 인증서 도메인:{" "}
                 {certificates
@@ -320,7 +319,6 @@ function AccessFields({
   headerOptions,
   whitelistEmpty,
   customRangesEmpty,
-  edgeWithoutCertificate,
   fieldErrors,
   recentClients,
 }: {
@@ -330,7 +328,6 @@ function AccessFields({
   whitelistEmpty: boolean;
   customRangesEmpty: boolean;
   /** 엣지 모드인데 인증서 미연결 — 오리진이 HTTP로 서빙된다. */
-  edgeWithoutCertificate: boolean;
   fieldErrors?: Record<string, string>;
   recentClients?: RecentClientsProps;
 }) {
@@ -339,13 +336,7 @@ function AccessFields({
       <div className={formStyles.directiveGroup}>
         <div className={layout.sectionHead}>
           <span className={formStyles.directiveGroupTitle}>IP 접근 제어</span>
-          <InfoTip label="IP 접근 제어 설명">
-            서버 전체에 적용되는 IP allow/deny입니다.
-          </InfoTip>
         </div>
-        <p className={formStyles.directiveGroupNote}>
-          (한 줄에 하나: IPv4/IPv6/CIDR)
-        </p>
         <Field label="모드" htmlFor="ip-mode">
           <Select
             value={access.ipMode}
@@ -397,11 +388,6 @@ function AccessFields({
           <span className={formStyles.directiveGroupTitle}>
             엣지 / 프록시 뒤 배치 (실 IP 복원)
           </span>
-          <InfoTip label="엣지 / 프록시 뒤 배치 (실 IP 복원) 설명">
-            Cloudflare처럼 앞단에서 HTTPS를 대신 종단하는 서비스 뒤에 있을 때,
-            실제 방문자 IP를 복원합니다 (access.log·IP 접근제어가 실 방문자
-            기준으로 동작). 없음이면 직접 노출로 간주합니다.
-          </InfoTip>
         </div>
         <Field label="엣지 모드" htmlFor="realip-mode">
           <Select
@@ -420,13 +406,6 @@ function AccessFields({
             aria-label="엣지 모드"
           />
         </Field>
-        {access.realIpMode === "cloudflare" ? (
-          <p className={formStyles.directiveGroupNote}>
-            내장 Cloudflare IP 대역을 신뢰 프록시로 사용하고 실 IP 헤더는{" "}
-            <code>CF-Connecting-IP</code>입니다. HTTPS 종단은 Cloudflare가
-            처리합니다.
-          </p>
-        ) : null}
         {access.realIpMode === "custom" ? (
           <>
             <Field
@@ -466,14 +445,6 @@ function AccessFields({
             </FieldGroup>
           </>
         ) : null}
-        {edgeWithoutCertificate ? (
-          <p className={formStyles.directiveGroupNote}>
-            인증서 미연결 + 엣지 모드 → 오리진은 HTTP로 서빙되고 HTTPS는 엣지가
-            종단합니다(정상). 오리진도 HTTPS로 받으려면 &quot;HTTPS&quot;
-            설정에서 인증서(예: Cloudflare Origin CA를 인증서 메뉴에서
-            가져오기)를 연결하세요.
-          </p>
-        ) : null}
         {fieldErrors?.realIp ? (
           <Banner tone="error" role="alert" title={fieldErrors.realIp} />
         ) : null}
@@ -510,7 +481,6 @@ export function ProtectView({
       <Card
         id="server-form-https"
         title="TLS"
-        info="발급 완료된 인증서를 연결하면 이 서버는 HTTPS로 서빙됩니다. 인증서는 인증서 메뉴에서 발급합니다."
         errorCount={
           Object.keys(fieldErrors ?? {}).filter((key) =>
             /^(certificateId|tlsPort|tlsOptions|http2)/.test(key),
@@ -543,7 +513,6 @@ export function ProtectView({
       <Card
         id="server-form-access"
         title="접근 제어"
-        info="HTTPS와 실제 방문자 IP를 기준으로 접속을 보호합니다. IP 접근 제어는 아래 실제 방문자 IP 복원을 기준으로 적용됩니다."
         errorCount={
           Object.keys(fieldErrors ?? {}).filter((key) =>
             /^(ipAccess|realIp)/.test(key),
@@ -578,7 +547,6 @@ export function ProtectView({
             customRangesEmpty={
               access.realIpMode === "custom" && !access.realIpRanges.trim()
             }
-            edgeWithoutCertificate={!!access.realIpMode && !tls.certificateId}
             fieldErrors={fieldErrors}
           />
         </div>

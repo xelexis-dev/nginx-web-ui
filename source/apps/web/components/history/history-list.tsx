@@ -11,15 +11,13 @@ import {
 } from "@repo/ui";
 import type { RetentionCleanup } from "@repo/contracts";
 import Link from "next/link";
-import { HistoryTime, NodeHistoryLink } from "./history-time";
+import { Time, ZoneLabel } from "@/components/time/time";
+import { NodeHistoryLink } from "./history-time";
 import styles from "./history.module.css";
-
-export const NODE_HISTORY_LIST_INFO =
-  "이 노드에 설정을 적용(apply)할 때마다 저장된 스냅샷 이력입니다. 최근 100건을 표시하며, 각 항목을 열면 스냅샷 내용과 롤백 버튼을 확인할 수 있습니다.";
 
 export interface HistoryRowVM {
   id: string;
-  /** UTC ISO string — `HistoryTime` formats it in the browser's timezone client-side. */
+  /** UTC ISO string; `<Time>` shows it in the installation's zone. */
   iso: string;
   label: string | null;
   /** Omitted entirely (not just `null`) in node context — the node can't resolve `actorId` to an email. */
@@ -40,33 +38,32 @@ export interface HistoryListVM {
 export interface HistoryListProps {
   data: HistoryListVM;
   title?: string;
-  info: string;
   basePath?: string;
 }
 
 export function HistoryList({
   data,
   title = "적용 이력",
-  info,
   basePath,
 }: HistoryListProps) {
-  const { items, showDetails, lastCleanup } = data;
+  const { items, showDetails } = data;
+  const times = items.map((row) => row.iso);
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>{title}</>} info={<>{info}</>} />
+      <PageHeader title={<>{title}</>} />
 
       <Surface flush>
         <Table density="comfortable" label="설정 적용 이력">
           <thead>
             <Tr>
               <Th>라벨</Th>
-              <Th>시간</Th>
+              <Th>시간<ZoneLabel values={times} /></Th>
               {showDetails ? (
                 <>
                   <Th>사용자</Th>
-                  <Th align="end">Upstreams</Th>
                   <Th align="end">Servers</Th>
+                  <Th align="end">Upstreams</Th>
                   <Th align="end">Streams</Th>
                 </>
               ) : null}
@@ -105,18 +102,18 @@ export function HistoryList({
                   </div>
                 </Td>
                 <Td cell="meta" label="시간">
-                  <HistoryTime iso={row.iso} />
+                  <Time value={row.iso} column={times} />
                 </Td>
                 {showDetails ? (
                   <>
                     <Td cell="meta" label="사용자" wrap>
                       {row.actorEmail ?? "system"}
                     </Td>
-                    <Td cell="meta" label="Upstreams" numeric>
-                      {row.upstreamCount}
-                    </Td>
                     <Td cell="meta" label="Servers" numeric>
                       {row.serverCount}
+                    </Td>
+                    <Td cell="meta" label="Upstreams" numeric>
+                      {row.upstreamCount}
                     </Td>
                     <Td cell="meta" label="Streams" numeric>
                       {row.streamCount}
@@ -127,12 +124,6 @@ export function HistoryList({
             ))}
           </tbody>
         </Table>
-        {lastCleanup && (
-          <p className={layout.listNote}>
-            목록은 최근 50건까지 보여 줍니다. 그보다 오래된 이력 가운데 일부는 보존 기간이 지나 지워졌습니다. 마지막 정리{" "}
-            <HistoryTime iso={lastCleanup.at} /> · {lastCleanup.deleted.toLocaleString("ko-KR")}건
-          </p>
-        )}
       </Surface>
     </section>
   );

@@ -42,7 +42,6 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
         <Card
           id={`${id}-register-card`}
           title="패스키"
-          description="어느 기기의 패스키인지 알아볼 수 있는 이름을 붙입니다."
           errorCount={ceremony.result.fieldErrors?.name ? 1 : 0}
         >
           <div className={formFieldsClassName({ columns: 2 })}>
@@ -51,7 +50,7 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
               htmlFor={`${id}-name`}
               required
               error={ceremony.result.fieldErrors?.name}
-              hint="나중에 바꿀 수 있습니다. 최대 64자."
+              hint="최대 64자"
             >
               <TextInput
                 name="name"
@@ -64,7 +63,6 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
             <Field
               label="등록 주소"
               htmlFor={`${id}-address`}
-              hint="이 패스키는 이 주소로 접속했을 때만 로그인에 쓸 수 있습니다."
             >
               <TextInput value={data.currentAddress ?? "—"} readOnly />
             </Field>
@@ -74,7 +72,6 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
           id={`${id}-confirmation-card`}
           errorCount={ceremony.result.fieldErrors?.currentPassword ? 1 : 0}
           title="본인 확인"
-          description="패스키를 등록하려면 현재 비밀번호를 확인합니다."
         >
           <div className={formFieldsClassName({ columns: 2 })}>
             <Field
@@ -82,13 +79,11 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
               htmlFor={`${id}-password`}
               required
               error={ceremony.result.fieldErrors?.currentPassword}
-              hint="계정 소유자 확인을 위해 필요합니다."
             >
               <TextInput
                 name="currentPassword"
                 type="password"
                 autoComplete="current-password"
-                placeholder="현재 비밀번호 입력"
                 required
                 disabled={waiting || disabled}
               />
@@ -101,9 +96,7 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
             ) : null}
             {waiting ? (
               <div data-wide>
-                <Banner tone="info" title="기기에서 확인해 주세요.">
-                  브라우저나 기기에 나타난 안내에서 패스키 등록을 완료하세요.
-                </Banner>
+                <Banner tone="info" title="기기에서 확인해 주세요." />
               </div>
             ) : null}
             {ceremony.phase === "cancelled" ? (
@@ -138,20 +131,14 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
             ) : null}
           </div>
         </Card>
-        <FormBar
-          note={
-            <>
-              등록 주소: <strong>{data.currentAddress}</strong>
-            </>
-          }
-        >
+        <FormBar>
           {waiting ? (
             <Button type="button" variant="secondary" onClick={ceremony.cancel}>
               취소
             </Button>
           ) : (
             <Link
-              href="/account"
+              href="/account/passkeys"
               className={buttonClassName({ variant: "secondary" })}
             >
               취소
@@ -191,7 +178,7 @@ export function RenamePasskeyForm({ row }: { row: PasskeyRowView }) {
               htmlFor={`${id}-name`}
               required
               error={state.fieldErrors?.name}
-              hint="최대 64자. 이름을 변경해도 로그인 방법은 바뀌지 않습니다."
+              hint="최대 64자"
             >
               <TextInput
                 name="name"

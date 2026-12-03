@@ -1,6 +1,7 @@
 "use client";
 
-import { formatServerTime } from "@/lib/format-time";
+import { formatTimeWithZone } from "@repo/presentation/time";
+import { useTimeZone } from "@/components/time/time";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { Banner, Button, ConfirmDialog, Icon } from "@repo/ui";
@@ -11,10 +12,6 @@ import { useApiAction } from "@/lib/use-api-action";
 interface RollbackResponse { output: string }
 
 type RollbackState = NodeResult<RollbackResponse> | { ok: false; error: string } | null;
-
-function fallbackLabel(iso: string): string {
-  return formatServerTime(new Date(iso));
-}
 
 interface NodeRollbackProps {
   nodeId: string;
@@ -35,8 +32,8 @@ export function NodeRollbackButton({ nodeId, nodeName, snapshotId, label, iso, r
   const [confirmOpen, setConfirmOpen] = useState(false);
   useEffect(() => { if (result !== null) setConfirmOpen(false); }, [result]);
 
-  const snapshotLabel = label ?? fallbackLabel(iso);
-  const confirmText = `"${nodeName}" 을(를) "${snapshotLabel}" 스냅샷으로 되돌립니다. 현재 설정을 덮어쓰며 되돌릴 수 없습니다.`;
+  const zone = useTimeZone();
+  const snapshotLabel = label ?? formatTimeWithZone(iso, zone);
 
   return (
     <div className={historyStyles.rollbackCell}>
@@ -51,7 +48,7 @@ export function NodeRollbackButton({ nodeId, nodeName, snapshotId, label, iso, r
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="이 스냅샷으로 롤백"
-        description={confirmText} target={`${nodeName} · ${snapshotLabel}`} confirmLabel="이 스냅샷으로 롤백" pending={pending}
+        description="현재 설정을 이 스냅샷으로 덮어쓰며 되돌릴 수 없습니다." target={`${nodeName} · ${snapshotLabel}`} confirmLabel="이 스냅샷으로 롤백" pending={pending}
         onConfirm={() => { if (formRef.current && !pending) startTransition(() => formAction(new FormData(formRef.current!))); }} />
 
       {result && (result.ok ? (

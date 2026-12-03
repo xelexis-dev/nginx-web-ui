@@ -77,7 +77,7 @@ function DetailTemplate({ pending }: { pending: boolean }) {
                 },
                 { term: "부하 분산", value: "least_conn" },
                 { term: "실패 기준", value: "3회 · 10초", mono: true },
-                { term: "마지막 변경", value: "2026. 9. 27. 오전 10:02" },
+                { term: "마지막 변경", value: "2026-09-27 10:02" },
                 {
                   term: "쓰는 서버",
                   value: "app.example.test, admin.example.test",

@@ -484,6 +484,7 @@ fn availability_matrix() {
             external_origin: origin.into(),
             secure,
             origin_configured: configured,
+            protected_ui_route: false,
         };
         let result = availability(&ctx, configured.then_some(origin));
         match reason {
@@ -506,6 +507,7 @@ fn availability_matrix() {
         external_origin: "http://elsewhere.local".into(),
         secure: false,
         origin_configured: false,
+        protected_ui_route: false,
     };
     assert_eq!(
         availability(&ctx, Some("https://auth.local:8443/path")),

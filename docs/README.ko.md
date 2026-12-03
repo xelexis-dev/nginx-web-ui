@@ -45,7 +45,7 @@
 - **지원 버전:** 새 수정은 2.1 이후에 제공하며, 2.0.3이 마지막 2.0.x입니다. 2.1.0 이후에는 2.0.x 릴리스를 더 내지 않습니다. **1.19.11이 1.x의 마지막 버전**이며 이후 1.x 릴리스(보안 수정 포함)는 없습니다.
 - **시험 환경:** 릴리스마다 macOS의 OrbStack(ARM64)에서 시험합니다. AMD64 Linux 커널의 Docker 엔진은 2.0.2에서 마지막으로 검증했습니다. Windows·macOS의 Docker Desktop은 검증하지 않았습니다.
 - 이미지 주소는 `ghcr.io/xelexis-dev/nginx-web-ui`입니다.
-- 아래 예제는 **2.3.0** 버전을 기준으로 합니다.
+- 아래 예제는 **2.3.1** 버전을 기준으로 합니다.
 - 버전별 변경 내용은 [업데이트 내역](https://github.com/xelexis-dev/nginx-web-ui/blob/main/docs/UPDATE.md)에, 새 버전 소식은 [릴리스](https://github.com/xelexis-dev/nginx-web-ui/releases)에 정리되어 있습니다.
 
 다음 명령으로 Docker 연결, Compose 설치, **컨테이너를 실행할 Docker 서버의 아키텍처**를 확인합니다. 원격 Docker context를 사용한다면 명령을 입력하는 PC와 실행 대상이 다를 수 있습니다.
@@ -59,10 +59,10 @@ docker info --format '{{.OSType}}/{{.Architecture}}'
 
 | Docker 서버 | 사용할 이미지 |
 | --- | --- |
-| `linux/x86_64` 또는 `linux/amd64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.0` |
-| `linux/aarch64` 또는 `linux/arm64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.0-arm64` |
+| `linux/x86_64` 또는 `linux/amd64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.1` |
+| `linux/aarch64` 또는 `linux/arm64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.1-arm64` |
 
-**`latest`는 1.19.11에 머물며 메이저 버전을 넘어 이동하지 않습니다.** `latest`를 쓰는 설치가 원치 않게 1.x에서 2.x로 바뀌는 것을 막습니다. 2.3.0 버전은 위 표의 버전 태그로 설치하고, 운영 중인 설치는 항상 버전 태그를 고정해 사용하세요. `latest`와 접미사 없는 버전 태그는 **AMD64 전용**입니다. ARM64 새 설치에는 `-arm64` 태그를 선택하세요. 아키텍처가 자동으로 선택되는 공통 태그가 아닙니다. **기존 설치를 업데이트할 때는 호스트가 아니라 기존 컨테이너 이미지의 아키텍처를 유지**해야 합니다. 확인 방법은 6절을 따르세요.
+**`latest`는 1.19.11에 머물며 메이저 버전을 넘어 이동하지 않습니다.** `latest`를 쓰는 설치가 원치 않게 1.x에서 2.x로 바뀌는 것을 막습니다. 2.3.1 버전은 위 표의 버전 태그로 설치하고, 운영 중인 설치는 항상 버전 태그를 고정해 사용하세요. `latest`와 접미사 없는 버전 태그는 **AMD64 전용**입니다. ARM64 새 설치에는 `-arm64` 태그를 선택하세요. 아키텍처가 자동으로 선택되는 공통 태그가 아닙니다. **기존 설치를 업데이트할 때는 호스트가 아니라 기존 컨테이너 이미지의 아키텍처를 유지**해야 합니다. 확인 방법은 6절을 따르세요.
 
 설치 전에 `docker ps -a`로 기존 컨테이너를 확인하세요. 아래 예제는 새 설치용이며, 기존 `nginx-web-ui` 컨테이너나 `nwu-*` 볼륨이 있다면 먼저 기존 설치인지 확인해야 합니다. 사용 중인 서비스를 임의로 삭제하거나 그 데이터 볼륨을 새 설치에 재사용하지 마세요.
 
@@ -75,12 +75,12 @@ mkdir nginx-web-ui
 cd nginx-web-ui
 ```
 
-이 폴더에 **`compose.yaml`** 파일을 만들고 다음 내용을 그대로 저장합니다. **ARM64라면 `image`의 태그를 `2.3.0-arm64`로 바꾼 뒤 실행하세요.**
+이 폴더에 **`compose.yaml`** 파일을 만들고 다음 내용을 그대로 저장합니다. **ARM64라면 `image`의 태그를 `2.3.1-arm64`로 바꾼 뒤 실행하세요.**
 
 ```yaml
 services:
   nginx-web-ui:
-    image: ghcr.io/xelexis-dev/nginx-web-ui:2.3.0
+    image: ghcr.io/xelexis-dev/nginx-web-ui:2.3.1
     container_name: nginx-web-ui
     restart: unless-stopped
     stop_grace_period: 10m
@@ -182,7 +182,7 @@ Docker Desktop과 OrbStack의 Mac 공유 폴더에서는 사용자 간 파일 �
 
 공유 폴더의 소유자·그룹 번호는 읽는 사용자에 따라 다르게 보일 수 있으며, 소유권 변경 명령이 성공해도 숫자만으로 접근 제한이 보장되지는 않습니다. 읽기 전용 저장소와 지원하는 공유 방식으로 확인되지 않은 마운트는 기존 검사를 유지합니다. OrbStack 가상 머신 안의 경로를 직접 연결하는 방식은 현재 지원 대상으로 확인되지 않았으므로 Docker 관리 볼륨을 사용하세요.
 
-호스트 폴더를 사용한다면 위 Compose 서비스의 `volumes`를 다음처럼 바꿉니다. `/absolute/path/nwui`는 실제 저장 경로로 바꾸고 Docker Desktop을 쓴다면 파일 공유에서 접근할 수 있게 합니다. 새 설치는 네 폴더를 먼저 만듭니다. 기존 설치는 같은 DB·앱 폴더를 유지합니다. PostgreSQL 15(PG15) 데이터는 6절에 따라 먼저 2.0.3에서 이전을 마쳐야 하며, 2.3.0 버전은 대신 이전하지 않습니다. 다른 컨테이너가 같은 폴더를 동시에 쓰면 안 됩니다.
+호스트 폴더를 사용한다면 위 Compose 서비스의 `volumes`를 다음처럼 바꿉니다. `/absolute/path/nwui`는 실제 저장 경로로 바꾸고 Docker Desktop을 쓴다면 파일 공유에서 접근할 수 있게 합니다. 새 설치는 네 폴더를 먼저 만듭니다. 기존 설치는 같은 DB·앱 폴더를 유지합니다. PostgreSQL 15(PG15) 데이터는 6절에 따라 먼저 2.0.3에서 이전을 마쳐야 하며, 2.3.1 버전은 대신 이전하지 않습니다. 다른 컨테이너가 같은 폴더를 동시에 쓰면 안 됩니다.
 
 ```yaml
     security_opt: ["no-new-privileges:true"]
@@ -413,9 +413,9 @@ NWUI_TARGET_DNS_SERVERS: "[fd00::53]:5353 fd00::54"
 
 ## 6. 업데이트와 중지
 
-### 1.x에서: 먼저 2.0.3, 그다음 2.3.0
+### 1.x에서: 먼저 2.0.3, 그다음 2.3.1
 
-**1.x 이미지를 곧바로 2.3.0 버전으로 바꾸지 마세요.** [2.0.3 설치 안내](https://github.com/xelexis-dev/nginx-web-ui/blob/v2.0.3/docs/README.ko.md)에 따라 DB·앱 볼륨과 설정을 유지한 채 **2.0.3에서 데이터 이전을 먼저 완료**하고, 로그인과 실제 프록시 응답을 확인한 뒤 아래 2.x 업데이트를 진행하세요. 1.19 미만은 해당 안내의 경유 조건부터 따릅니다.
+**1.x 이미지를 곧바로 2.3.1 버전으로 바꾸지 마세요.** [2.0.3 설치 안내](https://github.com/xelexis-dev/nginx-web-ui/blob/v2.0.3/docs/README.ko.md)에 따라 DB·앱 볼륨과 설정을 유지한 채 **2.0.3에서 데이터 이전을 먼저 완료**하고, 로그인과 실제 프록시 응답을 확인한 뒤 아래 2.x 업데이트를 진행하세요. 1.19 미만은 해당 안내의 경유 조건부터 따릅니다.
 
 1.x 데이터나 이전을 마치지 못한 상태에서는 데이터를 변경하지 않고 `requires_2_0_first`로 시작을 거부합니다. 기록을 지우거나 DB 버전 파일을 바꿔 우회하지 마세요. 2.0.3 이미지는 계속 제공합니다.
 
@@ -423,8 +423,8 @@ NWUI_TARGET_DNS_SERVERS: "[fd00::53]:5353 fd00::54"
 
 1. [업데이트 내역](https://github.com/xelexis-dev/nginx-web-ui/blob/main/docs/UPDATE.md)과 [업그레이드 경로](https://github.com/xelexis-dev/nginx-web-ui/blob/main/docs/UPGRADE_PATH.md)를 확인합니다. 정상 종료한 뒤 구 이미지·Compose·환경 설정과 같은 시점의 DB·앱 백업 쌍을 보관하세요. 백업·복원 명령 전문은 업그레이드 경로의 「중지 후 DB·앱을 함께 백업하고 복원하기」를 따릅니다. 보관 중인 PG15 백업은 독립 백업을 대신하지 않습니다.
 2. 기존 이미지의 아키텍처와 볼륨명·마운트·포트·인증 설정을 유지합니다. 빈 볼륨으로 바꾸거나 두 컨테이너가 같은 볼륨에 동시에 쓰지 않게 하세요.
-3. 기존 Compose의 이미지 태그를 `2.3.0`(AMD64) 또는 `2.3.0-arm64`(ARM64)로 바꿉니다. digest로 고정했다면 이미지 주소 전체를 교체하세요. 이미지를 받아 시작합니다. 2.3.0은 내장 백업에 필요한 DB 구조 변경을 적용합니다. 2.2.x나 그 이전 버전으로 돌아가려면 업데이트 전 DB·앱 백업 쌍을 별도 저장소에 복원하고 기록해 둔 이미지 ID로 시작하세요. 이전 이미지는 2.3.0의 DB를 `database_newer`로 거부합니다. 2.1.x 또는 2.0.x에서 올릴 때는 2.2의 기록 보관 변경도 적용하고, 2.0.x라면 2.1의 변경도 적용합니다. 이미 PG17로 이전한 설치는 PG15 변환을 다시 하지 않습니다.
-4. 시작 완료 후 계정 메뉴의 버전 **2.3.0**, 로그인, 실제 HTTP/HTTPS·TCP/UDP 응답과 인증서·알림·노드를 확인합니다. 기존 설치에서 최초 관리자 생성 화면이 나타나면 중지하고 마운트를 확인하세요. 2.1 이전 사용자 API 토큰은 폐기되므로 필요한 것은 다시 발급합니다. 서버·게이트웨이 토큰은 유지됩니다.
+3. 기존 Compose의 이미지 태그를 `2.3.1`(AMD64) 또는 `2.3.1-arm64`(ARM64)로 바꿉니다. digest로 고정했다면 이미지 주소 전체를 교체하세요. 이미지를 받아 시작합니다. 2.3.1은 마지막 로그인과 세션 갱신 기록을 위해 DB 구조를 변경합니다. 2.2.x 이하에서 올리면 내장 백업용 변경도 적용합니다. 2.3.0 이하로 돌아가려면 업데이트 전 DB·앱 백업 쌍을 별도 저장소에 복원하고 기록해 둔 이미지 ID로 시작하세요. 이전 이미지는 2.3.1의 DB를 `database_newer`로 거부합니다. 2.1.x 또는 2.0.x에서 올릴 때는 2.2의 기록 보관 변경도 적용하고, 2.0.x라면 2.1의 변경도 적용합니다. 이미 PG17로 이전한 설치는 PG15 변환을 다시 하지 않습니다.
+4. 시작 완료 후 계정 메뉴의 버전 **2.3.1**, 로그인, 실제 HTTP/HTTPS·TCP/UDP 응답과 인증서·알림·노드를 확인합니다. 기존 설치에서 최초 관리자 생성 화면이 나타나면 중지하고 마운트를 확인하세요. 2.1 이전 사용자 API 토큰은 폐기되므로 필요한 것은 다시 발급합니다. 서버·게이트웨이 토큰은 유지됩니다.
 
 ```sh
 docker image inspect "$(docker inspect nginx-web-ui --format '{{.Image}}')" --format '{{.Architecture}}'
@@ -438,13 +438,13 @@ docker exec nginx-web-ui nwui-db-upgrade auto-status
 
 시작 상태는 기존 호스트 관리 포트(기본 `http://<Docker 서버 주소>:8080`)와 로그에서 확인합니다. 정상 종료에는 최대 600초를 허용하고 중지 요청 직후 강제 종료하지 마세요. 시작 중에는 같은 컨테이너의 80/443을 거치는 관리 도메인이 열리지 않을 수 있습니다.
 
-컨테이너가 중지돼 있으면 기존 컨테이너와 마운트를 남겨 두고 다음 읽기 전용 명령으로 상태를 확인합니다. ARM64는 `2.3.0-arm64`로 바꿉니다. `--volumes-from`은 환경변수를 복사하지 않으므로 별도로 지정한 저장 경로 환경변수도 명시적으로 전달하세요.
+컨테이너가 중지돼 있으면 기존 컨테이너와 마운트를 남겨 두고 다음 읽기 전용 명령으로 상태를 확인합니다. ARM64는 `2.3.1-arm64`로 바꿉니다. `--volumes-from`은 환경변수를 복사하지 않으므로 별도로 지정한 저장 경로 환경변수도 명시적으로 전달하세요.
 
 ```sh
 docker run --rm --pull=never --security-opt no-new-privileges:true --network none \
   --volumes-from nginx-web-ui \
   --entrypoint /usr/local/bin/nwui-db-upgrade \
-  ghcr.io/xelexis-dev/nginx-web-ui:2.3.0 auto-status
+  ghcr.io/xelexis-dev/nginx-web-ui:2.3.1 auto-status
 ```
 
 ### 1.19.11로 되돌리기와 보관 백업 정리
@@ -475,7 +475,7 @@ docker exec nginx-web-ui nwui-backup key export BACKUP_KEY_ID --confirm-saved
 1. `restore` 폴더에 백업 파일과 해당 백업의 키 파일을 둡니다. 기본 위치에 저장된 백업은 `mkdir restore`를 실행한 뒤 실제 파일명을 넣어 `docker cp nginx-web-ui:/var/lib/nginx-web-ui/backups/ARCHIVE_FILENAME restore/`로 꺼냅니다. 따로 보관한 파일이나 호스트 백업 폴더의 파일도 사용할 수 있습니다.
 2. `docker compose stop -t 600 nginx-web-ui`로 원래 설치를 중지합니다. 되돌릴 수 있도록 원래 볼륨은 보존하세요. 원래 설치와 복원한 설치는 설치 ID가 같으므로 한 번에 하나만 실행하세요.
 3. `docker volume create nwu-pg-restored`와 `docker volume create nwu-app-restored`로 새 빈 볼륨 두 개를 만듭니다. 이 이름의 볼륨이 이미 있으면 사용하지 않은 이름을 골라 아래 명령과 Compose 파일에 같이 반영하세요.
-4. 실제 백업·키 파일명을 넣어 복원합니다. 백업을 지원하고 복원 대상 서버의 아키텍처에 맞는 이미지를 사용하세요. 예시는 ARM64이며 AMD64는 `2.3.0` 태그를 씁니다. 네트워크 없이 실행되며 백업 파일과 키는 읽기 전용으로 마운트합니다.
+4. 실제 백업·키 파일명을 넣어 복원합니다. 백업을 지원하고 복원 대상 서버의 아키텍처에 맞는 이미지를 사용하세요. 예시는 ARM64이며 AMD64는 `2.3.1` 태그를 씁니다. 네트워크 없이 실행되며 백업 파일과 키는 읽기 전용으로 마운트합니다.
 
    ```sh
    docker run --rm --network none \
@@ -483,7 +483,7 @@ docker exec nginx-web-ui nwui-backup key export BACKUP_KEY_ID --confirm-saved
      -v nwu-pg-restored:/var/lib/postgresql/data \
      -v nwu-app-restored:/var/lib/nginx-web-ui \
      -v "$PWD/restore:/restore:ro" \
-     ghcr.io/xelexis-dev/nginx-web-ui:2.3.0-arm64 \
+     ghcr.io/xelexis-dev/nginx-web-ui:2.3.1-arm64 \
      restore /restore/nwui-backup-20261126T180004Z-scheduled-a1b2c3d4.nwbk \
      --key-file /restore/nwui-backup-key-a1b2c3d4-1234-4abc-8def-123456789abc.txt
    ```
@@ -515,7 +515,7 @@ docker exec nginx-web-ui nwui-backup key export BACKUP_KEY_ID --confirm-saved
 
 ### 노드와 일시 중지
 
-2.x 안에서는 게이트웨이를 먼저 올리고 노드를 올립니다. 2.3 게이트웨이는 2.0부터 2.3까지의 노드를 관리합니다. 2.3 노드에는 2.x 중 2.3 이상의 게이트웨이가 필요합니다. 원격 프록시 부분 수정, DNS 확인 한 번 건너뛰기, 설정 비교, 최근 접속 주소 표본을 쓰려면 노드도 2.3 이상이어야 합니다. HTTP/2를 켜려면 노드도 2.1 이상이어야 합니다. 1.19 노드는 게이트웨이가 2.0.3일 때 2.0.3으로 이전을 마치고, 게이트웨이를 2.3.0으로 올린 뒤 노드를 올리세요. 기록 보관 정책은 게이트웨이와 각 노드에서 따로 정합니다.
+2.x 안에서는 게이트웨이를 먼저 올리고 노드를 올립니다. 2.3 게이트웨이는 2.0부터 2.3까지의 노드를 관리합니다. 2.3 노드에는 2.x 중 2.3 이상의 게이트웨이가 필요합니다. 원격 프록시 부분 수정, DNS 확인 한 번 건너뛰기, 설정 비교, 최근 접속 주소 표본을 쓰려면 노드도 2.3 이상이어야 합니다. 실행 중 DNS 확인을 쓰는 8080 대상의 전달 헤더를 직접 지정하려면 노드도 2.3.1 이상이어야 합니다. HTTP/2를 켜려면 노드도 2.1 이상이어야 합니다. 1.19 노드는 게이트웨이가 2.0.3일 때 2.0.3으로 이전을 마치고, 게이트웨이를 2.3.1로 올린 뒤 노드를 올리세요. 기록 보관 정책은 게이트웨이와 각 노드에서 따로 정합니다.
 
 일시 중지와 다시 시작:
 
@@ -558,7 +558,7 @@ docker logs --tail=100 nginx-web-ui
 | 안내 코드 | 확인할 내용 |
 | --- | --- |
 | `insufficient_space` | 상태에 표시된 필요 용량·inode와 사용 가능한 공간 확인. 원인을 고친 뒤 같은 이미지로 재시작 |
-| `requires_2_0_first` | 2.0.3에서 이전·복구를 마친 뒤 2.3.0 버전으로 시작합니다. 두 볼륨을 유지하고 2.0.3 안내를 따르세요. 기존 데이터는 변경하지 않았습니다 |
+| `requires_2_0_first` | 2.0.3에서 이전·복구를 마친 뒤 2.3.1 버전으로 시작합니다. 두 볼륨을 유지하고 2.0.3 안내를 따르세요. 기존 데이터는 변경하지 않았습니다 |
 | `storage_busy` | 같은 DB·앱 볼륨을 쓰는 컨테이너·관리 명령이 있는지 확인. 동시 사용을 중지 |
 | `nginx_test_failed` | 로그의 nginx 오류 줄이 가리키는 파일 확인. 기본 설정·추가 포함 파일 오류를 고친 뒤 재시작. 사용자 설정 격리를 끝내지 못하거나 최종 검사가 실패한 경우에도 시작이 중단될 수 있음 |
 | `trusted_input_unsafe` | 관리 요청을 처리하는 사용자가 오류에 지정된 nginx 실행파일·설정·포함 파일을 소유하거나 쓸 수 있는지 확인 |

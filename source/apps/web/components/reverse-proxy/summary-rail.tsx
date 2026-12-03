@@ -17,7 +17,6 @@ export function SummaryRail({
   items,
   errors,
   onSaveErrorJump,
-  converted,
   pending,
   cancelHref,
   submitLabel,
@@ -26,7 +25,6 @@ export function SummaryRail({
   items: SummaryItem[];
   errors: SummaryItem[];
   onSaveErrorJump?: () => void;
-  converted: boolean;
   pending: boolean;
   cancelHref: string;
   submitLabel: string;
@@ -117,10 +115,6 @@ export function SummaryRail({
   ) : null;
   const body = (
     <>
-      <p className={formStyles.directiveGroupNote}>
-        저장할 설정입니다. 저장한 뒤 「설정 적용」 전까지 nginx에는 반영되지
-        않습니다.
-      </p>
       <dl className={formStyles.pfSummaryList}>
         {items.map((item, index) => (
           <div key={index}>
@@ -146,11 +140,6 @@ export function SummaryRail({
             </button>
           ))}
         </div>
-      ) : null}
-      {converted ? (
-        <p className={formStyles.pfConversionNote}>
-          저장 시 경로별 형식으로 전환됩니다. nginx 설정은 같습니다.
-        </p>
       ) : null}
     </>
   );
@@ -195,20 +184,12 @@ export function SummaryRail({
         <footer>
           {saveError}
           {status}
-          <p className={formStyles.directiveGroupNote}>
-            저장한 뒤 「설정 적용」으로 nginx에 반영합니다.
-          </p>
           {saveTarget}
           {actions}
         </footer>
       </aside>
       <div className={formStyles.pfSaveBar} ref={bar}>
         {saveError}
-        {converted ? (
-          <span className={formStyles.pfConversionNote}>
-            저장 시 경로별 형식으로 전환
-          </span>
-        ) : null}
         <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
           한눈에 보기{errors.length ? ` · 오류 ${errors.length}` : ""}
         </Button>

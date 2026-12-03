@@ -1,6 +1,7 @@
 import { Banner, Button, EmptyState, Icon, StatusBadge } from "@repo/ui";
 import type { RemoteRenderedDiffResult, RenderedDiffFile } from "@repo/contracts";
 import { useId, useState } from "react";
+import { Time } from "@/components/time/time";
 import styles from "./rendered-diff-view.module.css";
 
 export type RenderedDiffState = RemoteRenderedDiffResult | { status: "loading" };
@@ -9,7 +10,6 @@ const kinds = ["changed", "removed", "added"] as const;
 const markers = { changed: "~", added: "+", removed: "−" };
 const labels = { changed: "변경", added: "추가", removed: "삭제" };
 const resources = { server: "리버스 프록시", stream: "Stream", upstream: "Upstream" };
-const checkedTime = new Intl.DateTimeFormat("ko-KR", { timeStyle: "medium", hour12: false });
 
 function ByteSize({ size }: { size: number }) {
   return size < 1024 ? <>{size} B</> : <>{(size / 1024).toFixed(1)} KiB</>;
@@ -98,11 +98,11 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
   );
   if (result.status !== "ready") {
     if (result.status === "node_too_old") return (
-      <EmptyState compact description={<><strong>2.3 이상에서 볼 수 있습니다.</strong>{result.nodeVersion ? ` 이 노드는 ${result.nodeVersion}입니다.` : ""} 노드를 2.3 이상으로 올리면 nginx 설정을 비교해 볼 수 있습니다. 변경 목록과 적용은 그대로 쓸 수 있습니다.</>} />
+      <EmptyState compact description={<><strong>2.3 이상에서 볼 수 있습니다.</strong>{result.nodeVersion ? ` 이 노드는 ${result.nodeVersion}입니다.` : ""}</>} />
     );
     const retry = <Button type="button" size="sm" variant="secondary" onClick={onRetry}>다시 불러오기</Button>;
     if (result.status === "busy") return (
-      <EmptyState compact description={<><strong>다른 비교를 만드는 중이라 지금은 볼 수 없습니다.</strong> 잠시 뒤 다시 불러오세요. 변경 목록과 적용은 그대로 쓸 수 있습니다.</>} action={retry} />
+      <EmptyState compact description="다른 비교를 만드는 중입니다. 잠시 뒤 다시 불러오세요." action={retry} />
     );
     return (
       <div className={styles.state}>
@@ -120,17 +120,8 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
   return (
     <div className={styles.view}>
       <p className={styles.note}>
-        이름 확인과 인증서 확인 없이 만든 비교입니다. 지난 적용에서 빠졌거나 직전 적용본을 유지한 항목, 이름 확인에 따라 달라지는 항목은 실제 파일과 다를 수 있습니다(표시됨). nginx -t 검사는 적용할 때 합니다.{" · "}
-        <time dateTime={result.checkedAt}>{checkedTime.format(new Date(result.checkedAt))}</time> 기준
+        <Time value={result.checkedAt} precision="timeSeconds" /> 기준
       </p>
-      {result.baseline !== "applied" && (
-        <Banner tone={result.baseline === "none" ? "info" : "warning"}
-          title={result.baseline === "none"
-            ? "아직 적용한 적이 없어, 저장된 설정으로 만들 파일을 모두 추가로 보여 줍니다."
-            : "마지막 적용 결과가 확실하지 않아, 저장된 설정으로 만들 파일을 모두 추가로 보여 줍니다."}>
-          {result.baseline === "uncertain" && "적용하면 실제 파일이 이 내용으로 바뀝니다."}
-        </Banner>
-      )}
       {allFiles.length > 0 && (
         <p className={styles.summary}>
           <span>{limited ? "확인한 파일" : "바뀐 파일"} <strong>{allFiles.length}</strong>개</span>
@@ -144,7 +135,7 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
         <section className={styles.skipped}>
           <h3><span className={styles.skippedMarker} aria-hidden>◆</span> 적용할 때 빠질 것으로 보이는 설정 <StatusBadge tone="neutral" dot={false}>{result.renderSkipped.length}</StatusBadge></h3>
           <ul>
-            {result.renderSkipped.map(({ kind, id, label, reason, keptPrevious, lastApplySkipped }) => (
+            {result.renderSkipped.map(({ kind, id, label, reason, lastApplySkipped }) => (
               <li key={`${kind}/${id}`}>
                 <span className={styles.skippedMarker} aria-hidden>◆</span>
                 <div>
@@ -152,7 +143,7 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
                     <strong>{resources[kind]} · {label}</strong>
                     {lastApplySkipped && <StatusBadge tone="neutral" dot={false}>지난 적용에서도 빠짐</StatusBadge>}
                   </div>
-                  <p>{reason}{!keptPrevious && " 새 설정 파일은 만들지 않았습니다."}</p>
+                  <p>{reason}</p>
                 </div>
               </li>
             ))}
@@ -173,13 +164,11 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
         </section>
       )}
       {result.namesOnly.length > 0 && (
-        <Banner tone="warning" title={result.files.length === 200 ? "파일이 많아 200개까지만 비교했습니다" : "결과가 길어 일부 파일은 이름만 보여 줍니다"}>
-          나머지 {result.namesOnly.length}개는 이름만 보여 줍니다. 이 파일들도 바뀌었습니다.
-        </Banner>
+        <Banner tone="warning" title={result.files.length === 200 ? "파일이 많아 200개까지만 비교했습니다" : "결과가 길어 일부 파일은 이름만 보여 줍니다"}>나머지 {result.namesOnly.length}개는 이름만 보여 줍니다.</Banner>
       )}
       {limited && (
         <Banner tone="warning" title="일부 설정만 비교했습니다">
-          {result.deadlineReached && <p>비교 시간이 넘어 남은 파일을 줄 단위로 비교하지 못했습니다. 이 파일들이 바뀌지 않았다는 뜻은 아닙니다.</p>}
+          {result.deadlineReached && <p>비교 시간이 넘어 남은 파일을 비교하지 못했습니다.</p>}
           {result.workLimitReached && <p>변경이 많아 일부 파일은 줄 단위로 비교하지 못했습니다.</p>}
           {result.remainingEntries > 0 && <p>결과가 길어 항목 {result.remainingEntries}개를 표시하지 못했습니다.</p>}
         </Banner>

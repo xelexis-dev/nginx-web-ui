@@ -1,5 +1,6 @@
 import type { AuditVia } from "@repo/contracts";
 import { formatAuditActor } from "./audit-list";
+import { Time } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
@@ -11,6 +12,8 @@ import {
   PageHeader,
 } from "@repo/ui";
 import Link from "next/link";
+import { auditDiff } from "@repo/presentation/audit-diff";
+import { AuditCompare } from "./audit-compare";
 
 /**
  * Body of the audit detail screen. Shared by the local screen
@@ -21,8 +24,8 @@ import Link from "next/link";
 
 export interface AuditDetailVM {
   action: string;
-  /** Already formatted — see `formatAuditTime` in audit-list.tsx. Never a raw Date/ISO string. */
-  time: string;
+  /** ISO-8601 instant. */
+  at: string;
   actorEmail: string | null;
   actorLabel: string | null;
   via?: AuditVia | null;
@@ -37,9 +40,6 @@ export interface AuditDetailVM {
   beforeJson: string | null;
   afterJson: string | null;
 }
-
-const MISSING_BEFORE = "이전 값이 없습니다.";
-const MISSING_AFTER = "이후 값이 없습니다.";
 
 /** Pretty-prints a `before`/`after` value for display. */
 export function formatAuditJson(value: unknown): string | null {
@@ -60,12 +60,13 @@ export function AuditDetail({
 }) {
   const {
     action,
-    time,
+    at,
     target,
     ip,
     beforeJson,
     afterJson,
   } = data;
+  const diff = auditDiff(beforeJson, afterJson);
 
   return (
     <section className={layout.page}>
@@ -88,7 +89,7 @@ export function AuditDetail({
       <Surface as="div">
         <Facts
           items={[
-            { term: <>시간</>, value: <>{time}</> },
+            { term: <>시간</>, value: <Time value={at} /> },
             {
               term: <>사용자</>,
               value: <>{formatAuditActor(data)}</>,
@@ -100,22 +101,22 @@ export function AuditDetail({
         />
       </Surface>
 
-      <div className={layout.page}>
-        {beforeJson === null ? (
-          <Surface title="이전">
-            <EmptyState description={MISSING_BEFORE} />
-          </Surface>
-        ) : (
-          <CodePane title="이전" code={beforeJson} copyLabel={false} />
-        )}
-        {afterJson === null ? (
-          <Surface title="이후">
-            <EmptyState description={MISSING_AFTER} />
-          </Surface>
-        ) : (
-          <CodePane title="이후" code={afterJson} copyLabel={false} />
-        )}
-      </div>
+      {diff ? (
+        <AuditCompare diff={diff} beforeMissing={beforeJson === null} afterMissing={afterJson === null} />
+      ) : beforeJson === null && afterJson === null ? (
+        <Surface title="변경 내용">
+          <EmptyState description="이전 값과 이후 값이 없습니다." />
+        </Surface>
+      ) : (
+        <div className={layout.page}>
+          {beforeJson === null
+            ? <Surface title="이전"><EmptyState description="이전 값이 없고 이후 값이 비교 크기 제한을 초과했습니다." /></Surface>
+            : <CodePane title="이전" code={beforeJson} copyLabel={false} />}
+          {afterJson === null
+            ? <Surface title="이후"><EmptyState description="이전 값이 비교 크기 제한을 초과했고 이후 값이 없습니다." /></Surface>
+            : <CodePane title="이후" code={afterJson} copyLabel={false} />}
+        </div>
+      )}
     </section>
   );
 }

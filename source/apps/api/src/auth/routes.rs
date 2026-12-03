@@ -141,7 +141,12 @@ async fn refresh_session(State(state): State<AppState>, Extension(ctx): Extensio
     let token = session::encode(&claims, secret, cookie_name, now, max_age).map_err(|_| ApiError::internal())?;
     let expires_at = now + max_age;
     let cookies = session::issue_cookies(cookie_name, &token, &present, ctx.secure, expires_at);
-    with_cookies(Json(session_view(&current, expires_at)).into_response(), cookies)
+    let response = with_cookies(Json(session_view(&current, expires_at)).into_response(), cookies)?;
+    if first_refresh || super::last_seen::refresh_bucket_changed(&claims, now) {
+        let unrestricted = super::last_seen::unrestricted(current.requires_2fa, current.totp_enabled, current.mfa_verified);
+        super::last_seen::record(&state, None, unrestricted.then_some(current.user_id.as_str())).await;
+    }
+    Ok(response)
 }
 
 /// What the login and setup screens need before anyone is signed in. A provider whose client
@@ -240,7 +245,9 @@ async fn login_action(State(state): State<AppState>, Extension(ctx): Extension<R
             // Auth.js `events.signIn`: the login row is part of signing in.
             let entry = AuditEntry { actor_id: Some(user.id.clone()), action: "login".into(), ip: ctx.ip.clone(), ..AuditEntry::default() };
             audit::write(&**client, &entry).await.map_err(|_| db_unavailable())?;
-            return respond("/", cookies);
+            let response = respond("/", cookies)?;
+            super::last_seen::record(&state, Some(client), super::last_seen::login_user(&user)).await;
+            return Ok(response);
         }
         // The right password for an account with its own TOTP: no session, no login audit — a
         // pending sign-in for `/login/2fa`. A session this browser still holds is expired, so it
@@ -418,7 +425,9 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     let token = principal::encode_login(&state, &**client, user.session_claims(), cookie_name, now).await?;
     let mut cookies = session::issue_cookies(cookie_name, &token, &present, ctx.secure, now + session::SESSION_MAX_AGE_SECS);
     cookies.extend(clear());
-    form_response("/", cookies)
+    let response = form_response("/", cookies)?;
+    super::last_seen::record(&state, Some(client), super::last_seen::login_user(&user)).await;
+    Ok(response)
 }
 
 /// Drops this browser's pending sign-in (the factor screen's "back to sign-in").

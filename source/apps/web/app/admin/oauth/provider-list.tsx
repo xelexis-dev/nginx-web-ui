@@ -33,13 +33,6 @@ export function ProviderListView({
     <section className={layout.page}>
       <PageHeader
         title={<>OAuth 로그인</>}
-        info={
-          <>
-            다른 서비스의 계정으로 로그인할 수 있게 공급자를 등록합니다. OIDC 를
-            지원하는 곳이면 무엇이든 됩니다 — Google · Keycloak · Okta · 자체
-            로그인 서버 등. 등록하지 않으면 로그인 화면은 지금과 똑같습니다.
-          </>
-        }
         actions={
           <>
             {" "}
@@ -86,8 +79,7 @@ export function ProviderListView({
                     description={
                       <>
                         {" "}
-                        등록된 공급자가 없습니다. 추가하면 로그인 화면에 버튼이
-                        생깁니다.{" "}
+                        등록된 공급자가 없습니다.{" "}
                       </>
                     }
                   />

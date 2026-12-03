@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { formatServerTime } from "@/lib/format-time";
 import layout from "@/components/page-layout.module.css";
 import {
   Banner,
@@ -14,12 +13,9 @@ import Link from "next/link";
 import type { AdminUserView } from "@/lib/admin-api";
 import { RoleBadge } from "@/components/role-badge";
 import styles from "./users.module.css";
+import { Time } from "@/components/time/time";
 
 // Uses the authenticated Rust API view through the server-side page client.
-
-function formatDate(value: Date): string {
-  return formatServerTime(value, { dateStyle: "medium", timeStyle: "short" });
-}
 
 /** Detail page for one user: email/role/created + 수정/삭제 actions. NEVER renders the password hash. */
 export function UserDetailView({
@@ -85,7 +81,7 @@ export function UserDetailView({
             },
             {
               term: <>생성일</>,
-              value: <>{formatDate(new Date(user.createdAt))}</>,
+              value: <Time value={user.createdAt} precision="minutes" />,
             },
             {
               term: <>상태</>,
@@ -100,6 +96,7 @@ export function UserDetailView({
                 </>
               ),
             },
+            { term: "마지막 접속", value: user.lastSeenAt ? <Time value={user.lastSeenAt} precision="minutes" /> : "기록 없음", mono: true },
           ]}
         />
       </Surface>

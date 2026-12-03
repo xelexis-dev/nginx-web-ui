@@ -16,7 +16,6 @@ export default async function NewUpstreamPage() {
     <section className={layout.page}>
       <PageHeader
         title="새 Upstream"
-        info="새 upstream 그룹을 등록합니다."
       />
 
       <UpstreamForm

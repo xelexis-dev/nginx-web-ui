@@ -183,6 +183,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.code[data-bounded] {
+  box-sizing: border-box;
+  max-height: calc(24 * var(--lh-sm) + 2 * var(--pad-panel));
+}
+
+@media (max-width: 768px) {
+  .code[data-bounded] {
+    max-height: calc(16 * var(--lh-sm) + 2 * var(--pad-panel));
+  }
+}
+
 .paneError {
   margin: 0;
   padding: var(--sp-3) var(--pad-panel);

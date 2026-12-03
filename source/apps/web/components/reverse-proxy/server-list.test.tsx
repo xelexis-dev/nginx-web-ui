@@ -85,15 +85,13 @@ it("viewer: no switch, no 수정, no 새 서버 — the table still reads", () =
   expect(html).toContain("api.example.test");
 });
 
-it("says 미적용 and TLS in text, shows extra names as a count, keeps metrics guidance in the page tip", () => {
+it("says 미적용 and TLS in text, shows extra names as a count, removes the metrics guidance", () => {
   const html = renderToStaticMarkup(<ServerList {...props()} />);
   expect(html).toContain('data-state="pending"');
   expect(html).toContain(">미적용<");
   expect(html).toContain("만료 6일 전");
   expect(html).toContain(" +1");
-  const tip = html.match(/<div[^>]*role="tooltip"[^>]*hidden=""[^>]*>(.*?)<\/div>/)![1];
-  expect(tip).toContain("트래픽은 접속 지표에서 봅니다.");
-  expect(tip).not.toContain("<a");
+  expect(html).not.toContain("트래픽은 접속 지표에서 봅니다.");
   expect(html).not.toContain('href="/nodes/n1/metrics"');
   for (const [term, value] of [
     ["서버", "2개"],

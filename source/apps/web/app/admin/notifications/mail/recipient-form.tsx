@@ -116,16 +116,9 @@ export function MailRecipientForm({
     <form className={resourceStyles.form}>
       <FormErrors errors={fieldErrors} targets={{ events: "mr-events" }} />
       <FormStack>
-        {mode === "create" ? (
-          <Banner
-            tone="info"
-            title={<>인증서 알림을 받을 주소를 등록합니다.</>}
-          />
-        ) : null}
         <Card
           id="admin-recipient"
           title={<>이 주소로 보내기</>}
-          description={<>꺼두면 설정은 남기고 보내지 않습니다.</>}
           actions={
             <Switch
               checked={enabled}
@@ -156,9 +149,6 @@ export function MailRecipientForm({
                 }
                 role="alert"
               >
-                <p className={styles.hint}>
-                  사이트 설정 → SMTP 설정을 마치면 그대로 동작합니다.
-                </p>
               </Banner>
             ) : null}
 
@@ -166,7 +156,6 @@ export function MailRecipientForm({
               <Field
                 label="수신 주소"
                 htmlFor="mr-address"
-                hint="주소마다 따로 발송해 수신자끼리 서로를 보지 않습니다."
                 error={fieldErrors?.address}
               >
                 <TextInput
@@ -181,7 +170,6 @@ export function MailRecipientForm({
               <Field
                 label="표시 이름 (선택)"
                 htmlFor="mr-label"
-                hint="비우면 주소를 그대로 표시합니다."
               >
                 <TextInput
                   name="label"
@@ -243,10 +231,6 @@ export function MailRecipientForm({
             {testPending ? "보내는 중..." : "테스트 발송"}
           </Button>
         </FormBar>
-        <p className={styles.hint}>
-          테스트 발송은 <strong>실제로 한 통</strong>을 보냅니다. 저장하지 않은
-          주소로도 시험할 수 있습니다.
-        </p>
       </FormStack>
     </form>
   );

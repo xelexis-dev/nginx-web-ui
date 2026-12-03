@@ -378,7 +378,9 @@ async fn rename_and_remove_are_scoped_reauthenticated_versioned_and_audited() {
     )
     .await;
     assert_eq!(reply.status, 200);
-    assert_eq!(reply.body["redirectTo"], "/account?removed=1");
+    assert_eq!(reply.body["redirectTo"], "/account/passkeys?removed=1");
+    assert!(auth_support::last_seen(&db, "owner").await.is_some());
+    assert_eq!(auth_support::last_seen(&db, "other").await, None);
     assert_eq!(sv(&db, "owner").await, 4);
     assert_eq!(count(&db, "owner").await, 0);
     assert_eq!(count(&db, "other").await, 1);
@@ -671,6 +673,8 @@ async fn chromium_es256_and_rs256_enroll_and_sign_in_without_password_or_second_
         let enrolled = enroll(&db, &f, "owner").await;
         assert_eq!(enrolled.status, 200, "{}", enrolled.body);
         assert!(enrolled.body["redirectTo"].as_str().unwrap().ends_with("?added=1"));
+        assert!(auth_support::last_seen(&db, "owner").await.is_some());
+        auth_support::clear_last_seen(&db, "owner").await;
         assert_eq!(sv(&db, "owner").await, 4);
         let old = cookie("owner", 3, true);
         assert_eq!(
@@ -705,6 +709,7 @@ async fn chromium_es256_and_rs256_enroll_and_sign_in_without_password_or_second_
         )
         .await;
         assert!(signed_in(&reply), "{}", reply.body);
+        assert!(auth_support::last_seen(&db, "owner").await.is_some());
         assert!(
             db.state
                 .runtime
@@ -1061,6 +1066,7 @@ async fn login_audit_failure_rolls_back_counter_and_preserves_the_user_throttle_
     user(&db, "owner", "editor", Some(&hash)).await;
     let f = vector("es256");
     assert_eq!(enroll(&db, &f, "owner").await.status, 200);
+    auth_support::clear_last_seen(&db, "owner").await;
     db.client
         .batch_execute(
             "ALTER TABLE audit_logs ADD CONSTRAINT reject_login CHECK(action <> 'login')",
@@ -1070,6 +1076,7 @@ async fn login_audit_failure_rolls_back_counter_and_preserves_the_user_throttle_
     assert!(!signed_in(
         &finish(&db, &f, &f["assertionChallenge"], &f["assertion"], "fail").await
     ));
+    assert_eq!(auth_support::last_seen(&db, "owner").await, None);
     let row = db
         .client
         .query_one(
@@ -1395,6 +1402,7 @@ async fn two_factor_disable_removes_every_own_passkey_with_one_version_bump() {
     let reply = disable(&db,3).await;
     assert_eq!(reply.status,200);
     assert_eq!(reply.body["redirectTo"],"/account/2fa");
+    assert!(auth_support::last_seen(&db, "owner").await.is_some());
     let after = disable_state(&db).await;
     assert_eq!(after["passkeys"],0);
     assert_eq!(count(&db,"other").await,1);

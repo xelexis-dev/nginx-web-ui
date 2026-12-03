@@ -2,7 +2,6 @@
 import { Field, Card, TextInput, StatusBadge, Button } from "@repo/ui";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
 export function IdentityStrip({
-  nodeName,
   serverName,
   onServerNameChange,
   listen,
@@ -15,7 +14,6 @@ export function IdentityStrip({
   redirectHttp,
   onTls,
 }: {
-  nodeName?: string;
   serverName: string;
   onServerNameChange: (value: string) => void;
   listen: string;
@@ -37,11 +35,6 @@ export function IdentityStrip({
       }
     >
       <div className={formStyles.pfCategory}>
-        {nodeName ? (
-          <p className={formStyles.pfNodeContext}>
-            저장 위치: 노드 <strong>{nodeName}</strong>
-          </p>
-        ) : null}
         <div className={formStyles.pfIdentityFields}>
           <Field
             label="server_name"

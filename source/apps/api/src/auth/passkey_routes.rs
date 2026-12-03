@@ -313,7 +313,9 @@ async fn signin_finish_inner(
         let mut cookies = session::issue_cookies(name,&token,&session::request_cookies(headers),ctx.secure,now+session::SESSION_MAX_AGE_SECS);
         for (_,id) in session::request_cookies(headers).iter().filter(|(n,_)|n == pending_login::cookie_name(ctx.secure)) { state.runtime.pending_logins.remove(id); }
         cookies.push(pending_login::clear_cookie(ctx.secure));
-        Ok((with_cookies(redirect("/"),cookies)?,None))
+        let response = with_cookies(redirect("/"), cookies)?;
+        super::last_seen::record(state, Some(client), super::last_seen::login_user(&authorized)).await;
+        Ok((response, None))
     }.await;
     if matches!(&outcome, Ok((_, None))) {
         state.runtime.login_throttle.clear_account(&account_key);
@@ -529,9 +531,11 @@ async fn registration_finish(
         let version = bump(&tx,&reg.user_id).await?;
         write_audit(&tx,&reg.user_id,&reg.user_id,&ctx,"user:passkey-add",json!({"passkeyId":id,"name":reg.name})).await?;
         current_ceremony(&state,&ctx,&entry)?;
-        let cookies = account::reissue(&state,&headers,&ctx,&[("sv",version.into())])?;
+        let (cookies, seen_user) = account::reissue(&state, &headers, &ctx, principal.totp_enabled, &[("sv", version.into())])?;
         tx.commit().await.map_err(failed)?;
-        with_cookies(redirect(&format!("/account/passkeys/{id}?added=1")),cookies)
+        let response = with_cookies(redirect(&format!("/account/passkeys/{id}?added=1")), cookies)?;
+        super::last_seen::record(&state, Some(client), seen_user.as_deref()).await;
+        Ok(response)
     }.await;
     with_cookies(
         response.unwrap_or_else(IntoResponse::into_response),
@@ -752,16 +756,18 @@ async fn remove(
         json!({"passkeyId":id,"count":count}),
     )
     .await?;
-    let cookies = if target == principal.user_id {
-        account::reissue(&state, &headers, &ctx, &[("sv", version.into())])?
+    let (cookies, seen_user) = if target == principal.user_id {
+        account::reissue(&state, &headers, &ctx, principal.totp_enabled, &[("sv", version.into())])?
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     tx.commit().await.map_err(failed)?;
     let path = if admin {
         format!("/admin/users/{target}?passkeysRemoved=1")
     } else {
-        "/account?removed=1".into()
+        "/account/passkeys?removed=1".into()
     };
-    with_cookies(redirect(&path), cookies)
+    let response = with_cookies(redirect(&path), cookies)?;
+    super::last_seen::record(&state, Some(client), seen_user.as_deref()).await;
+    Ok(response)
 }

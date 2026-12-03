@@ -905,7 +905,7 @@ async fn dns_preflight_stops_before_contacting_ca_and_skip_is_for_one_attempt() 
     assert_eq!(ca.lock().await.requests, 0);
     let blocked = store::get(&t.client, &id, false).await.unwrap();
     assert_eq!(blocked.failure_count, 0);
-    assert!(blocked.last_error.unwrap().contains("약 4분 더 기억"));
+    assert_eq!(blocked.last_error.as_deref(), Some("레코드를 방금 만들었다면 약 4분 뒤에 다시 발급하세요."));
     let detail = nwui_api::certificates::views::detail(&t.state, &id).await.unwrap();
     assert_eq!(detail["issueLog"][0]["detail"]["stopped"], true);
     assert_eq!(detail["issueLog"][0]["detail"]["names"][0]["classification"], "none");

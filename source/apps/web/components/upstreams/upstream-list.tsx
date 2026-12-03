@@ -91,7 +91,6 @@ export function UpstreamList({
     <div className={layout.page}>
       <PageHeader
         title="Upstreams"
-        info="리버스 프록시 서버가 참조하는 upstream 그룹을 관리합니다."
         actions={
           canWrite ? (
             <Link href={`${basePath}/new`} className={buttonClassName()}>

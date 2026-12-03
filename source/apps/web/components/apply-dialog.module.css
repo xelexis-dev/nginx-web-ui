@@ -164,6 +164,10 @@
   cursor: pointer;
 }
 
+.tabs button:not(:disabled):hover {
+  color: var(--text-1);
+}
+
 .tabs button[aria-selected="true"] {
   border-block-end-color: var(--accent);
   color: var(--text-1);
@@ -180,6 +184,7 @@
 }
 
 .tabs span {
+  font-weight: var(--fw-regular);
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);

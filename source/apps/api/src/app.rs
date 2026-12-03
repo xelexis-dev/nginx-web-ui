@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::net::SocketAddr;
-use crate::{state::AppState, auth::{principal::{self, Use}, route_policy, user_token}};
+use crate::{state::AppState, auth::{principal::{self, Use}, route_policy, session, user_token}};
 
 #[derive(Clone)]
 struct ContextState { origin: Option<String>, app: Option<AppState> }
@@ -31,7 +31,7 @@ async fn request_context(
     let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>().copied() else {
         return ApiError::internal().into_response();
     };
-    let context = match RequestContext::resolve(request.headers(), peer, boundary.origin.as_deref()) {
+    let mut context = match RequestContext::resolve(request.headers(), peer, boundary.origin.as_deref()) {
         Ok(context) => context,
         Err(error) => return error.into_response(),
     };
@@ -39,6 +39,7 @@ async fn request_context(
     let browser = path == "/api/ui/v1" || path.starts_with("/api/ui/v1/");
     let user_token_request = user_token::is_user_token_request(request.headers());
     let class = route_policy::route(request.method().as_str(), path);
+    context.protected_ui_route = class.is_some_and(route_policy::Route::is_protected_ui);
     let node_api = path == "/api/v1" || path.starts_with("/api/v1/");
     let user_surface = !node_api && class.is_none_or(|r|r.user_surface);
     if user_token_request && user_surface && let Some(state) = boundary.app {
@@ -67,6 +68,12 @@ async fn request_context(
             Ok::<_,ApiError>(response)
         }.await;
         return result.unwrap_or_else(IntoResponse::into_response);
+    }
+    if context.protected_ui_route
+        && principal::has_server_bearer(request.headers())
+        && !session::has_session_cookie(request.headers())
+    {
+        return principal::wrong_ui_token_kind().into_response();
     }
     if browser && !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS)
         && let Err(error) = check_browser_origin(request.headers(), &context) {

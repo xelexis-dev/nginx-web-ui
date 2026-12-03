@@ -1,12 +1,7 @@
-import { formatServerTime } from "@/lib/format-time";
 import { readPageApi } from "@/lib/api-page";
 import { readAdminSession, type AdminUserListItem } from "@/lib/admin-api";
 import { UserList, type UserRowVM } from "./user-list";
 export const runtime = "nodejs";
-
-function formatDate(value: Date): string {
-  return formatServerTime(value, { dateStyle: "medium", timeStyle: "short" });
-}
 
 /**
  * List-only page (F7): a data-table of users. Create/edit are separate
@@ -20,7 +15,6 @@ export default async function UsersPage() {
   const items: UserRowVM[] = rows.map((u) => ({
     ...u,
     methods: [u.hasPassword ? "비밀번호" : null, ...u.providers].filter(Boolean).join(" · ") || "없음",
-    createdAt: formatDate(new Date(u.createdAt)),
   }));
 
   return <UserList items={items} selfUserId={session.user.id} />;

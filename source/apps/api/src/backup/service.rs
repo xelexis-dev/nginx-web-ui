@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Utc};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    time::timeout,
+    time::{Instant, timeout},
 };
 use tokio_postgres::{Client, GenericClient, IsolationLevel};
 use uuid::Uuid;
@@ -15,6 +15,8 @@ use super::{
     format::{DUMP_CHUNK, Header, Reader, Writer},
     keys, snapshot,
 };
+
+const DB_STARTUP_GRACE: Duration = Duration::from_secs(30);
 
 pub(super) fn required_space(last_size: Option<u64>) -> u64 {
     (64 * 1024 * 1024).max(last_size.unwrap_or_default().saturating_mul(2))
@@ -422,8 +424,7 @@ async fn notice(db: &Client) -> Result<()> {
             WHEN 'cli' THEN '서버 명령 백업'
             WHEN 'manual' THEN '수동 백업'
           END || ' — ', '') || reason
-          || CASE WHEN kind='scheduled' AND enabled THEN ' 기존 백업은 그대로이고 다시 시도합니다.'
-                  ELSE ' 기존 백업은 그대로입니다.' END
+          || CASE WHEN kind='scheduled' AND enabled THEN ' 다시 시도합니다.' ELSE '' END
         END,
         '/admin/backups',jsonb_build_object('stale',stale) FROM message",
       &[&Uuid::new_v4().to_string()]).await?;
@@ -452,9 +453,7 @@ async fn reconcile(db: &Client, archives: Vec<Archive>) -> Result<()> {
     Ok(())
 }
 
-async fn tick(runtime: &Runtime, first: &mut bool) -> Result<()> {
-    let mut connection = runtime.connect().await?;
-    let db = &mut connection.client;
+async fn tick(runtime: &Runtime, first: &mut bool, db: &mut Client) -> Result<()> {
     let mut dir = location().and_then(Directory::try_lock);
     if let Err(error) = &dir {
         if code(error) == "backup_busy" {
@@ -607,12 +606,43 @@ async fn request(
     Ok(None)
 }
 
+async fn with_tick_connection(
+    pg: &tokio_postgres::Config,
+    startup_deadline: &mut Option<Instant>,
+    work: impl AsyncFnOnce(&mut Client) -> Result<()>,
+) -> Result<()> {
+    let (mut db, connection) = match pg.connect(tokio_postgres::NoTls).await {
+        Ok(connection) => connection,
+        Err(_) if startup_deadline.is_some_and(|deadline| Instant::now() < deadline) => {
+            return Ok(());
+        }
+        Err(error) => return Err(error).context("backup_db_unavailable"),
+    };
+    *startup_deadline = None;
+    let mut driver = tokio::spawn(connection);
+    let outcome = work(&mut db).await;
+    // Let the driver drain outstanding responses and send PostgreSQL Terminate.
+    drop(db);
+    let closed = timeout(Duration::from_secs(5), &mut driver).await;
+    if closed.is_err() {
+        driver.abort();
+    }
+    outcome?;
+    closed.context("backup database close timed out")??.context("close backup database connection")?;
+    Ok(())
+}
+
 pub async fn run_service() -> Result<()> {
     let runtime = Runtime::load().map_err(|error| anyhow::anyhow!(code(&error)))?;
     crate::runtime_boot::notify_ready()?;
     let mut first = true;
+    let mut startup_deadline = Some(Instant::now() + DB_STARTUP_GRACE);
     loop {
-        if let Err(error) = tick(&runtime, &mut first).await {
+        if let Err(error) = with_tick_connection(&runtime.pg, &mut startup_deadline, async |db| {
+            tick(&runtime, &mut first, db).await
+        })
+        .await
+        {
             eprintln!("[backup] service tick failed: {}", code(&error));
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -626,6 +656,51 @@ pub(super) fn lock() -> Result<Lock> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::net::{TcpListener, TcpSocket};
+
+    #[tokio::test(start_paused = true)]
+    async fn unavailable_database_becomes_a_tick_error_after_startup_grace() {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let mut pg = tokio_postgres::Config::new();
+        pg.host("127.0.0.1").port(socket.local_addr().unwrap().port()).user("fixture");
+        let mut startup = Some(Instant::now() + DB_STARTUP_GRACE);
+
+        with_tick_connection(&pg, &mut startup, async |_| panic!("database is unavailable"))
+            .await
+            .unwrap();
+        tokio::time::advance(DB_STARTUP_GRACE).await;
+        let error = with_tick_connection(&pg, &mut startup, async |_| panic!("database is unavailable"))
+            .await
+            .unwrap_err();
+        assert_eq!(code(&error), "backup_db_unavailable");
+    }
+
+    #[tokio::test]
+    async fn backup_tick_sends_terminate_even_when_work_fails() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut pg = tokio_postgres::Config::new();
+        pg.host("127.0.0.1").port(listener.local_addr().unwrap().port()).user("fixture")
+            .ssl_mode(tokio_postgres::config::SslMode::Disable);
+        let postgres = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let length = socket.read_u32().await.unwrap() as usize;
+            socket.read_exact(&mut vec![0; length - 4]).await.unwrap();
+            // AuthenticationOk and ReadyForQuery (idle).
+            socket.write_all(b"R\0\0\0\x08\0\0\0\0Z\0\0\0\x05I").await.unwrap();
+            let mut terminate = [0; 5];
+            socket.read_exact(&mut terminate).await.unwrap();
+            assert_eq!(&terminate, b"X\0\0\0\x04");
+        });
+        let mut startup = Some(Instant::now() + DB_STARTUP_GRACE);
+
+        let error = with_tick_connection(&pg, &mut startup, async |_| anyhow::bail!("failed tick"))
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "failed tick");
+        timeout(Duration::from_secs(5), postgres).await.unwrap().unwrap();
+        assert!(startup.is_none());
+    }
 
     #[test]
     fn date_is_caught_up_once_and_retry_backoff_is_bounded() {
@@ -800,7 +875,7 @@ mod tests {
         let first = db.client.query_one("SELECT title, body FROM notifications WHERE type='system.backup_failed'", &[]).await.unwrap();
         assert_eq!(first.get::<_, &str>("title"), "백업에 실패했습니다");
         assert_eq!(first.get::<_, &str>("body"),
-            "2026-11-27 03:00 UTC 예약 백업 — 데이터베이스에 연결하지 못했습니다. 기존 백업은 그대로이고 다시 시도합니다.");
+            "2026-11-27 03:00 UTC 예약 백업 — 데이터베이스에 연결하지 못했습니다. 다시 시도합니다.");
         db.client.batch_execute("UPDATE backup_settings SET last_notice_at=now()-interval '23 hours 59 minutes'").await.unwrap();
         notice(&db.client).await.unwrap();
         assert_eq!(count().await.unwrap().get::<_, i64>(0), 1);
@@ -810,9 +885,13 @@ mod tests {
         assert_eq!(delivery.get::<_, String>(0), "mail");
         assert_eq!(delivery.get::<_, String>(1), "subscribed");
         assert_eq!(delivery.get::<_, String>(2), "system.backup_failed");
-        db.client.batch_execute("UPDATE backup_settings SET last_notice_at=now()-interval '24 hours'").await.unwrap();
+        db.client.batch_execute("UPDATE backup_settings SET last_notice_at=now()-interval '24 hours';
+            UPDATE backup_catalog SET kind='manual' WHERE id='44444444-4444-4444-8444-444444444444'").await.unwrap();
         notice(&db.client).await.unwrap();
         assert_eq!(count().await.unwrap().get::<_, i64>(0), 2);
+        let manual = db.client.query_one("SELECT body FROM notifications WHERE type='system.backup_failed' AND body LIKE '%수동 백업%'", &[]).await.unwrap();
+        assert_eq!(manual.get::<_, &str>("body"),
+            "2026-11-27 03:00 UTC 수동 백업 — 데이터베이스에 연결하지 못했습니다.");
     }
 
     #[tokio::test]

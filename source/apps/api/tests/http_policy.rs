@@ -3,7 +3,7 @@ use nwui_api::http_policy::{check_browser_origin, parse_urlencoded_form};
 use nwui_api::request_context::RequestContext;
 
 fn ctx(external_origin: &str, origin_configured: bool) -> RequestContext {
-    RequestContext { ip: None, external_origin: external_origin.into(), secure: external_origin.starts_with("https://"), origin_configured }
+    RequestContext { ip: None, external_origin: external_origin.into(), secure: external_origin.starts_with("https://"), origin_configured, protected_ui_route: false }
 }
 
 #[test]

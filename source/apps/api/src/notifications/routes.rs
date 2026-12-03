@@ -5,7 +5,7 @@ use crate::{
     },
     contracts::FormResult,
     error::ApiError,
-    http_policy::read_form,
+    http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
     state::AppState,
 };
@@ -71,12 +71,12 @@ async fn mark_form(
         TwoFactorGate::Enforce, crate::auth::principal::Use::SessionOrToken)
     .await?;
     session.check_origin(request.headers(), &ctx)?;
-    let form = read_form(request).await?;
+    let detailed = session.is_token();
+    let form = read_control_form(request, detailed).await?;
     if !form.args.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "이 작업은 인수를 받지 않습니다.",
+        return Err(form_arity_error(
+            ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "이 작업은 인수를 받지 않습니다."),
+            "notifications.markSeen", &[0], detailed,
         ));
     }
     mark_seen(&state, &session.user_id).await?;

@@ -193,13 +193,9 @@ describe("NodeForm — 토큰 한 칸", () => {
    * 넘기는 자격증명이다. 거꾸로 적히면 그것을 남의 화면에 붙여넣게 된다.
    */
   it("토큰을 어디서 발급하는지 말한다 — 그 노드에서다", () => {
-    const paras = pTexts(renderForm());
-    const hint = paras.find((p) => p.includes("붙여넣으세요"));
-
-    expect(hint).toContain(
-      "연결할 노드의 관리자 패널 → 액세스 토큰에서 node:pair 권한으로 발급한 토큰을 붙여넣으세요.",
+    expect(renderForm()).toContain(
+      "연결할 노드에서 node:pair 권한으로 발급한 토큰을 붙여넣으세요.",
     );
-    expect(hint).toContain("이 게이트웨이의 액세스 토큰이 아니라 그 노드에서 발급한 것입니다.");
   });
 
   /**
@@ -215,25 +211,16 @@ describe("NodeForm — 토큰 한 칸", () => {
   });
 
   it("노드가 보낸 fieldErrors.token 이 토큰 칸 아래에 그려진다", () => {
-    const paras = pTexts(renderForm({ ok: false, fieldErrors: { token: "이 토큰에는 노드 연결(node:pair) 권한이 없습니다." } }));
+    const html = renderForm({ ok: false, fieldErrors: { token: "이 토큰에는 노드 연결(node:pair) 권한이 없습니다." } });
 
-    expect(paras).toContain("이 토큰에는 노드 연결(node:pair) 권한이 없습니다.");
+    expect(html).toContain("이 토큰에는 노드 연결(node:pair) 권한이 없습니다.");
+    expect(html).not.toContain("붙여넣으세요.");
   });
 });
 
-describe("/nodes/new 리드", () => {
-  /**
-   * 같은 방향 주장을 **폼에 닿기 전에** 한 번 한다. 여기가 거꾸로 적히면 사용자는
-   * 이 게이트웨이의 `/admin/tokens` 로 가서 자기 서버의 제어권을 넘기는 토큰을
-   * 만든다 — 폼의 안내를 읽기도 전에.
-   */
-  it("연결할 노드에서 발급한 토큰이 필요하다고 말한다 — 여기서 만드는 것이 아니다", async () => {
-    const lead = pTexts(renderToStaticMarkup(await NewNodePage()))[0];
-
-    expect(lead).toContain(
-      "연결할 노드의 관리자 패널 → 액세스 토큰에서 node:pair 권한으로 발급한 서버 토큰이 필요합니다 — 이 게이트웨이에서 발급한 토큰이 아닙니다.",
-    );
-  });
+it("gives the new node page a single token instruction in the token field", async () => {
+  const html = renderToStaticMarkup(await NewNodePage());
+  expect(html.match(/연결할 노드에서 node:pair 권한으로 발급한 토큰을 붙여넣으세요\./g)).toHaveLength(1);
 });
 
 /**

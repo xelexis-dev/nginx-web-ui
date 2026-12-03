@@ -9,6 +9,9 @@ import "./globals.css";
 import "@/components/status-screen.module.css";
 import type { ReactNode } from "react";
 import Script from "next/script";
+import { connection } from "next/server";
+import { TimeZoneProvider } from "@/components/time/time";
+import { installationTimeZone } from "@/lib/time-zone";
 
 export const metadata = {
   title: "nginx-web-ui",
@@ -38,7 +41,10 @@ const THEME_INIT_SCRIPT = `(function () {
   }
 })();`;
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Times follow the container's TZ, so read it per request: a prerendered page would carry the builder's zone.
+  await connection();
+  const zone = installationTimeZone();
   return (
     <html lang="ko">
       <head>
@@ -53,7 +59,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {THEME_INIT_SCRIPT}
         </Script>
       </head>
-      <body>{children}</body>
+      <body><TimeZoneProvider zone={zone}>{children}</TimeZoneProvider></body>
     </html>
   );
 }

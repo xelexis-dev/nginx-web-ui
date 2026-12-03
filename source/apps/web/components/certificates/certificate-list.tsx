@@ -90,7 +90,6 @@ export function CertificateList({
     <section className={layout.page}>
       <PageHeader
         title="인증서"
-        info="ACME(Let's Encrypt) 인증서를 발급·갱신하고 reverse proxy 서버에 연결합니다."
         actions={
           write ? (
             <>

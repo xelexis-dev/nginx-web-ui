@@ -26,7 +26,6 @@ export function TwoFactorScreen({ state }: { state: TwoFactorScreenState }) {
   return (
     <AuthFrame
       title="2단계 인증"
-      subtitle="인증 앱에 표시된 6자리 코드를 입력하세요."
     >
       <div className={styles.stack}>
         <ApiForm
@@ -37,7 +36,7 @@ export function TwoFactorScreen({ state }: { state: TwoFactorScreenState }) {
           <Field
             label="인증 앱의 6자리 코드"
             htmlFor="totp"
-            hint="숫자 6자리만 입력합니다. 5분 안에 마치지 않으면 처음부터 다시 로그인합니다."
+            hint="숫자 6자리"
             describedBy={wrongCode ? ERROR_ID : undefined}
           >
             <SixDigitCodeInput

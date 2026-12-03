@@ -1,5 +1,4 @@
 "use client";
-import { UNAPPLIED_CONFIG_INFO } from "@/components/reverse-proxy/save-info";
 
 import {
   buttonClassName,
@@ -119,7 +118,6 @@ export function UpstreamForm({
         </Banner>
       ) : null}
       <FormStack>
-        <Banner tone="info" title={UNAPPLIED_CONFIG_INFO} />
         <Card
           id="upstream-form-fields"
           title="Upstream"

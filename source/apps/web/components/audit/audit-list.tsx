@@ -1,5 +1,7 @@
-import type { AuditVia, RetentionCleanup } from "@repo/contracts";
-import { formatServerTime } from "@/lib/format-time";
+import type { AuditVia } from "@repo/contracts";
+import { formatTime } from "@repo/presentation/time";
+import { Time, ZoneLabel } from "@/components/time/time";
+import { installationTimeZone } from "@/lib/time-zone";
 import layout from "@/components/page-layout.module.css";
 import {
   EmptyState,
@@ -28,8 +30,8 @@ import styles from "./audit.module.css";
 
 export interface AuditRowVM {
   id: string;
-  /** Already formatted — see `formatAuditTime` below. Never a raw Date/ISO string. */
-  time: string;
+  /** ISO-8601 instant; the list formats it in the installation's zone. */
+  at: string;
   actorEmail: string | null;
   /** 사람이 아닌 주체(원격 게이트웨이)의 이름표. actorEmail 이 없을 때만 쓰인다. */
   actorLabel: string | null;
@@ -46,18 +48,6 @@ export interface AuditListVM {
   actions: string[];
   /** `""` when no filter is applied — matches `<Select>`'s "전체 액션" option value. */
   actionFilter: string;
-  lastCleanup?: RetentionCleanup | null;
-}
-
-/**
- * Shared formatter so both call sites produce identical strings. The local
- * page has a `Date` straight from the DB; the node page must first turn the
- * node's ISO string into a `Date` (`new Date(iso)`) before calling this —
- * passing the ISO string through unformatted would show up as
- * `2026-08-28T05:19:20.792Z` on screen.
- */
-export function formatAuditTime(value: Date): string {
-  return formatServerTime(value);
 }
 
 export function formatAuditActor(row: Pick<AuditRowVM, "actorEmail" | "actorLabel" | "via">): string {
@@ -81,19 +71,13 @@ export function AuditList({
   data: AuditListVM;
   basePath: string;
 }) {
-  const { items, total, page, totalPages, actions, actionFilter, lastCleanup } = data;
+  const { items, total, page, totalPages, actions, actionFilter } = data;
+  const zone = installationTimeZone();
+  const times = items.map((row) => row.at);
 
   return (
     <section className={layout.page}>
-      <PageHeader
-        title={<>감사 로그</>}
-        info={
-          <>
-            설정 변경, nginx 적용, 로그인/로그아웃 등 모든 감사 이벤트를
-            확인합니다.
-          </>
-        }
-      />
+      <PageHeader title="감사 로그" />
 
       <Surface
         flush
@@ -113,17 +97,16 @@ export function AuditList({
         <Table label="감사 로그">
           <thead>
             <Tr>
-              <Th>시간</Th>
+              <Th>시간<ZoneLabel values={times} /></Th>
               <Th>사용자</Th>
               <Th>액션</Th>
               <Th>대상</Th>
-              <Th aria-label="상세">상세</Th>
             </Tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <Tr>
-                <Td colSpan={5}>
+                <Td colSpan={4}>
                   <EmptyState
                     description={
                       actionFilter
@@ -136,7 +119,11 @@ export function AuditList({
             ) : null}
             {items.map((row) => (
               <Tr key={row.id}>
-                <Td cell="primary">{row.time}</Td>
+                <Td cell="primary">
+                  <Link href={`${basePath}/${encodeURIComponent(row.id)}`} aria-label={`${formatTime(row.at, zone)} · ${row.action}`}>
+                    <Time value={row.at} column={times} />
+                  </Link>
+                </Td>
                 <Td cell="meta" label="사용자">
                   {formatAuditActor(row)}
                 </Td>
@@ -146,27 +133,10 @@ export function AuditList({
                 <Td cell="meta" label="대상">
                   {row.target ?? "—"}
                 </Td>
-                <Td cell="action" className={styles.detailCell}>
-                  <Link
-                    href={`${basePath}/${row.id}`}
-                    className={buttonClassName({
-                      variant: "ghost",
-                      size: "sm",
-                    })}
-                  >
-                    보기
-                  </Link>
-                </Td>
               </Tr>
             ))}
           </tbody>
         </Table>
-        {lastCleanup && page === totalPages && (
-          <p className={layout.listNote}>
-            오래된 기록 가운데 일부는 보존 기간이 지나 지워졌습니다. 마지막 정리{" "}
-            {formatAuditTime(new Date(lastCleanup.at))} · {lastCleanup.deleted.toLocaleString("ko-KR")}건
-          </p>
-        )}
         <div className={styles.pagination}>
           {page > 1 ? (
             <Link

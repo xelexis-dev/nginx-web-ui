@@ -1,7 +1,7 @@
 "use client";
 import { useActionState } from "react";
 import type { BasicFormState } from "@repo/contracts";
-import { formatServerTime } from "@/lib/format-time";
+import { Time } from "@/components/time/time";
 import { useApiAction } from "@/lib/use-api-action";
 import {
   Button,
@@ -9,8 +9,8 @@ import {
   SettingRow,
   SettingRows,
   StatusBadge,
-  Surface,
 } from "@repo/ui";
+import { LAST_LOGIN_METHOD } from "./linked-logins-copy";
 import styles from "./linked-logins.module.css";
 
 export interface LinkedLogin {
@@ -43,7 +43,7 @@ export function LinkedLoginRow({
       }
       detail={
         linked
-          ? `${formatServerTime(row.linkedAt!, { dateStyle: "medium" })} 연결${isLastMethod ? " · 마지막 남은 로그인 방법이라 해제할 수 없습니다." : ""}`
+          ? <><Time value={row.linkedAt!} precision="date" /> 연결{isLastMethod ? ` · ${LAST_LOGIN_METHOD}` : ""}</>
           : undefined
       }
       action={
@@ -75,25 +75,17 @@ export function LinkedLogins({
   hasPassword: boolean;
 }) {
   const count = rows.filter((row) => row.linkedAt !== null).length;
-  return (
-    <Surface
-      id="account-logins"
-      title="연결된 로그인"
-      description="연결한 외부 계정으로도 이 계정에 로그인할 수 있습니다."
-    >
-      {rows.length ? (
-        <SettingRows>
-          {rows.map((row) => (
-            <LinkedLoginRow
-              key={row.providerId}
-              row={row}
-              isLastMethod={row.linkedAt !== null && !hasPassword && count <= 1}
-            />
-          ))}
-        </SettingRows>
-      ) : (
-        <p className={styles.note}>관리자가 설정한 외부 로그인이 없습니다.</p>
-      )}
-    </Surface>
+  return rows.length ? (
+    <SettingRows>
+      {rows.map((row) => (
+        <LinkedLoginRow
+          key={row.providerId}
+          row={row}
+          isLastMethod={row.linkedAt !== null && !hasPassword && count <= 1}
+        />
+      ))}
+    </SettingRows>
+  ) : (
+    <p className={styles.note}>관리자가 설정한 외부 로그인이 없습니다.</p>
   );
 }

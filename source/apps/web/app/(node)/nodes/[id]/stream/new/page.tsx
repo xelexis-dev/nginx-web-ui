@@ -30,7 +30,7 @@ export default async function NewNodeStreamPage({ params }: { params: Promise<{ 
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>새 Stream</>} info={<>새 L4 (TCP/UDP) stream 서버를 등록합니다.</>} />
+      <PageHeader title={<>새 Stream</>} />
 
       {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는
           `(prev, formData)` 그대로라 로컬 액션과 구분되지 않는다. */}

@@ -1,19 +1,11 @@
-/* Config history (FU-C) detail page (/history/[id]): pageHeader + definition
-   list + config-diff section + JSON panes. The list-page classes (table,
-   rowLink, rollback banner) moved to components/history/history.module.css
-   when the list body was extracted into components/history/history-list.tsx
-   (Task 4) — the node has no detail screen, so this file stays detail-only
-   and local-only. Mirrors audit.module.css / reverse-proxy.module.css so all
-   data-table + detail pages share one visual language. Tokens only
-   (var(--*)) — no hardcoded hex, per DESIGN.md. */
-
-/* Two term/value pairs per row so metadata fills the page width instead of a
-   single narrow column; collapses to one pair per row on small screens. */
-
 .jsonSection {
   display: grid;
   min-width: 0;
-  gap: var(--gap-section);
+  gap: var(--sp-4);
+}
+
+.jsonSection > [role="tablist"] {
+  border-block-end: var(--bw) solid var(--line-strong);
 }
 
 .detailPage > header > :last-child {

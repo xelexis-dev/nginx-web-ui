@@ -2,7 +2,6 @@ import type { AuditVia } from "@repo/contracts";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { AuditDetail, formatAuditJson, type AuditDetailVM } from "@/components/audit/audit-detail";
-import { formatAuditTime } from "@/components/audit/audit-list";
 import { loadNodePage } from "@/lib/node-page";
 
 // 노드의 감사 상세. `GET /api/v1/audit/:id` 하나로 그린다
@@ -54,7 +53,7 @@ export default async function NodeAuditDetailPage({
       const { log } = raw as NodeAuditDetailResponse;
       return {
         action: log.action,
-        time: formatAuditTime(new Date(log.createdAt)),
+        at: new Date(log.createdAt).toISOString(),
         actorEmail: log.actorEmail,
         actorLabel: log.actorLabel,
         via: log.via,

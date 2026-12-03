@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "nginx-web-ui browser API",
-    "version": "2.3.0",
-    "description": "Use a user API token (Authorization: Bearer nwu_u_…) over HTTPS on operations under /api/ui/v1 that list userToken. The token needs both the listed scopes and the current owner role. A browser session uses a cookie and same-origin protection on writes. A user-token request does not need Origin, and cross-site Fetch Metadata is refused. No CORS access is provided.\n\nOn /api/ui/v1, 401 invalid_token means the user credential could not be accepted (with a Bearer challenge). A request without a usable user token or browser session can receive 401 unauthorized with a Session challenge. On a valid user-token request, 403 two_factor_required means the owner needs to enroll in two-factor authentication, 403 insufficient_scope means the token lacks effective permission, 403 session_required_for_action means a web sign-in is required, and 403 invalid_origin indicates disallowed Fetch Metadata. HTTP 429 can include Retry-After.\n\nFor gateway-to-node calls under /api/v1, the gateway uses the credential returned by pairing and sends X-Gateway-Version. POST /api/v1/pair uses a server token with node:pair permission in the pairing body. Protected node calls return 401 unauthorized for missing or invalid gateway credentials, 403 forbidden for insufficient gateway role, and 409 version_mismatch for an incompatible or missing gateway version. Pairing can return 403 forbidden for an authenticated credential of the wrong kind, missing node:pair or an inactive issuer. Unknown and revoked credentials share the same rejection.\n\nForms accept multipart/form-data text parts or application/x-www-form-urlencoded. Examples show field names and values before form encoding. Encode each field as text, and repeat the key for any example array of form values. A value such as _apiArgs or ipAccess is itself JSON text in a single form field. JSON request bodies and multipart file parts are unsupported. redirectTo and refresh are optional UI hints in the JSON response.\n\nHTTP errors use error.code, error.message and optional error.fieldErrors (a map of field names to messages). A form can return HTTP 200 with result.ok=false, result.error and optional result.fieldErrors, which may be null. A relayed node failure can instead carry result.nodeError with nodeId, retryHref, listHref and a failure object with kind, message and nodeVersion. Control and relayed node form failures sent to user API tokens also carry result.code. Request errors can identify _form, _apiArgs, a specific argument or id using error.fieldErrors. Check both HTTP status and the documented result for the action. Some successful forms return only navigation or refresh hints.\n\n### Reverse proxy, certificate and apply workflow\n\nEach successful container start publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply.\n\n1. Select a reverse proxy from the /reverse-proxy view by exact serverName and confirm its ID if the name has multiple matches. For a new proxy, submit reverse-proxy.createServer with a direct target or an existing upstream ID.\n2. To add TLS, create a certificate using certificates.createCertificate, or import existing PEM material using certificates.importCertificate. Read the certificate detail view until issuance completes. For manual DNS-01, publish the shown TXT records and call certificates.submitDnsChallengeAction after they propagate.\n3. Read the current server settings and version, and submit reverse-proxy.patchServer with certificateId and the current revision. Use reverse-proxy.updateServer for a complete replacement. Stop and read again if the revision conflicts.\n4. Read preview in the server detail and pending in the list view. Call apply.applyConfig to activate saved changes. Check the HTTP status, result.ok and result.output. For a paired node, use the corresponding /nodes/<id> views and node.* commands, including node.applyNodeConfig.\n\nThe remaining form operations cover upstreams, streams, rollback, node status refresh, notifications, mail recipients, metrics settings and selected user-management tasks. The operation description marks workflows that require a browser session."
+    "version": "2.3.1",
+    "description": "Use a user API token (Authorization: Bearer nwu_u_…) over HTTPS on operations under /api/ui/v1 that list userToken. The token needs both the listed scopes and the current owner role. A browser session uses a cookie and same-origin protection on writes. A user-token request does not need Origin, and cross-site Fetch Metadata is refused. No CORS access is provided.\n\nOn /api/ui/v1, 401 invalid_token means the user credential could not be accepted (with a Bearer challenge). On protected UI operations, 401 wrong_token_kind with a Bearer challenge means a server-shaped credential was supplied without a usable browser session. A request without a usable user token or browser session can receive 401 unauthorized with a Session challenge. On a valid user-token request, 403 two_factor_required means the owner needs to enroll in two-factor authentication, 403 insufficient_scope means the token lacks effective permission, 403 session_required_for_action means a web sign-in is required, and 403 invalid_origin indicates disallowed Fetch Metadata. HTTP 429 can include Retry-After.\n\nFor gateway-to-node calls under /api/v1, the gateway uses the credential returned by pairing and sends X-Gateway-Version. POST /api/v1/pair uses a server token with node:pair permission in the pairing body. Protected node calls return 401 unauthorized for missing or invalid gateway credentials, 403 forbidden for insufficient gateway role, and 409 version_mismatch for an incompatible or missing gateway version. Pairing can return 403 forbidden for an authenticated credential of the wrong kind, missing node:pair or an inactive issuer. Unknown and revoked credentials share the same rejection.\n\nForms accept multipart/form-data text parts or application/x-www-form-urlencoded. Examples show field names and values before form encoding. Encode each field as text, and repeat the key for any example array of form values. A value such as _apiArgs or ipAccess is itself JSON text in a single form field. JSON request bodies and multipart file parts are unsupported. redirectTo and refresh are optional UI hints in the JSON response.\n\nHTTP errors use error.code, error.message and optional error.fieldErrors (a map of field names to messages). A form can return HTTP 200 with result.ok=false, result.error and optional result.fieldErrors, which may be null. A relayed node failure can instead carry result.nodeError with nodeId, retryHref, listHref and a failure object with kind, message and nodeVersion. Control and relayed node form failures sent to user API tokens also carry result.code. Request errors can identify _form, _apiArgs, a specific argument or id using error.fieldErrors. Check both HTTP status and the documented result for the action. Some successful forms return only navigation or refresh hints.\n\n### Reverse proxy, certificate and apply workflow\n\nEach successful container start publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply.\n\n1. Select a reverse proxy from the /reverse-proxy view by exact serverName and confirm its ID if the name has multiple matches. For a new proxy, submit reverse-proxy.createServer with a direct target or an existing upstream ID.\n2. To add TLS, create a certificate using certificates.createCertificate, or import existing PEM material using certificates.importCertificate. Read the certificate detail view until issuance completes. For manual DNS-01, publish the shown TXT records and call certificates.submitDnsChallengeAction after they propagate.\n3. Read the current server settings and version, and submit reverse-proxy.patchServer with certificateId and the current revision. Use reverse-proxy.updateServer for a complete replacement. Stop and read again if the revision conflicts.\n4. Read preview in the server detail and pending in the list view. Call apply.applyConfig to activate saved changes. Check the HTTP status, result.ok and result.output. For a paired node, use the corresponding /nodes/<id> views and node.* commands, including node.applyNodeConfig.\n\nThe remaining form operations cover upstreams, streams, rollback, node status refresh, notifications, mail recipients, metrics settings and selected user-management tasks. The operation description marks workflows that require a browser session."
   },
   "paths": {
     "/api/ui/v1/admin/backups/restore": {
@@ -2410,7 +2410,7 @@
           }
         ],
         "summary": "admin.mailRecipients.create",
-        "description": "Create a mail recipient.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Create a mail recipient.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -2634,7 +2634,7 @@
           }
         ],
         "summary": "admin.mailRecipients.delete",
-        "description": "Delete a mail recipient.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Delete a mail recipient.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -2782,7 +2782,7 @@
           }
         ],
         "summary": "admin.mailRecipients.test",
-        "description": "Send a test message to the given address using the configured mail transport.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Send a test message to the given address using the configured mail transport.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -2973,7 +2973,7 @@
           }
         ],
         "summary": "admin.mailRecipients.update",
-        "description": "Replace a mail recipient’s settings.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Replace a mail recipient’s settings.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -3661,7 +3661,7 @@
           }
         ],
         "summary": "admin.pending.approve",
-        "description": "Approve a pending account and assign its initial role.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Approve a pending account and assign its initial role.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -3819,7 +3819,7 @@
           }
         ],
         "summary": "admin.pending.reject",
-        "description": "Reject a pending account.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Reject a pending account.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -4193,7 +4193,7 @@
           }
         ],
         "summary": "admin.settings.updateMetrics",
-        "description": "Set metrics retention and excluded hosts.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Set metrics retention and excluded hosts.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -5293,7 +5293,7 @@
           }
         ],
         "summary": "admin.users.toggle",
-        "description": "Toggle an account’s enabled state. A user token cannot alter an administrator account.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Toggle an account’s enabled state. A user token cannot alter an administrator account.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -5444,7 +5444,7 @@
           }
         ],
         "summary": "admin.users.updateRole",
-        "description": "Change the role of a non-admin account as a user-token caller.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Change the role of a non-admin account as a user-token caller.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -8788,7 +8788,7 @@
           }
         ],
         "summary": "node.createNodeServer",
-        "description": "Create saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nUse serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.\n\nA runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.\n\nRequired ordered arguments: nodeId (ID from the gateway node list).\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Create saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nUse serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.\n\nFor a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.\n\nRequired ordered arguments: nodeId (ID from the gateway node list).\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
         "x-command-arguments": [
           "nodeId"
         ],
@@ -11964,7 +11964,7 @@
           }
         ],
         "summary": "node.updateNodeServer",
-        "description": "Update saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nAn update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list to identify the server, GET the corresponding /reverse-proxy/<id>/edit view for its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict.\n\nA runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.\n\nRequired ordered arguments: nodeId (ID from the gateway node list).\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Update saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nAn update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list to identify the server, GET the corresponding /reverse-proxy/<id>/edit view for its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict.\n\nFor a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.\n\nRequired ordered arguments: nodeId (ID from the gateway node list).\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
         "x-command-arguments": [
           "nodeId"
         ],
@@ -13324,7 +13324,7 @@
           }
         ],
         "summary": "notifications.markSeen",
-        "description": "Mark notifications as seen for the token owner.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Mark notifications as seen for the token owner.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -13467,7 +13467,7 @@
           }
         ],
         "summary": "reverse-proxy.createServer",
-        "description": "Create saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nUse serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.\n\nA runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Create saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nUse serverName and/or port on GET /api/ui/v1/views with path=/reverse-proxy or /nodes/<id>/reverse-proxy. Look in servers locally or data.servers.servers after checking ok for a node. Names match an exact configured token, with ASCII case ignored and one trailing DNS dot removed. Wildcard and regex names are literal. Port matches the HTTP listener or attached HTTPS listener. All matching rows, including disabled rows, are returned. Stop if there are no matches and confirm the ID if there are several. Check the filter response field before using results because older gateways ignore these query parameters.\n\nFor a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -14115,7 +14115,7 @@
           }
         ],
         "summary": "reverse-proxy.updateServer",
-        "description": "Update saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nAn update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list to identify the server, GET the corresponding /reverse-proxy/<id>/edit view for its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict.\n\nA runtime-resolved HTTP(S) direct target on port 8080 gets automatic X-Real-IP and X-Forwarded-Proto forwarding headers. Attempting to override them with conflicting values makes the save fail. The port alone does not impose this rule on static external targets.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Update saved server settings. Apply separately to activate them. Static name resolution is the default. Nginx resolves a static name while applying configuration. When a static name cannot be resolved, apply can omit the affected configuration unit while applying unrelated settings. Runtime name resolution follows DNS changes while nginx runs. It requires a DNS hostname and a port, and the service can remain unreachable until DNS has an address.\n\nAn update replaces the whole server configuration and clears omitted optional settings. The enabled state is handled separately. Read the list to identify the server, GET the corresponding /reverse-proxy/<id>/edit view for its current settings and version, build a complete editable input from those settings, make your change and submit the current revision. A stored row is not an update body: it contains a config object and read-only fields. For a form, flatten the TLS fields, serialize JSON-in-string fields and send the ID as id. For a node JSON request, use NodeServerInput and the path ID. The version field is optional, but a stale version causes a conflict. Stop, read the latest settings, and reconcile them before retrying. A local form returns HTTP 200 with result.ok=false and a conflict message. A relayed form reports result.nodeError.failure.kind=conflict, and direct node JSON returns HTTP 409 edit_conflict.\n\nFor a runtime-resolved HTTP(S) direct target on port 8080, the location can override the default X-Real-IP and X-Forwarded-Proto forwarding headers. Protected management UI targets use automatic values and reject conflicting location headers on save.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -37126,6 +37126,7 @@
           "approved",
           "hasPassword",
           "createdAt",
+          "lastSeenAt",
           "totpEnabled"
         ],
         "properties": {
@@ -37154,6 +37155,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "lastSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "totpEnabled": {
             "type": "boolean"
           }
@@ -37170,6 +37178,7 @@
           "approved",
           "hasPassword",
           "createdAt",
+          "lastSeenAt",
           "displayName",
           "providers"
         ],
@@ -37197,6 +37206,13 @@
           },
           "createdAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "displayName": {
@@ -44666,7 +44682,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "nwu_u_<32 random bytes, base64url without padding>",
-        "description": "HTTPS only. Exactly one Authorization: Bearer nwu_u_… header (scheme case-insensitive); no query or body tokens. Only this namespace selects token authentication: its cookies are ignored, invalid user tokens never fall back, and responses set no cookie. Other Authorization values preserve browser cookie authentication. Per token and owner: 600 reads/min, 60 mutations/min; concurrent streams: 3 per token, 6 per owner."
+        "description": "HTTPS only. Exactly one Authorization: Bearer nwu_u_… header (scheme case-insensitive); no query or body tokens. Only this namespace selects token authentication: its cookies are ignored, invalid user tokens never fall back, and responses set no cookie. Other Authorization values preserve browser cookie authentication. A server-shaped bearer without a usable session can receive 401 wrong_token_kind on protected UI operations. Per token and owner: 600 reads/min, 60 mutations/min; concurrent streams: 3 per token, 6 per owner."
       }
     }
   },

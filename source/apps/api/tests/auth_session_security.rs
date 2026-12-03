@@ -141,6 +141,7 @@ async fn an_unverified_session_of_an_enrolled_user_gets_nothing_but_verification
         assert_ne!(claims_of(reissued).get("mfaVerified"), Some(&json!(true)));
         assert_eq!(send(&app, "GET", "/api/ui/v1/account", reissued, None).await.status, StatusCode::FORBIDDEN);
     }
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
     let disabled = send(&app, "POST", "/api/ui/v1/forms/account.disableTwoFactor", &pending, Some("currentPassword=x")).await;
     assert_eq!(disabled.status, StatusCode::FORBIDDEN);
     assert!(db.client.query_one("SELECT totp_enabled FROM users WHERE id = 'u1'", &[]).await.unwrap().get::<_, bool>(0));
@@ -152,6 +153,7 @@ async fn an_unverified_session_of_an_enrolled_user_gets_nothing_but_verification
     let code = current_code(&secret);
     let ok = send(&app, "POST", verify, &pending, Some(&format!("code={code}"))).await;
     assert_eq!((ok.status, &ok.body), (StatusCode::OK, &json!({"redirectTo": "/"})));
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
     let verified = ok.session.expect("a verified cookie");
     assert_eq!(claims_of(&verified)["mfaVerified"], json!(true));
     assert_eq!(send(&app, "GET", "/api/ui/v1/account", &verified, None).await.status, StatusCode::OK);

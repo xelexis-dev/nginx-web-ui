@@ -17,6 +17,7 @@ import {
 } from "@repo/ui";
 import type { Optional } from "@/lib/optional";
 import type { OverviewVM } from "@/lib/overview-data";
+import { Time, ZoneLabel } from "@/components/time/time";
 import styles from "./overview.module.css";
 import layout from "@/components/page-layout.module.css";
 
@@ -38,11 +39,6 @@ export function OperationsOverview({ vm, notice }: { vm: OverviewVM; notice?: Re
     <div className={layout.page}>
       <PageHeader
         title="개요"
-        info={
-          gauge
-            ? "nginx 수치는 이 화면을 연 시각의 stub_status 스냅샷입니다."
-            : undefined
-        }
         description={
           !gauge ? "nginx 수치를 아직 수집하지 못했습니다." : undefined
         }
@@ -71,13 +67,11 @@ export function OperationsOverview({ vm, notice }: { vm: OverviewVM; notice?: Re
                 label: "활성 연결",
                 icon: <Icon name="servers" />,
                 value: metric(gauge?.active),
-                note: "현재 연결된 클라이언트",
               },
               {
                 label: "누적 요청",
                 icon: <Icon name="metrics" />,
                 value: metric(gauge?.requests),
-                note: "nginx 시작 이후 처리한 요청",
               },
               {
                 label: "대기(keep-alive)",
@@ -96,7 +90,6 @@ export function OperationsOverview({ vm, notice }: { vm: OverviewVM; notice?: Re
                 value: gauge
                   ? metric(Math.max(0, gauge.accepts - gauge.handled))
                   : "—",
-                note: "수락한 연결 중 처리되지 않은 연결",
               },
             ]}
           />
@@ -205,7 +198,7 @@ export function OperationsOverview({ vm, notice }: { vm: OverviewVM; notice?: Re
 function lastApplyValue(value: OverviewVM["lastApply"]): ReactNode {
   if (!value.ok) return "—";
   if (!value.data) return "기록 없음";
-  return <span className={styles.small}>{value.data.time}</span>;
+  return <span className={styles.small}><Time value={value.data.at} /></span>;
 }
 
 /**
@@ -232,7 +225,6 @@ function ServerHealth({ servers }: { servers: OverviewVM["servers"] }) {
     <Surface
       variant="boxed"
       title="서버 상태"
-      info="저장된 설정·인증서 기준 · 확인이 필요한 서버가 위로"
       flush
       actions={
         servers.ok ? (
@@ -325,7 +317,7 @@ function AttentionPanel({ servers }: { servers: OverviewVM["servers"] }) {
       )
     : [];
   return (
-    <Surface variant="boxed" title="확인 필요" info="저장된 설정·인증서 기준">
+    <Surface variant="boxed" title="확인 필요">
       {!servers.ok ? (
         <PanelFailure value={servers} />
       ) : (
@@ -337,7 +329,7 @@ function AttentionPanel({ servers }: { servers: OverviewVM["servers"] }) {
               { term: "확인 필요", value: `${servers.data.attention}개` },
             ]}
           />
-          <ul className={styles.list}>
+          {rows.length ? <ul className={styles.list}>
             {rows.map((s) => (
               <li key={s.id}>
                 <StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>
@@ -352,7 +344,7 @@ function AttentionPanel({ servers }: { servers: OverviewVM["servers"] }) {
                 ) : null}
               </li>
             ))}
-          </ul>
+          </ul> : null}
           {servers.data.attention > rows.length ? (
             <p className={styles.small}>
               외 {servers.data.attention - rows.length}건{" "}
@@ -391,8 +383,7 @@ function PendingPanel({ servers }: { servers: OverviewVM["servers"] }) {
         <PanelFailure value={servers} />
       ) : !servers.data.pendingHasBaseline ? (
         <p className={styles.small}>
-          적용 상태 확인 필요 — 현재 동작 중인 설정을 확인하지 못했습니다.
-          설정을 확인한 뒤 다시 적용하세요.
+          동작 중인 설정을 확인하지 못했습니다. 다시 적용하세요.
         </p>
       ) : count === 0 ? (
         <p className={styles.small}>모든 변경이 nginx에 반영되어 있습니다.</p>
@@ -413,11 +404,6 @@ function PendingPanel({ servers }: { servers: OverviewVM["servers"] }) {
               외 {servers.data.pendingItems.length - PENDING_SHOWN}건
             </p>
           ) : null}
-          <p className={styles.small}>
-            {servers.data.canApply
-              ? "머리줄의 「설정 적용」으로 nginx에 반영합니다."
-              : "적용 권한이 있는 사용자가 반영할 수 있습니다."}
-          </p>
         </div>
       )}
     </Surface>
@@ -450,11 +436,12 @@ function NodesPanel({ nodes }: { nodes: OverviewVM["nodes"] }) {
 
 function EventsPanel({ events }: { events: OverviewVM["events"] }) {
   if (!events.ok && events.reason === "forbidden") return null;
+  const times = events.ok ? events.data.map((e) => e.at) : [];
   return (
     <Surface
       variant="boxed"
       flush
-      title="최근 이벤트"
+      title={<>최근 이벤트<ZoneLabel values={times} small /></>}
       actions={
         <Link href="/audit" className={linkClassName({ variant: "back" })}>
           감사 로그
@@ -475,7 +462,7 @@ function EventsPanel({ events }: { events: OverviewVM["events"] }) {
               <span className={styles.activityIcon} aria-hidden="true">
                 <Icon name="audit" />
               </span>
-              <time className={styles.time}>{e.time}</time>
+              <Time className={styles.time} value={e.at} column={times} label="none" />
               <span>
                 <span className={styles.strong}>{e.action}</span>
                 {e.target ? (

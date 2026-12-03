@@ -226,3 +226,18 @@ it.each([undefined, true, false])("KpiRow outer rules are opt-out (%s)", (ruled)
   expect(html).toContain('data-columns="2"');
   expect(html.match(/<dt>/g)).toHaveLength(2);
 });
+
+it("marks the whole last row of two-column Facts, counting wide items as full rows", () => {
+  const rows = (items: { term: string; value: string; wide?: boolean }[], columns: 1 | 2 = 2) =>
+    [...renderToStaticMarkup(<Facts columns={columns} items={items} />).matchAll(/<div[^>]*?(data-last-row="")?><dt>([^<]*)</g)]
+      .filter((match) => match[1])
+      .map((match) => match[2]);
+  const item = (term: string, wide?: boolean) => ({ term, value: term, wide });
+  expect(rows([item("a"), item("b")])).toEqual(["a", "b"]);
+  expect(rows([item("a"), item("b"), item("c")])).toEqual(["c"]);
+  expect(rows([item("w", true), item("a"), item("b"), item("c")])).toEqual(["c"]);
+  expect(rows([item("a"), item("w", true), item("b"), item("c")])).toEqual(["b", "c"]);
+  expect(rows([item("a"), item("b"), item("w", true)])).toEqual(["w"]);
+  expect(rows([item("a"), item("w", true)])).toEqual(["w"]);
+  expect(rows([item("a"), item("b")], 1)).toEqual([]);
+});

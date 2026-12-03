@@ -1,6 +1,5 @@
 import layout from "@/components/page-layout.module.css";
-import { Banner, FormStack, PageHeader, linkClassName } from "@repo/ui";
-import Link from "next/link";
+import { Banner, FormStack, PageHeader } from "@repo/ui";
 import type { SmtpView } from "@repo/contracts";
 import { readPageApi } from "@/lib/api-page";
 import { SmtpForm } from "./smtp-form";
@@ -17,13 +16,6 @@ export default async function SmtpPage() {
     <section className={layout.page}>
       <PageHeader
         title={<>SMTP 설정</>}
-        description={
-          <>
-            받을 사람은{" "}
-            <Link href="/admin/notifications/mail" className={linkClassName()}>알림 → 메일</Link>에서
-            정합니다.
-          </>
-        }
       />
       {view.readiness.reason === "password-unreadable" ? (
         <Banner
@@ -33,7 +25,6 @@ export default async function SmtpPage() {
         ></Banner>
       ) : null}
       <FormStack>
-        <Banner tone="info" title={<>앱이 메일을 보낼 때 쓰는 서버입니다.</>} />
         <SmtpForm
           // 비밀번호는 내려보내지 않는다 — 저장 여부만 알려주고, 폼은 "유지/변경/삭제"만 다룬다.
           hasStoredPassword={view.hasStoredPassword}

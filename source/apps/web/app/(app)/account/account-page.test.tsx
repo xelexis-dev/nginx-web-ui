@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-vi.mock("@/lib/api-client", () => ({
+const api = vi.hoisted(() => ({ view: vi.fn(), options: vi.fn() }));
+vi.mock("@/lib/api-client", async (original) => ({
+  ...(await original<typeof import("@/lib/api-client")>()),
+  apiRead: api.view,
+  readAuthOptions: api.options,
   readSession: async () => ({ user: { role: "admin" } }),
 }));
 
@@ -10,12 +14,14 @@ vi.mock("@/lib/api-page", () => ({ readPageApi: read }));
 vi.mock("./change-password-form", () => ({ ChangePasswordForm: () => null }));
 vi.mock("./linked-logins", () => ({ LinkedLogins: () => null }));
 
+const { ApiRequestError } = await import("@/lib/api-client");
 const { default: AccountPage } = await import("./page");
+const { default: PasskeysPage } = await import("./passkeys/page");
+const { default: LinkedLoginsPage } = await import("./linked-logins/page");
+const { default: AccountTabsSlot } = await import("../@accountTabs/[...path]/page");
 
 async function render(): Promise<string> {
-  return renderToStaticMarkup(
-    await AccountPage({ searchParams: Promise.resolve({}) }),
-  );
+  return renderToStaticMarkup(await AccountPage());
 }
 
 beforeEach(() => {
@@ -39,47 +45,72 @@ beforeEach(() => {
 });
 
 describe("account composition", () => {
-  it("renders hairline sections and the API access row", async () => {
+  it("keeps the account overview focused on password and 2FA", async () => {
     const html = await render();
     expect(html).toContain("비밀번호와 2단계 인증");
-    expect(html).toContain(
-      "API나 자동화 도구가 이 계정으로 작업할 때 씁니다. 계정의 현재 역할과 토큰에 고른 권한이 모두 허락하는 작업만 할 수 있습니다. 비밀번호·2단계 인증·패스키·토큰 관리 같은 계정 보안 작업은 토큰으로 할 수 없습니다. SMTP·웹훅 시험은 웹에서만 할 수 있습니다. 토큰을 쓰려면 2단계 인증을 등록해야 합니다.",
-    );
-    expect(html).toContain('href="/account/tokens"');
     expect(html).toContain('aria-label="2단계 인증 설정"');
     expect(html).toContain(">admin</span>");
+    expect(read).toHaveBeenCalledExactlyOnceWith("/api/ui/v1/account");
   });
+
   it.each([
-    [
-      { removed: "1", linked: "1" },
-      "패스키를 삭제했습니다. 이 계정의 다른 세션은 모두 로그아웃했습니다.",
-    ],
-    [
-      { linked: "1", unlinked: "1" },
-      "외부 로그인을 연결했습니다. 이제 로그인 화면의 그 버튼으로도 로그인할 수 있습니다.",
-    ],
-    [
-      { unlinked: "1", error: "last-method" },
-      "외부 로그인 연결을 해제했습니다.",
-    ],
-    [
-      { error: "last-method" },
-      "마지막 남은 로그인 방법은 해제할 수 없습니다. 먼저 다른 방법을 추가하세요.",
-    ],
-    [
-      { error: "link-failed" },
-      "외부 로그인을 연결하지 못했습니다. 다시 시도하세요.",
-    ],
-    [
-      { error: "already-linked" },
-      "이 외부 계정은 이미 다른 계정에 연결되어 있습니다.",
-    ],
-  ])("renders one redirect result with priority %o", async (query, text) => {
-    const html = renderToStaticMarkup(
-      await AccountPage({ searchParams: Promise.resolve(query) }),
-    );
-    expect(html).toContain(text);
-    expect(html.split(text)).toHaveLength(2);
+    [[], "/account"],
+    [["passkeys", "new"], "/account/passkeys"],
+    [["passkeys", "key", "edit"], "/account/passkeys"],
+    [["2fa", "disable"], "/account"],
+    [["linked-logins"], "/account/linked-logins"],
+    [["tokens", "token"], "/account/tokens"],
+  ])("shows four route tabs and selects the parent for %o", async (subpath, activeHref) => {
+    api.view.mockResolvedValue({ logins: [{ providerId: "oidc", name: "Company" }] });
+    const html = renderToStaticMarkup(await AccountTabsSlot({ params: Promise.resolve({ path: ["account", ...subpath] }) }));
+    expect(html).toMatch(/<a[^>]*href="\/account"[^>]*>계정<\/a>/);
+    expect(html).toContain("연결된 로그인");
+    expect(html.match(/<a\b/g)).toHaveLength(4);
+    expect(html).toMatch(new RegExp(`<a(?=[^>]*aria-current="page")(?=[^>]*href="${activeHref}")[^>]*>`));
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+  });
+
+  it("hides the linked login tab with no enabled providers and reads options only on account routes", async () => {
+    expect(await AccountTabsSlot({ params: Promise.resolve({ path: ["audit"] }) })).toBeNull();
+    expect(api.view).not.toHaveBeenCalled();
+    api.view.mockResolvedValue({ logins: [] });
+    const html = renderToStaticMarkup(await AccountTabsSlot({ params: Promise.resolve({ path: ["account"] }) }));
+    expect(html.match(/<a\b/g)).toHaveLength(3);
+    expect(html).not.toContain("연결된 로그인");
+  });
+
+  it("keeps the 2FA tabs during pending proof", async () => {
+    api.view.mockRejectedValueOnce(new ApiRequestError(403, "two_factor_required", "Proof required"));
+    api.options.mockResolvedValue({ providers: [{ id: "oidc", name: "Company" }] });
+    const html = renderToStaticMarkup(await AccountTabsSlot({ params: Promise.resolve({ path: ["account", "2fa"] }) }));
+    expect(html).toContain("연결된 로그인");
+    expect(html).toMatch(/aria-current="page"[^>]*>계정</);
+  });
+
+  it("shows the deletion result and primary registration link on the passkeys route", async () => {
+    const html = renderToStaticMarkup(await PasskeysPage({ searchParams: Promise.resolve({ removed: "1" }) }));
+    expect(html).toContain("패스키를 삭제했습니다. 이 계정의 다른 세션은 모두 로그아웃했습니다.");
+    expect(html).toMatch(/<a(?=[^>]*nwui-btn-primary)[^>]*href="\/account\/passkeys\/new"/);
+  });
+
+  it("redirects the linked-logins route when the linked-login tab has no enabled providers", async () => {
+    await expect(LinkedLoginsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirect:/account");
+  });
+
+  it.each([
+    [{ linked: "1", unlinked: "1" }, "외부 로그인을 연결했습니다."],
+    [{ unlinked: "1", error: "last-method" }, "외부 로그인 연결을 해제했습니다."],
+    [{ error: "last-method" }, "마지막 남은 로그인 방법은 해제할 수 없습니다. 먼저 다른 방법을 추가하세요."],
+    [{ error: "link-failed" }, "외부 로그인을 연결하지 못했습니다. 다시 시도하세요."],
+    [{ error: "already-linked" }, "이 외부 계정은 이미 다른 계정에 연결되어 있습니다."],
+  ])("renders one redirect result on linked logins for %o", async (query, message) => {
+    read.mockResolvedValueOnce({
+      hasPassword: true,
+      logins: [{ providerId: "oidc", name: "Company", linkedAt: null }],
+    });
+    const html = renderToStaticMarkup(await LinkedLoginsPage({ searchParams: Promise.resolve(query) }));
+    expect(html).toContain(message);
+    expect(html.split(message)).toHaveLength(2);
   });
 });
 

@@ -35,14 +35,12 @@ it("sorts groups and kinds, and counts kept-previous as excluded", () => {
 });
 it("splits multi-name server labels at the last colon", () =>
   expect(serverLabel("a b:80")).toEqual({ name: "a b", port: "80" }));
-it("covers normal, mixed, excluded, viewer and unknown-baseline introductions", () => {
-  expect(pendingIntro({ ...diff, servers: [items[0]!] })).toContain("nginx -t");
-  expect(pendingIntro(diff)).toContain("다시 적용해도 제외됩니다");
-  expect(pendingIntro({ ...diff, servers: [items[3]!] })).toBe(
+it("only shows the introduction when an operator can retry fully excluded changes", () => {
+  const excluded = { ...diff, servers: [items[3]!] };
+  expect(pendingIntro(diff)).toBeNull();
+  expect(pendingIntro({ ...diff, servers: [] })).toBeNull();
+  expect(pendingIntro(excluded, false)).toBeNull();
+  expect(pendingIntro(excluded)).toBe(
     "아래 항목은 적용에서 제외돼 있습니다. 표시된 이유를 고친 뒤 다시 적용하세요.",
-  );
-  expect(pendingIntro(diff, false)).toContain("적용 권한이 있는 사용자");
-  expect(pendingIntro(diff, true, false)).toContain(
-    "마지막으로 적용된 설정을 확인하지 못해",
   );
 });

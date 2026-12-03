@@ -68,6 +68,9 @@ describe("record retention settings", () => {
     expect(html).toContain(next);
     expect(html).toContain("20,000건");
     expect(html).toContain("한 번도 없음");
+    expect(html).toContain("90–3650일</");
+    expect(html).toContain("30–3650일</");
+    expect(html).toContain('placeholder="비우면 무제한"');
     expect(html.includes("fixture cleanup error")).toBe(status === "failed");
   });
 });
@@ -184,27 +187,18 @@ it("keeps a newer policy observed before a delayed save acknowledgement", async 
 });
 
 describe("retention cleanup end notes", () => {
-  it("shows the history note only after the first cleanup", () => {
-    const list = (lastCleanup?: typeof cleaned) =>
-      renderToStaticMarkup(<HistoryList info="" data={{ items: [], showDetails: true, lastCleanup }} />);
-    expect(list()).not.toContain("목록은 최근 50건까지 보여 줍니다.");
-    expect(list(cleaned)).toContain("목록은 최근 50건까지 보여 줍니다.");
+  it("keeps the history list free of the retention explanation", () => {
+    const html = renderToStaticMarkup(<HistoryList data={{ items: [], showDetails: true, lastCleanup: cleaned }} />);
+    expect(html).toContain("적용 이력이 없습니다.");
+    expect(html).not.toContain("목록은 최근 50건까지 보여 줍니다.");
   });
 
-  it("shows the cleanup note when a filtered last page becomes page one", () => {
-    const html = renderToStaticMarkup(<AuditList basePath="/audit" data={{
-      items: [{ id: "kept", time: "2026-11-20", action: "test:filtered", target: "kept", actorEmail: null, actorLabel: null }],
-      actions: ["test:filtered"], actionFilter: "test:filtered", page: 1, totalPages: 1, total: 50, lastCleanup: cleaned,
-    }} />);
-    expect(html).toContain("1 / 1");
-    expect(html).toContain("오래된 기록 가운데 일부는 보존 기간이 지나 지워졌습니다.");
-  });
-
-  it.each(["", "retention:prune"])("shows UTC audit cleanup on the final page with filter %s", (actionFilter) => {
-    const list = (page: number) => renderToStaticMarkup(<AuditList basePath="/audit" data={{
-      items: [], actions: ["retention:prune"], actionFilter, page, totalPages: 2, total: 51, lastCleanup: cleaned,
-    }} />);
-    expect(list(1)).not.toContain("오래된 기록 가운데 일부는 보존 기간이 지나 지워졌습니다.");
-    expect(list(2)).toMatch(/오래된 기록 가운데 일부는 보존 기간이 지나 지워졌습니다\..*UTC · 20,000건/);
+  it.each(["", "retention:prune"])("paginates audit records without the retention note with filter %s", (actionFilter) => {
+    const data = {
+      items: [], actions: ["retention:prune"], actionFilter, page: 2, totalPages: 2, total: 51, lastCleanup: cleaned,
+    };
+    const html = renderToStaticMarkup(<AuditList basePath="/audit" data={data} />);
+    expect(html).toContain("2 / 2");
+    expect(html).not.toContain("오래된 기록 가운데 일부는 보존 기간이 지나 지워졌습니다.");
   });
 });

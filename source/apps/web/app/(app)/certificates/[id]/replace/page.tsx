@@ -25,10 +25,9 @@ export default async function ReplaceCertificatePage({
     <section className={layout.page}>
       <PageHeader
         title={<>인증서 교체</>}
-        info="새 PEM으로 이 인증서를 교체합니다."
       />
       <ImportForm
-        info={<>연결된 서버가 있으면 즉시 재적용됩니다.</>}
+        info={<>연결된 서버에 바로 적용됩니다.</>}
         action={{ id: "certificates.replaceCertificate", args: [] }}
         certId={id}
         cancelHref="/certificates"

@@ -9,6 +9,8 @@ pub struct RequestContext {
     pub secure: bool,
     /// `external_origin` came from AUTH_URL/NEXTAUTH_URL rather than the request.
     pub origin_configured: bool,
+    /// The browser route census identifies this as a protected business operation.
+    pub protected_ui_route: bool,
 }
 
 impl RequestContext {
@@ -77,6 +79,7 @@ impl RequestContext {
             secure: origin.starts_with("https://"),
             external_origin: origin,
             origin_configured: configured_origin.is_some(),
+            protected_ui_route: false,
         })
     }
 }

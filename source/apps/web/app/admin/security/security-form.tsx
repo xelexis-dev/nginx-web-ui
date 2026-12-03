@@ -48,7 +48,7 @@ export function SecurityForm({
             </CardFoot>
           }
           id="admin-security"
-          title={<>보안 — 2FA 강제</>}
+          title={<>2FA 강제</>}
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -61,8 +61,6 @@ export function SecurityForm({
             <SettingRows>
               <SettingRow
                 label="관리자 계정 2FA"
-                wideDetail
-                detail="admin 역할 계정에 2단계 인증을 강제합니다."
                 action={
                   <Switch
                     checked={admin}
@@ -74,8 +72,6 @@ export function SecurityForm({
               />
               <SettingRow
                 label="일반 계정 2FA"
-                wideDetail
-                detail="editor·viewer 역할 계정에 2단계 인증을 강제합니다."
                 action={
                   <Switch
                     checked={user}
@@ -87,8 +83,6 @@ export function SecurityForm({
               />
               <SettingRow
                 label="OAuth 로그인 2FA"
-                wideDetail
-                detail="OAuth 로 로그인한 사용자에게도 이 앱의 2단계 인증을 요구합니다. 역할과 무관한 별개 축입니다 — 공급자가 이미 2단계 인증을 하는 경우가 많아, 켜면 이중이 될 수 있습니다."
                 action={
                   <Switch
                     checked={oauth}
@@ -107,10 +101,7 @@ export function SecurityForm({
                 role="status"
               >
                 <p>
-                  강제를 변경한 역할의 사용자는 다음 요청에서 재로그인이
-                  필요합니다. 본인 계정이 포함된 경우 곧 로그인 화면으로
-                  이동합니다. 2FA 미등록 상태로 강제되면 로그인 후 등록 화면으로
-                  안내됩니다.
+                  정책이 변경된 사용자는 다시 로그인해야 합니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.
                 </p>
               </Banner>
             ) : null}

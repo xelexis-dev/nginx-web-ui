@@ -1,3 +1,4 @@
+import { installationTimeZone } from "@/lib/time-zone";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { can } from "@/lib/permissions";
@@ -144,7 +145,7 @@ export default async function NodeCertificateDetailPage({
         // `<pre>`). 옮겨 담기만 하면 원소 깊이가 관문 밖으로 샌다.
         failureCount: readNumber(certificate.failureCount, "failureCount"),
         lastError: readNullableText(certificate.lastError, "lastError"),
-        issueLog: toIssueLogLines(certificate.issueLog),
+        issueLog: toIssueLogLines(certificate.issueLog, installationTimeZone()),
         acmeAccount: readAcmeAccount(certificate.acmeAccount),
         dnsCheckStopped: dnsCheckStopped(certificate.issueLog, certificate.lastError),
         stoppedDnsNames: stoppedDnsNames(certificate.issueLog, certificate.lastError),

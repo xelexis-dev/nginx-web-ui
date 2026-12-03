@@ -33,7 +33,7 @@ it("renders one comfortable table with the original node destination and last-ob
   expect(html).toContain('data-narrow="stacked"');
   expect(html).toContain('data-label="상태"');
   expect(html).toContain('href="/nodes/n1"');
-  expect(html).toContain("아직 확인되지 않았습니다 — 새로고침하세요.");
+  expect(html).toContain("아직 확인되지 않았습니다.");
   expect(html).toContain("응답한 적 없음");
   expect(html).not.toContain('href="/nodes/new"');
   expect(html).not.toContain("상태 새로고침");

@@ -37,7 +37,7 @@ it("dashboard renders API counts and unavailable metrics without database access
   expect(mocks.optional.mock.calls.map((c) => c[0]).sort()).toEqual(["/audit", "/certificates", "/history", "/nodes", "/reverse-proxy"]);
   expect(html).toContain("3 / 7");expect(html).toContain("1,200");expect(html).toContain("nginx 수치를 아직 수집하지 못했습니다");
   // Server status: saved-config basis, the no-problem label is 활성 (not 정상), a viewer gets no 새 서버.
-  expect(html).toContain("저장된 설정·인증서 기준");expect(html).toContain("api.example.test");expect(html).toContain(">활성<");expect(html).not.toContain("새 서버");
+  expect(html).not.toContain("저장된 설정·인증서 기준");expect(html).toContain("api.example.test");expect(html).toContain(">활성<");expect(html).not.toContain("새 서버");
   // Forbidden panel is hidden; a failed one says why; the rest still render.
   expect(html).not.toContain("노드 관리");
   expect(html).toContain("읽지 못했습니다: API 서버에 연결하지 못했습니다.");
@@ -47,7 +47,7 @@ it("dashboard renders API counts and unavailable metrics without database access
 it("audit forwards filters and formats API timestamps and before/after detail", async () => {
   const log={id:"a",createdAt:"2026-09-23T01:02:03.000Z",action:"node:pair",target:"edge",actorEmail:null,actorLabel:"token:issued-id",ip:null,before:null,after:{role:"viewer"}};
   mocks.read.mockResolvedValueOnce({items:[log],total:51,page:2,totalPages:2,actions:["node:pair"],actionFilter:"node:pair"});
-  const html=renderToStaticMarkup(await Audit({searchParams:Promise.resolve({page:"2",action:"node:pair"})}));expect(mocks.read).toHaveBeenLastCalledWith("/audit",{page:"2",action:"node:pair"});expect(html).toContain("token:issued-id");expect(html).toContain((new Date(log.createdAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }) + " UTC"));
+  const html=renderToStaticMarkup(await Audit({searchParams:Promise.resolve({page:"2",action:"node:pair"})}));expect(mocks.read).toHaveBeenLastCalledWith("/audit",{page:"2",action:"node:pair"});expect(html).toContain("token:issued-id");expect(html).toContain(`dateTime="${new Date(log.createdAt).toISOString()}"`);expect(html).toMatch(/시간<span[^>]*> UTC\+9<\/span>/);
   mocks.read.mockResolvedValueOnce({log});const detail=renderToStaticMarkup(await AuditDetail({params:Promise.resolve({id:"a/b"})}));expect(mocks.read).toHaveBeenLastCalledWith("/audit/a%2Fb");expect(detail).toContain("viewer");expect(detail).toContain("token:issued-id");
 });
 it("history renders authoritative snapshot diff and rollback permission", async () => {
@@ -55,5 +55,5 @@ it("history renders authoritative snapshot diff and rollback permission", async 
   expect(renderToStaticMarkup(await History())).toContain("saved");expect(mocks.read).toHaveBeenLastCalledWith("/history");
   const view={snapshot:{id:"snap",label:"saved",actorEmail:null},iso:"2026-09-23T00:00:00.000Z",upstreams:[],servers:[],streams:[],diff:{servers:[],streams:[],upstreams:[],hasChanges:false},isFirst:true,canRollback:false};
   mocks.read.mockResolvedValue(view);let html=renderToStaticMarkup(await HistoryDetail({params:Promise.resolve({id:"snap"})}));expect(html).toContain("최초 스냅샷");expect(html).not.toContain("이 스냅샷으로 롤백");
-  mocks.read.mockResolvedValue({...view,isFirst:false,canRollback:true});html=renderToStaticMarkup(await HistoryDetail({params:Promise.resolve({id:"snap"})}));expect(html).toContain("이전 스냅샷과 동일");expect(html).toContain("이 스냅샷으로 롤백");
+  mocks.read.mockResolvedValue({...view,isFirst:false,canRollback:true});html=renderToStaticMarkup(await HistoryDetail({params:Promise.resolve({id:"snap"})}));expect(html).toContain("이전 스냅샷과 같습니다.");expect(html).toContain("이 스냅샷으로 롤백");
 });

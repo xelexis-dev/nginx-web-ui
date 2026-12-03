@@ -69,13 +69,13 @@ it("loads the current resource on mount and aborts on unmount", async () => {
   expect(signal.aborted).toBe(true);
 });
 
-it("explains saved versus applied names, partial coverage and why the address would be blocked", () => {
+it("shows the applied name, sampled clients and blocked addresses", () => {
   setSample(available);
   const html = render();
   for (const text of [
-    "saved.test:9090", "지금 적용된 이름·포트", "대략", "100.64.1.1", "로그가 길어 끝부분만 읽었습니다",
+    "대략", "100.64.1.1",
     "사설 주소", "목록에서 막힘", "직접 연결한 주소", "192.0.2.50",
-    "이 서버 단위 목록만으로 보면 막히는 최근 주소 1곳 — 위치별 규칙이 있으면 실제 접근은 다를 수 있습니다",
+    "이 목록으로 막히는 최근 주소 1곳",
   ]) expect(html).toContain(text);
   const stale = render({ stale: true });
   expect(stale).toContain("바꾸기 전 기준");
@@ -86,12 +86,12 @@ it("explains saved versus applied names, partial coverage and why the address wo
 it("shows an explicit empty sample without an empty peer column", () => {
   setSample({ ...available, clients: [] });
   const html = render();
-  expect(html).toContain("목록이 안전하다는 뜻은 아닙니다.");
+  expect(html).toContain("이 기간에 들어온 요청이 없습니다.");
   expect(html).not.toContain("직접 연결한 주소");
 });
 
 it.each([
-  ["ambiguous", "둘 이상이라"],
+  ["ambiguous", "이 서버의 접속만 골라낼 수 없습니다."],
   ["no_log", "접속 기록 파일이 없습니다"],
   ["unreadable", "접속 기록을 읽을 수 없습니다"],
   ["node_too_old", "이 노드는 2.2.1입니다"],

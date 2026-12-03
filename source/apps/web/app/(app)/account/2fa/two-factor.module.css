@@ -31,6 +31,7 @@
 .secretLabel {
   margin: 0;
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-2);
 }
 

@@ -18,7 +18,6 @@ export function PasskeyAvailabilityNotice({
   return (
     <div aria-busy={notice.pending || undefined}>
       <Banner tone="warning" title={notice.title}>
-        <p>{notice.lead}</p>
         <div className={styles.noticeGrid}>
           <div>
             <h3 className={styles.noticeLabel}>확인된 내용</h3>
@@ -50,7 +49,7 @@ export function PasskeyAvailabilityNotice({
                 </div>
               ) : null}
             </dl>
-            <p>{notice.cause}</p>
+            {notice.cause ? <p>{notice.cause}</p> : null}
           </div>
           <div>
             <h3 className={styles.noticeLabel}>{notice.remedyLabel}</h3>

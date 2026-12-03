@@ -122,3 +122,77 @@ test('importing from stdin does not attempt to resolve stdin as a script path',(
   const result=spawnSync(process.execPath,['--input-type=module','-'],{input:`await import(${JSON.stringify(url)});console.log('imported');`,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'imported\n');
 });
+
+const patchPath='.yarn/patches/node-gyp-13.0.1-tar8.patch';
+const patchLocator='node-gyp@patch:node-gyp@npm%3A13.0.1#~/'+patchPath+'::version=13.0.1&hash=a10472';
+const patchBytes=readFileSync(new URL('../../'+patchPath,import.meta.url));
+const lockResolution=locator=>`  resolution: "${locator}"\n`;
+function patchFixture(t) {
+  const f=fixture();
+  t.after(f.close);
+  mkdirSync(join(f.base,'.yarn/patches'),{recursive:true});
+  f.write(patchPath,patchBytes);
+  f.write('yarn.lock',lockResolution(patchLocator));
+  return f;
+}
+test('the exact node-gyp patch retains its digest and locator through either deduplication order',t=>{
+  const f=patchFixture(t);
+  const original=lockResolution('node-gyp@npm:13.0.1'),patched=lockResolution(patchLocator);
+  for(const lock of [original+patched,patched+original]) {
+    f.write('yarn.lock',lock);
+    const rows=inventory(f.base).filter(row=>row.name==='node-gyp');
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].patchProvenance,`${patchLocator} SHA-256 ${sha256(patchBytes)}`);
+    assert.equal(inputs(f.base)[patchPath],sha256(patchBytes));
+  }
+});
+test('the node-gyp patch exception rejects modified and conflicting locators',t=>{
+  const f=patchFixture(t);
+  for(const changed of [
+    patchLocator.replace(/^node-gyp/,'other'),
+    patchLocator.replaceAll('13.0.1','13.0.2'),
+    patchLocator.replace('a10472','000000'),
+    patchLocator.replace('#~/','#optional!~/'),
+    patchLocator.replace('#~/','#~/other/../'),
+    patchLocator.replace('.patch::','.patch&extra.patch::'),
+    patchLocator.replace('.patch::','.different.patch::'),
+  ]) {
+    f.write('yarn.lock',lockResolution(changed));
+    assert.throws(()=>inventory(f.base),/Unsupported Yarn patch source/);
+    f.write('yarn.lock',lockResolution(patchLocator)+lockResolution(changed));
+    assert.throws(()=>inventory(f.base),/Unsupported Yarn patch source/);
+  }
+});
+test('the node-gyp patch exception rejects changed bytes, extra headers and missing files',t=>{
+  const f=patchFixture(t);
+  for(const changed of [
+    patchBytes.toString().replace("'wx'","'w'"),
+    patchBytes.toString()+'diff --git a/LICENSE b/LICENSE\n',
+  ]) {
+    f.write(patchPath,changed);
+    assert.throws(()=>inventory(f.base),/Changed node-gyp patch/);
+    assert.throws(()=>inputs(f.base),/Changed node-gyp patch/);
+  }
+  rmSync(join(f.base,patchPath));
+  assert.throws(()=>inventory(f.base),{code:'ENOENT'});
+});
+test('the node-gyp patch exception rejects symlinked files and parent directories',t=>{
+  const f=patchFixture(t);
+  f.write('same.patch',patchBytes);
+  rmSync(join(f.base,patchPath));
+  symlinkSync(join(f.base,'same.patch'),join(f.base,patchPath));
+  assert.throws(()=>inventory(f.base),/Invalid node-gyp patch path/);
+  rmSync(join(f.base,'.yarn'),{recursive:true});
+  mkdirSync(join(f.base,'outside/patches'),{recursive:true});
+  f.write('outside/'+patchPath.slice('.yarn/'.length),patchBytes);
+  symlinkSync(join(f.base,'outside'),join(f.base,'.yarn'),'dir');
+  assert.throws(()=>inventory(f.base),/Invalid node-gyp patch path/);
+});
+test('existing builtin Yarn patch locators still use original package licence identities',t=>{
+  const f=fixture();
+  t.after(f.close);
+  f.write('yarn.lock',lockResolution('fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>::version=2.3.3&hash=df0bf1'));
+  const row=inventory(f.base).find(row=>row.name==='fsevents');
+  assert.equal(row.id,'npm:fsevents=2.3.3');
+  assert.equal(row.patchProvenance,undefined);
+});

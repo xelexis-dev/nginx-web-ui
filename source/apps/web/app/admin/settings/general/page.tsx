@@ -1,6 +1,5 @@
-import { FormStack, Banner } from "@repo/ui";
+import { FormStack, PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
-import { PageHeader } from "@repo/ui";
 import type { GeneralSettingsView, RetentionSettingsView } from "@repo/contracts";
 import { readPageApi } from "@/lib/api-page";
 import { BaseUrlForm } from "./base-url-form";
@@ -23,7 +22,6 @@ export default async function GeneralSettingsPage() {
     <section className={layout.page}>
       <PageHeader title={<>일반</>} />
       <FormStack>
-        <Banner tone="info" title={<>사이트 전체에 적용되는 설정입니다.</>} />
         <BaseUrlForm defaultValue={baseUrl ?? ""} />
         <MetricsForm
           defaultRetentionDays={

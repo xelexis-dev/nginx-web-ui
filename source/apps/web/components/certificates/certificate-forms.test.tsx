@@ -50,7 +50,6 @@ for (const node of [false, true])
               }}
               id="c1"
               cancelHref={cancelHref}
-              isIssued
               hasStoredToken
               defaults={{
                 alias: "운영 인증서",
@@ -67,7 +66,7 @@ for (const node of [false, true])
         expect(html).toContain(
           'aria-labelledby="certificate-verification-heading"',
         );
-        expect(html).toContain('aria-describedby="cert-challenge-hint"');
+        expect(html).not.toContain('aria-describedby="cert-challenge-hint"');
         if (kind === "edit")
           expect(html).toContain(
             'aria-labelledby="certificate-target-heading"',
@@ -95,6 +94,7 @@ for (const node of [false, true])
         if (kind === "edit") {
           expect(html).toContain('name="id" value="c1"');
           expect(html).toContain('name="dnsToken" value="__keep__"');
+          expect(html).toContain("필요한 권한: Zone:DNS:Edit, Zone:Zone:Read");
         }
         if (node) expect(html).toContain("저장 대상: 운영 노드");
       },

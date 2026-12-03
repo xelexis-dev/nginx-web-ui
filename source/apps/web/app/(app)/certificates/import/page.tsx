@@ -18,12 +18,6 @@ export default async function ImportCertificatePage() {
     <section className={layout.page}>
       <PageHeader title={<>인증서 가져오기</>} />
       <ImportForm
-        info={
-          <>
-            보유한 PEM 인증서와 개인키를 붙여넣거나 파일로 업로드해 등록합니다.
-            도메인·만료일은 인증서에서 자동 추출됩니다.
-          </>
-        }
         action={{ id: "certificates.importCertificate", args: [] }}
         cancelHref="/certificates"
       />

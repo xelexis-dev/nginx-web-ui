@@ -152,10 +152,10 @@ function view(over: Partial<TokenRowView> = {}): TokenRowView {
     masked: MASKED,
     scopes: ["config:read"],
     status: "active",
-    createdAt: "만든날-값",
-    lastUsedAt: "마지막사용-값",
-    expiresAt: "만료-값",
-    revokedAt: "해지-값",
+    createdAt: "2026-08-01T00:00:00.000Z",
+    lastUsedAt: "2026-08-02T00:00:00.000Z",
+    expiresAt: "2026-09-01T00:00:00.000Z",
+    revokedAt: "2026-08-03T00:00:00.000Z",
     revoked: false,
     ...over,
   };
@@ -445,22 +445,6 @@ describe("발급 폼 — 만료 입력칸", () => {
     expect(dateInput).toContain('type="date"');
   });
 
-  /**
-   * 문구와 파싱은 **함께** 움직여야 한다. `tokens.ts` 는 고른 날의 **끝**을 만료로
-   * 잡으므로(자정이 아니다) 화면도 그렇게 말해야 한다.
-   *
-   * ⚠ **「오늘부터」가 없다는 것도 함께 단언한다.** 그 약속은 UTC **서쪽** 사용자에게
-   * 하루 7–8시간 동안 거짓이다(실측: `America/Los_Angeles` 현지 17:00~,
-   * `America/New_York` 20:00~). `toContain` 만 두면 뒤에 그 문장을 도로 붙여도
-   * 통과하므로 부재를 따로 붙든다.
-   */
-  it("직접 입력 안내가 언제 만료되는지 말한다 — 지키지 못할 약속은 없다", () => {
-    const html = renderFormWithPreset("custom");
-
-    expect(html).toContain("고른 날짜가 끝나면 만료됩니다.");
-    expect(html).not.toContain("오늘부터");
-  });
-
   it("기간을 고르면 날짜 입력칸이 없다", () => {
     expect(renderFormWithPreset("90d")).not.toContain('name="expiresOn"');
     expect(renderFormWithPreset("never")).not.toContain('name="expiresOn"');
@@ -469,13 +453,13 @@ describe("발급 폼 — 만료 입력칸", () => {
   it("무기한을 고르면 경고를 띄운다 — 막지는 않는다", () => {
     const html = renderFormWithPreset("never");
 
-    expect(html).toContain("무기한 토큰은");
+    expect(html).toContain("해지하기 전까지 유효하며, 유출되면 알아차리기 어렵습니다.");
     // 막지 않는다: 제출 버튼은 그대로 있다.
     expect(html).toContain("토큰 발급");
   });
 
   it("기간을 고르면 그 경고가 없다", () => {
-    expect(renderFormWithPreset("90d")).not.toContain("무기한 토큰은");
+    expect(renderFormWithPreset("90d")).not.toContain("해지하기 전까지 유효하며, 유출되면 알아차리기 어렵습니다.");
   });
 });
 
@@ -517,7 +501,7 @@ describe("발급 직후", () => {
     const html = await renderPage(NewTokenPage);
 
     expect(html.split(PLAINTEXT)).toHaveLength(2); // 정확히 한 번 등장
-    expect(html).toContain("이 값은 다시 볼 수 없습니다");
+    expect(html).toContain("다시 볼 수 없습니다.");
   });
 
   it("평문을 value 속성에 담지 않는다 — 본문 텍스트로만 그린다", async () => {
@@ -558,7 +542,7 @@ describe("발급 직후", () => {
   it("발급 전에는 평문 자리가 아예 없다", async () => {
     const html = await renderPage(NewTokenPage);
 
-    expect(html).not.toContain("이 값은 다시 볼 수 없습니다");
+    expect(html).not.toContain("다시 볼 수 없습니다.");
     expect(html).not.toMatch(TOKEN_LIKE);
   });
 
@@ -598,8 +582,8 @@ describe("목록", () => {
         "노트북 CLI",
         MASKED,
         "config:read nginx:reload",
-        "마지막사용-값",
-        "만료-값",
+        "2026-08-02 09:00 UTC+9",
+        "2026-09-01 09:00 UTC+9",
         "유효",
       ],
     ]);
@@ -715,12 +699,10 @@ describe("목록 페이지", () => {
     expect(dlPairs(html)).toEqual({ 토큰: "1", 유효: "1", 만료됨: "0" });
   });
 
-  it("요청한 액세스 토큰 설명을 표시한다", async () => {
+  it("액세스 토큰 목록에 중복 설명이 없다", async () => {
     const html = await renderPage(TokensPage);
 
-    expect(tipAfterTitle(html, "액세스 토큰")).toBe(
-      "외부 서비스에서 이용 가능한 엑세스 토큰을 관리합니다",
-    );
+    expect(tipAfterTitle(html, "액세스 토큰")).toBe("");
   });
 
   it("발급은 별도 페이지 링크다 — 목록 안에 폼이 없다", async () => {
@@ -758,10 +740,10 @@ describe("상세", () => {
       토큰: MASKED,
       상태: "유효",
       권한: "config:read (설정 읽기) nginx:reload (저장된 전체 변경사항 적용)",
-      "만든 날": "만든날-값",
-      "마지막 사용": "마지막사용-값",
-      만료: "만료-값",
-      해지: "해지-값",
+      "만든 날": "2026-08-01 09:00 UTC+9",
+      "마지막 사용": "2026-08-02 09:00 UTC+9",
+      만료: "2026-09-01 09:00 UTC+9",
+      해지: "2026-08-03 09:00 UTC+9",
     });
   });
 
@@ -790,7 +772,7 @@ describe("상세", () => {
     expect(html).toContain('name="id"');
     expect(html).toMatch(/<button[^>]*class="[^"]*dangerOutline[^"]*"[^>]*>토큰 해지<\/button>/);
     const dialog = html.match(/<dialog[\s\S]*?<\/dialog>/)?.[0] ?? "";
-    expect(dialog).toContain("이 토큰을 해지하시겠습니까? 해지하면 되돌릴 수 없습니다.");
+    expect(dialog).toContain("해지하면 되돌릴 수 없습니다.");
     expect(dialog).toContain(`노트북 CLI · ${MASKED}`);
     expect(html.replace(dialog, "")).not.toContain("되돌릴 수 없습니다.");
     expect(html).toContain('value="tok-7"');
@@ -811,7 +793,7 @@ describe("상세", () => {
         view={view({
           status: "revoked",
           revoked: true,
-          revokedAt: "끊긴-시각",
+          revokedAt: "2026-08-04T15:30:00.000Z",
         })}
         basePath="/account/tokens"
         revoke={noopRevoke}
@@ -823,7 +805,7 @@ describe("상세", () => {
     expect(dead).not.toContain("<form");
     expect(dead).not.toContain("<dialog");
     expect(dlPairs(dead)["상태"]).toBe("해지됨");
-    expect(dlPairs(dead)["해지"]).toBe("끊긴-시각");
+    expect(dlPairs(dead)["해지"]).toBe("2026-08-05 00:30 UTC+9");
   });
 
   it("「목록으로」는 basePath 로 간다 — 경로가 박혀 있지 않다", () => {
@@ -906,10 +888,7 @@ describe("상세 페이지", () => {
     expect(pairs["마지막 사용"]).toContain("2025");
     expect(pairs["만료"]).toContain("2026");
     expect(html).toContain("토큰 해지");
-    // 왜 값을 다시 볼 수 없는지는 카드가 아니라 제목 옆 정보 아이콘이 말한다.
-    expect(tipAfterTitle(html, "다른 것")).toContain(
-      "토큰 값은 발급할 때 한 번만 보여줍니다. 저장된 것은 해시와 뒤 4자뿐이라 다시 볼 수 없습니다.",
-    );
+    expect(tipAfterTitle(html, "다른 것")).toBe("");
     expect(notFoundMock).not.toHaveBeenCalled();
   });
 
@@ -941,19 +920,9 @@ it("requires enrollment before rendering the user issue form", async () => {
   expect(html).not.toContain('type="submit"');
 });
 
-it("explains bearer HTTPS use and the scope boundaries without changing expiry", () => {
+it("shows scope labels and the immutable scope warning", () => {
   const html = renderToStaticMarkup(<TokenForm kind="user" scopes={["config:write", "nginx:reload", "user:manage"]} action={noopIssue} basePath="/account/tokens" />);
   expect(html).toContain("저장된 전체 변경사항 적용");
-  expect(html).toContain("config:write는 설정 적용을 포함하지 않습니다.");
-  expect(html).toContain("롤백에는 config:write와 nginx:reload가 모두 필요합니다.");
-  expect(html).toContain("user:manage는 자격증명 관리를 포함하지 않습니다.");
-  expect(html).toContain("인증서 교체에는 config:write와 nginx:reload가 모두 필요합니다.");
-  expect(html).toContain("그 역할의 모든 권한이 토큰에 있어야 합니다.");
-  expect(html).toContain("admin 계정 변경과 admin 역할 부여는 할 수 없습니다.");
-  expect(html).toContain("SMTP·웹훅 시험은 웹에서만 할 수 있습니다.");
-  actionStateOverride = { ok: true, token: PLAINTEXT, id: "tok-new", name: "노트북 CLI" };
-  const issued = renderFormWithPreset("90d");
-  expect(issued).toContain("Authorization: Bearer &lt;토큰&gt;");
-  expect(issued).toContain("&lt;관리 주소&gt;/api/ui/v1/…");
-  expect(issued).toContain("HTTPS로만 쓰세요");
+  expect(html).toContain("나중에 바꿀 수 없습니다.");
+  expect(html).not.toContain("config:write는 설정 적용을 포함하지 않습니다.");
 });

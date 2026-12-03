@@ -12,12 +12,6 @@ export default async function NewCertificatePage() {
       <PageHeader title={<>새 인증서</>} />
       <div>
         <CertificateForm
-          info={
-            <>
-              Let&apos;s Encrypt에서 인증서를 발급받습니다. 검증 방식에 따라
-              필요한 준비가 다릅니다.
-            </>
-          }
           action={{ id: "certificates.createCertificate", args: [] }}
           defaultEmail={defaultEmail}
           cancelHref="/certificates"

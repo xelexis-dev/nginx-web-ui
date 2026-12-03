@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatServerTime } from "@/lib/format-time";
+import { Time, ZoneLabel } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import type { PendingUserView } from "@/lib/admin-api";
 
@@ -16,10 +16,6 @@ import {
 } from "@repo/ui";
 import styles from "../oauth/oauth.module.css";
 
-function formatDate(value: Date): string {
-  return formatServerTime(value, { dateStyle: "medium", timeStyle: "short" });
-}
-
 export function PendingListView({
   pending,
   approvalForm,
@@ -29,18 +25,12 @@ export function PendingListView({
   approvalForm: (u: PendingUserView) => ReactNode;
   rejectionForm: (u: PendingUserView) => ReactNode;
 }) {
+  const attempts = pending.map((u) => u.createdAt);
   return (
     <section className={layout.page}>
       <PageHeader
         title="승인 대기"
         status={pending.length > 0 ? <StatusBadge tone="neutral" dot={false} size="sm">{pending.length}명</StatusBadge> : undefined}
-        description={
-          <>
-            승인하기 전까지는 <strong>로그인 자체가 되지 않습니다</strong>.
-            승인하면 다음 로그인부터 바로 이용합니다.
-          </>
-        }
-        info={<>OAuth 로 처음 들어온 사람들입니다.</>}
       />
 
       <Surface as="section" flush>
@@ -49,7 +39,7 @@ export function PendingListView({
             <Tr>
               <Th>사용자</Th>
               <Th>공급자</Th>
-              <Th>처음 시도</Th>
+              <Th>처음 시도<ZoneLabel values={attempts} /></Th>
               <Th>등급</Th>
               <Th />
             </Tr>
@@ -78,7 +68,7 @@ export function PendingListView({
                     {info?.provider ?? "—"}
                   </Td>
                   <Td cell="meta" label="처음 시도" className={styles.mono}>
-                    {formatDate(new Date(u.createdAt))}
+                    <Time value={u.createdAt} precision="minutes" column={attempts} />
                   </Td>
                   <Td cell="meta" label="등급">
                     {/* 승인 폼과 같은 form 안에 있어야 고른 등급이 함께 전송된다. */}
@@ -103,10 +93,6 @@ export function PendingListView({
           </tbody>
         </Table>
       </Surface>
-      <p className={styles.hint}>
-        거절해도 계정은 지우지 않고 잠급니다 — 같은 사람이 다시 로그인해도 새
-        계정이 생기지 않아, 「언제 누가 들어오려 했는지」가 남습니다.
-      </p>
     </section>
   );
 }

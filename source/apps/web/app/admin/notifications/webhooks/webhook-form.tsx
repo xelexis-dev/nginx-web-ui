@@ -48,13 +48,6 @@ const FORMAT_OPTIONS = [
   { value: "dooray", label: "Dooray" },
 ];
 
-const FORMAT_HINT: Record<FormatKind, string> = {
-  json: "JSON 으로 POST 합니다. 본문을 비워두면 앱 기본값, 직접 쓰면 그 모양대로 보냅니다.",
-  discord: "Discord 서버 설정 → 연동 → 웹후크에서 만든 URL 을 넣으세요.",
-  dooray:
-    "Dooray 대화방 설정 → 서비스 연동 → 인커밍 훅에서 만든 URL 을 넣으세요.",
-};
-
 const FORMAT_KINDS = new Set<FormatKind>(["json", "discord", "dooray"]);
 
 export interface WebhookFormDefaults {
@@ -189,16 +182,9 @@ export function WebhookForm({
         }}
       />
       <FormStack>
-        {mode === "create" ? (
-          <Banner
-            tone="info"
-            title={<>알림을 받을 HTTP 수신처를 추가합니다.</>}
-          />
-        ) : null}
         <Card
           id="admin-webhook"
           title={<>이 수신처로 보내기</>}
-          description={<>꺼두면 설정은 남기고 보내지 않습니다.</>}
           actions={
             <Switch
               checked={enabled}
@@ -235,7 +221,7 @@ export function WebhookForm({
                 />
               </Field>
 
-              <Field label="형식" htmlFor="wh-format" hint={FORMAT_HINT[kind]}>
+              <Field label="형식" htmlFor="wh-format">
                 <Select
                   value={kind}
                   onChange={(v) =>
@@ -253,11 +239,6 @@ export function WebhookForm({
               <Field
                 label="webhook URL"
                 htmlFor="wh-url"
-                hint={
-                  hasStoredUrl
-                    ? "비워두면 저장된 URL 을 그대로 유지합니다."
-                    : "암호화해 저장하며 다시 보여주지 않습니다."
-                }
                 error={fieldErrors?.url}
                 wide
               >
@@ -276,13 +257,7 @@ export function WebhookForm({
               <Field
                 label="추가 헤더 (선택)"
                 htmlFor="wh-headers"
-                hint={
-                  <>
-                    한 줄에 하나씩{" "}
-                    <span className={styles.hintCode}>이름: 값</span>. 값은
-                    암호화해 저장합니다.
-                  </>
-                }
+                hint="한 줄에 하나씩 이름: 값"
                 error={fieldErrors?.headers}
                 wide
               >
@@ -330,10 +305,7 @@ export function WebhookForm({
                           {"{{daysLeft}}"}
                         </span>
                         ·
-                        <span className={styles.hintCode}>{"{{staging}}"}</span>{" "}
-                        은 따옴표 없이,{" "}
-                        <span className={styles.hintCode}>{"{{json}}"}</span> 은
-                        전체 페이로드입니다.
+                        <span className={styles.hintCode}>{"{{staging}}"}</span>은 따옴표 없이 씁니다.
                       </p>
                     </>
                   }
@@ -380,7 +352,6 @@ export function WebhookForm({
               <div data-wide aria-live="polite">
                 <CodePane
                   title="보내는 내용 미리보기"
-                  info="만기 도래 알림 표본입니다. 테스트 전송도 이 내용을 보냅니다."
                   code={preview}
                   copyLabel={false}
                   headingLevel={3}
@@ -415,10 +386,6 @@ export function WebhookForm({
             {testPending ? "보내는 중..." : "테스트 전송"}
           </Button>
         </FormBar>
-        <p className={styles.hint}>
-          테스트 전송은 <strong>실제로 한 건</strong>이 수신처에 남습니다.
-          저장하지 않은 값으로도 시험할 수 있습니다.
-        </p>
       </FormStack>
     </form>
   );

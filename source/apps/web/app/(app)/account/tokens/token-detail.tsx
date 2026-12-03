@@ -1,5 +1,6 @@
 "use client";
 
+import { Time } from "@/components/time/time";
 import {
   PageHeader,
   Icon,
@@ -38,13 +39,7 @@ const BADGE_TONE: Record<TokenStatus, Tone> = {
 };
 
 export interface TokenDetailProps {
-  /**
-   * ⚠ **`Date` 가 아니라 이미 만들어진 문자열이다.** 이 컴포넌트는 `"use client"` 라
-   * 브라우저에서 **다시 실행**되고, 여기서 시각을 포맷하면 서버(컨테이너 TZ=UTC)와
-   * 브라우저 TZ 가 갈려 **목록과 상세가 같은 토큰에 다른 시각을 보인다**(실측: 9시간
-   * 차이 + React #418 hydration mismatch). 그래서 포맷은 서버의 `tokenPresentation` 이
-   * 하고, 그 사실을 규칙이 아니라 **이 타입이** 지킨다.
-   */
+  /** 시각은 ISO 문자열이다. `<Time>` 이 루트 레이아웃이 내려준 설치 시간대로 그리므로 서버와 브라우저가 같은 글자를 낸다. */
   view: TokenRowView;
   /** 목록 경로. Task 6 은 `/admin/tokens` 를 넘긴다. */
   basePath: string;
@@ -110,8 +105,8 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
               onClose={() => setConfirmOpen(false)}
               title="토큰 해지"
               description={server
-                ? "해지하면 이 토큰으로는 더 이상 새로 연결할 수 없습니다. 이 토큰과 연결 기록이 있는 게이트웨이의 접근도 함께 해지됩니다. 되돌릴 수 없습니다."
-                : "이 토큰을 해지하시겠습니까? 해지하면 되돌릴 수 없습니다."}
+                ? "이 토큰으로 연결한 게이트웨이의 접근도 함께 해지되며 되돌릴 수 없습니다."
+                : "해지하면 되돌릴 수 없습니다."}
               target={`${view.name} · ${view.masked}`}
               confirmLabel="토큰 해지"
               pendingLabel="해지하는 중..."
@@ -146,19 +141,6 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
             <Icon name="arrowLeft" size={14} />
             {server ? "서버 토큰 목록" : "액세스 토큰 목록"}
           </Link>
-        }
-        info={
-          <>
-            <p>
-              {server
-                ? "이 서버가 발급한 서버 토큰입니다."
-                : "내 액세스 토큰입니다."}
-            </p>
-            <p>
-              토큰 값은 발급할 때 한 번만 보여줍니다. 저장된 것은 해시와 뒤
-              4자뿐이라 다시 볼 수 없습니다.
-            </p>
-          </>
         }
       />
       <Surface as="div">
@@ -200,10 +182,10 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
                 </>
               ),
             },
-            { term: <>만든 날</>, value: <>{view.createdAt}</> },
-            { term: <>마지막 사용</>, value: <>{view.lastUsedAt}</> },
-            { term: <>만료</>, value: <>{view.expiresAt}</> },
-            { term: <>해지</>, value: <>{view.revokedAt}</> },
+            { term: <>만든 날</>, value: <Time value={view.createdAt} precision="minutes" /> },
+            { term: <>마지막 사용</>, value: view.lastUsedAt ? <Time value={view.lastUsedAt} precision="minutes" /> : "사용한 적 없음" },
+            { term: <>만료</>, value: view.expiresAt ? <Time value={view.expiresAt} precision="minutes" /> : "무기한" },
+            { term: <>해지</>, value: view.revokedAt ? <Time value={view.revokedAt} precision="minutes" /> : "해지되지 않음" },
           ]}
         />
       </Surface>

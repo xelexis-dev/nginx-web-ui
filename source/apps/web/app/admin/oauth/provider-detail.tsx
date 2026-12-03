@@ -53,7 +53,7 @@ export function ProviderDetailView({
               term: <>클라이언트 비밀키</>,
               value: (
                 <span className={styles.secretValue}>
-                  저장됨 (다시 볼 수 없습니다)
+                  저장됨
                 </span>
               ),
             },
@@ -80,31 +80,17 @@ export function ProviderDetailView({
         <CodePane
           title="공급자 쪽에 등록할 콜백 주소"
           code={provider.callbackUrl}
-          description={
-            provider.callbackUrl.startsWith("http")
-              ? "이 주소를 공급자의 「승인된 리디렉션 URI」에 그대로 넣으세요."
-              : "이 앱의 공개 주소가 설정되지 않아 경로만 보여 줍니다. 「사이트 설정 › 일반」에서 공개 주소를 채우면 전체 주소로 나옵니다."
-          }
+          description={provider.callbackUrl.startsWith("http")
+            ? undefined
+            : "공개 주소가 없어 경로만 보입니다. 「사이트 설정 › 일반」에서 공개 주소를 채우세요."}
         />
       </Surface>
 
-      <Surface title={<>삭제</>} as="section">
-        <p className={styles.pageNote}>
-          {provider.linkedUsers > 0 ? (
-            <>
-              지금 <strong>{provider.linkedUsers}명</strong>이 이 공급자로
-              연동돼 있습니다. 삭제하면 연동이 함께 지워지고,{" "}
-              <strong>
-                이 공급자로만 로그인하던 사람은 들어올 방법이 없어집니다
-              </strong>
-              (계정은 남습니다). 그 사람들에게 다른 로그인 방법이 있는지 먼저
-              확인하세요.
-            </>
-          ) : (
-            "이 공급자로 연동된 사용자가 없습니다. 삭제해도 잠기는 사람은 없습니다."
-          )}
-        </p>
-      </Surface>
+      {provider.linkedUsers > 0 && (
+        <Surface title="삭제" as="section">
+          <p className={styles.pageNote}>삭제하면 이 공급자로만 로그인하던 사람은 로그인할 수 없습니다.</p>
+        </Surface>
+      )}
     </section>
   );
 }

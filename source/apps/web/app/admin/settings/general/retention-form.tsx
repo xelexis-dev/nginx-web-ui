@@ -13,7 +13,7 @@ import {
   Banner, Button, Card, CardFoot, Facts, Field, FormStack, Modal, StatusBadge, TextInput,
   formFieldsClassName, modalTargetClassName,
 } from "@repo/ui";
-import { HistoryTime } from "@/components/history/history-time";
+import { Time } from "@/components/time/time";
 import { FormErrors } from "@/components/form-errors";
 import resourceStyles from "@/components/resource-layout.module.css";
 import adminStyles from "@/app/admin/admin-pages.module.css";
@@ -76,7 +76,7 @@ function NextRun({ value }: { value: RetentionCollectionView }) {
     case "off": return "없음";
     case "waiting":
       return value.nextRunAt
-        ? <>약 10분 뒤 (<HistoryTime iso={value.nextRunAt} precision="time" />쯤)</>
+        ? <>약 10분 뒤 (<Time value={value.nextRunAt} precision="time" label="none" />쯤)</>
         : "약 10분 뒤";
     case "running": return <>약 1시간 안 · 약 {number(value.remaining)}건 남음</>;
     case "done": return "약 1시간 안 · 지울 기록이 있을 때";
@@ -186,13 +186,12 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
         <Card
           id="admin-retention"
           title="기록 보관"
-          info="감사 로그와 적용 이력을 얼마나 오래 보관할지 정합니다. 기본은 무제한입니다."
           errorCount={Object.keys(feedback.fields ?? {}).length}
           footer={<CardFoot><Button type="submit" variant="secondary" disabled={pending}>{pending ? "저장 중..." : "저장"}</Button></CardFoot>}
         >
           <div className={adminStyles.body}>
             <div className={formFieldsClassName({ className: styles.groups })}>
-              {COLLECTIONS.map(({ key, field, label, minimum, floor }) => {
+              {COLLECTIONS.map(({ key, field, label, minimum }) => {
                 const value = values[key];
                 const { lastCleanup, oldestAt, status } = value;
                 return (
@@ -200,7 +199,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
                     <h3 id={field + "-heading"}>{label}</h3>
                     <Field
                       label="보존 기간 (일)" htmlFor={field} error={feedback.fields?.[field]}
-                      hint={`${minimum}–3650일. 비우면 무제한입니다. 가장 최근 ${number(floor)}건은 기간이 지나도 지우지 않습니다.`}
+                      hint={`${minimum}–3650일`}
                     >
                       <TextInput name={field} inputMode="numeric" placeholder="비우면 무제한" value={draft[key]} readOnly={pending || confirmation !== null}
                         onChange={(event) => changeDays(key, event.target.value)} />
@@ -208,17 +207,13 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
                     <Facts items={[
                       { term: "상태", value: <StatusBadge tone={STATUS[status].tone}>{STATUS[status].label}</StatusBadge> },
                       { term: "기록 수", value: <>{number(value.count)}건</> },
-                      { term: "가장 오래된 기록", value: oldestAt ? <HistoryTime iso={oldestAt} precision="date" /> : "—" },
-                      { term: "마지막 정리", value: lastCleanup ? <><HistoryTime iso={lastCleanup.at} /> · {number(lastCleanup.deleted)}건</> : "한 번도 없음" },
+                      { term: "가장 오래된 기록", value: oldestAt ? <Time value={oldestAt} precision="date" /> : "—" },
+                      { term: "마지막 정리", value: lastCleanup ? <><Time value={lastCleanup.at} /> · {number(lastCleanup.deleted)}건</> : "한 번도 없음" },
                       { term: "다음 정리", value: <NextRun value={value} /> },
                     ]} />
                   </section>
                 );
               })}
-            </div>
-            <div className={styles.help}>
-              <p>보존 기간을 넣고 저장하면 약 10분 뒤 첫 정리를 하고, 그 뒤로 약 1시간마다 기간이 지난 기록을 나누어 지웁니다. <strong>지운 기록은 되돌릴 수 없고</strong>, 지운 적용 이력으로는 롤백할 수 없습니다.</p>
-              <p>기록을 지워도 <strong>이미 확보된 디스크 공간은 즉시 반환되지 않고</strong> 새 기록에 재사용됩니다. 이 설정은 이 설치의 기록에만 적용됩니다. 노드의 기록은 각 노드에서 따로 정합니다.</p>
             </div>
             {feedback.error && !confirmation && <Banner tone="error" title={<>저장 실패 — {feedback.error}</>} />}
             {feedback.saved === "direct" && <Banner tone="success" title="보존 기간을 저장했습니다." />}
@@ -233,8 +228,8 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
               return (
                 <Banner key={key} tone="error" title={`${label} 정리 실패`} output={lastFailure.message}>
                   <div className={styles.failureText}>
-                    <p><HistoryTime iso={lastFailure.at} /> 정리가 오류로 중단됐습니다. 그 전에 지운 {number(lastFailure.deleted)}건은 지워진 그대로이고, 나머지 기록은 남아 있습니다.</p>
-                    <p>약 1시간 안에 자동으로 다시 시도하므로 지금 할 일은 없습니다. 다음에도 실패하면 아래 오류와 컨테이너 로그를 확인하세요. 정리를 멈추려면 보존 기간을 비우고 저장하세요.</p>
+                    <p><Time value={lastFailure.at} /> 정리가 오류로 중단됐습니다.</p>
+                    <p>다음에도 실패하면 아래 오류와 컨테이너 로그를 확인하세요.</p>
                   </div>
                 </Banner>
               );
@@ -245,7 +240,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
       <Modal
         open={confirmation !== null} dismissible={!pending} onClose={() => setConfirmation(null)}
         title="보존 기간 저장" icon="danger"
-        description="저장하면 약 10분 뒤부터 보존 기간이 지난 기록을 지웁니다. 지운 기록은 되돌릴 수 없습니다."
+        description="약 10분 뒤부터 보존 기간이 지난 기록을 지우며, 되돌릴 수 없습니다."
         footer={(
           <>
             <Button type="button" variant="secondary" disabled={pending} onClick={() => setConfirmation(null)}>취소</Button>
@@ -256,28 +251,19 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
       >
         {confirmation && <>
           <div className={styles.targets}>
-            {confirmation.targets.map(({ key, label, days, previous, floor }) => {
+            {confirmation.targets.map(({ key, label, days, previous }) => {
               const estimate = confirmation.estimates[key];
               if (!estimate) return null;
-              const date = <HistoryTime iso={estimate.cutoff} precision="date" />;
+              const date = <Time value={estimate.cutoff} precision="date" />;
               return (
                 <div className={modalTargetClassName} key={key}>
                   <span>{label} · {previous === null ? "꺼짐" : `${previous}일`}에서 {days}일로</span>
                   <strong>{estimate.deleted ? `약 ${number(estimate.deleted)}건을 지웁니다` : "지금 지울 기록은 없습니다"}</strong>
-                  <span>{estimate.deleted ? <>{date} 이전 {key === "audit" ? "기록" : "이력"}이 대상입니다.</> : <>앞으로 {date} 이전이 되는 기록부터 지웁니다.</>} 가장 최근 {number(floor)}건은 날짜와 상관없이 남깁니다.</span>
+                  {estimate.deleted > 0 && <span>{date} 이전 {key === "audit" ? "기록" : "이력"}이 대상입니다.</span>}
                 </div>
               );
             })}
           </div>
-          <ul className={styles.details}>
-            {confirmation.targets.some(({ key }) => key === "history") && <li>지운 적용 이력은 내용을 볼 수 없고 <strong>롤백에도 쓸 수 없습니다.</strong></li>}
-            <li>저장하기 전에 <strong>백업</strong>을 권합니다.</li>
-            <li>기록이 많으면 약 1시간마다 나누어 지웁니다.</li>
-            {confirmation.targets.some(({ previous }) => previous === null) && <li>10분 안에 칸을 비우고 다시 저장하면 지우지 않습니다.</li>}
-            {[...new Set(confirmation.targets.flatMap(({ previous }) => previous === null ? [] : [previous]))].map((previous) => (
-              <li key={previous}>10분 안에 이전 값({previous}일)으로 다시 저장하면 지우지 않습니다.</li>
-            ))}
-          </ul>
           {feedback.error && <Banner tone="error" title={<>저장 실패 — {feedback.error}</>} />}
         </>}
       </Modal>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { apiRead, readView } from "./api-client";
-import { HistoryTime } from "@/components/history/history-time";
+import { Time } from "@/components/time/time";
 
 type Name =
   | "server"
@@ -68,11 +68,17 @@ export const breadcrumbRoutes = {
       ["계정", "/account"],
     ],
   },
+  "/account/passkeys": {
+    items: [["설정", null], ["계정", "/account"], ["패스키", "/account/passkeys"]],
+  },
+  "/account/linked-logins": {
+    items: [["설정", null], ["계정", "/account"], ["연결된 로그인", "/account/linked-logins"]],
+  },
   "/account/passkeys/[id]/edit": {
     items: [
       ["설정", null],
       ["계정", "/account"],
-      ["패스키", "/account"],
+      ["패스키", "/account/passkeys"],
     ],
     name: "passkey",
     source: "/api/ui/v1/account/passkeys/[id]",
@@ -82,7 +88,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["계정", "/account"],
-      ["패스키", "/account"],
+      ["패스키", "/account/passkeys"],
     ],
     name: "passkey",
     source: "/api/ui/v1/account/passkeys/[id]",
@@ -92,7 +98,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["계정", "/account"],
-      ["패스키", "/account"],
+      ["패스키", "/account/passkeys"],
     ],
     action: "새로 만들기",
   },
@@ -732,13 +738,13 @@ function nameFrom(kind: Name, value: unknown): ReactNode {
       return (
         label ??
         (iso && Number.isFinite(Date.parse(iso)) ? (
-          <HistoryTime iso={iso} />
+          <Time value={iso} label="none" />
         ) : undefined)
       );
     }
     case "backup": {
       const iso = text(field(value, "createdAt"));
-      return iso && Number.isFinite(Date.parse(iso)) ? <HistoryTime iso={iso} /> : undefined;
+      return iso && Number.isFinite(Date.parse(iso)) ? <Time value={iso} label="none" /> : undefined;
     }
     case "audit":
       return text(field(value, "log.action"));

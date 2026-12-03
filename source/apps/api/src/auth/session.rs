@@ -295,6 +295,12 @@ pub fn request_cookies(headers: &axum::http::HeaderMap) -> Vec<(String, String)>
         .collect()
 }
 
+pub(crate) fn has_session_cookie(headers: &axum::http::HeaderMap) -> bool {
+    request_cookies(headers).iter().any(|(name, _)| {
+        is_session_cookie(name, COOKIE_NAME_PLAIN) || is_session_cookie(name, COOKIE_NAME_SECURE)
+    })
+}
+
 /// `<name>` itself or `<name>.<digits>` — the names Auth.js's `SessionStore` owns.
 fn is_session_cookie(name: &str, cookie_name: &str) -> bool {
     name == cookie_name

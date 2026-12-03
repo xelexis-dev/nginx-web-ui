@@ -1,0 +1,20 @@
+/* The zone label: a piece of text, not a part. Its space is a real character so copied text reads "11:04 UTC+9". */
+.zone {
+  color: var(--text-3);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.zone[data-small] {
+  font-size: var(--fs-xs);
+}
+
+td .zone {
+  color: var(--text-2);
+}
+
+@media (min-width: 769px) {
+  .zone[data-narrow] {
+    display: none;
+  }
+}

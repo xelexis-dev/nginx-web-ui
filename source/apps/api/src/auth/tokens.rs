@@ -210,6 +210,34 @@ fn prefix(kind: TokenKind) -> &'static str {
     }
 }
 
+/// Classify the wire format without authenticating the credential.
+pub fn presented_kind(token: &str) -> Option<TokenKind> {
+    [TokenKind::User, TokenKind::Server].into_iter().find(|&kind| {
+        token.strip_prefix(prefix(kind)).is_some_and(|encoded| {
+            encoded.len() == 43 && URL_SAFE_NO_PAD.decode(encoded).is_ok_and(|bytes| bytes.len() == 32)
+        })
+    })
+}
+
+#[test]
+fn presented_kind_requires_a_canonical_prefixed_32_byte_value() {
+    let encoded = URL_SAFE_NO_PAD.encode([0; 32]);
+    for kind in [TokenKind::User, TokenKind::Server] {
+        let prefix = prefix(kind);
+        assert_eq!(presented_kind(&format!("{prefix}{encoded}")), Some(kind));
+        for invalid in [
+            format!("{prefix}{}", &encoded[..42]),
+            format!("{prefix}{encoded}A"),
+            format!("{prefix}{}B", &encoded[..42]),
+            format!("{}{encoded}", prefix.to_ascii_uppercase()),
+            format!("{prefix}{}", &encoded[..37]), // 43-character gateway credential
+        ] {
+            assert_eq!(presented_kind(&invalid), None);
+        }
+    }
+    assert_eq!(presented_kind(&encoded), None);
+}
+
 /// TS `parseIssueForm`: `name`, repeated `scopes`, `expiry` ∈ {30d, 90d, 1y, custom, never},
 /// `expiresOn` (YYYY-MM-DD, the **end** of that UTC day) for custom. A past date is refused here.
 pub fn parse_issue_form(form: &FormInput, now_ms: i64) -> Result<IssueFormValue, BTreeMap<String, String>> {

@@ -25,9 +25,8 @@ const row = {
   origin: "https://account.example.test",
   name: "개인 노트북",
   address: "account.example.test",
-  createdOn: "2026. 11. 1.",
-  createdAt: "2026. 11. 1. 오전 9:00 UTC",
-  lastUsedAt: "사용 기록 없음",
+  createdAt: "2026-11-01T09:00:00Z",
+  lastUsedAt: null,
   backupEligible: true,
   backupState: true,
   unavailableHere: false,
@@ -57,14 +56,14 @@ const scenes = {
   "passkey-new-off": ["/account/passkeys/new", "패스키 등록"],
   "passkey-new-limit": ["/account/passkeys/new", "패스키 등록"],
   "passkey-new-passwordless": ["/account/passkeys/new", "패스키 등록"],
-  "passkey-long": ["/account", "계정"],
+  "passkey-long": ["/account/passkeys", "패스키"],
   "passkey-admin-long": ["/admin/users/fixture", "사용자"],
   "passkey-new": ["/account/passkeys/new", "패스키 등록"],
   "passkey-rename": ["/account/passkeys/fixture-key/edit", "패스키 이름 변경"],
   "passkey-remove": ["/account/passkeys/fixture-key", "개인 노트북"],
-  "passkey-unavailable": ["/account", "계정"],
-  "passkey-limit": ["/account", "계정"],
-  "passkey-oauth": ["/account", "계정"],
+  "passkey-unavailable": ["/account/passkeys", "패스키"],
+  "passkey-limit": ["/account/passkeys", "패스키"],
+  "passkey-oauth": ["/account/passkeys", "패스키"],
   "backup-codes": ["/account/2fa", "2단계 인증 (2FA) 설정"],
 } as const;
 type Kind = keyof typeof scenes;
@@ -110,7 +109,12 @@ function AccountPage({ kind }: { kind: Kind }) {
     const long = {
       ...data,
       passkeys: [
-        { ...row, name: "가".repeat(64) },
+        {
+          ...row,
+          name: "가".repeat(64),
+          unavailableHere: true,
+          lastUsedAt: "2026-11-30T23:59:00Z",
+        },
         { ...row, id: "long", name: "unbroken".repeat(8) },
       ],
     };
@@ -138,7 +142,6 @@ function AccountPage({ kind }: { kind: Kind }) {
           ],
         }}
         role={kind === "oauth" ? "editor" : "admin"}
-        passkeys={{ ...data, hasPassword: kind !== "oauth" }}
       />
     );
   if (kind === "management" || kind === "management-oauth")
@@ -168,27 +171,26 @@ function AccountPage({ kind }: { kind: Kind }) {
         codes={["abcd1234", "efgh5678", "ijkl9012", "mnop3456"]}
       />
     ) : (
-      <>
-        <AccountPasskeys
-          data={{
-            ...data,
-            hasPassword: kind !== "passkey-oauth",
-            availability: {
-              available: kind !== "passkey-unavailable",
-              reason: kind === "passkey-unavailable" ? "insecure_origin" : null,
-            },
-            passkeys:
-              kind === "passkey-limit"
-                ? Array.from({ length: 10 }, (_, i) => ({
-                    ...row,
-                    id: `key-${i}`,
-                    name: `기기 ${i}`,
-                  }))
-                : [],
-          }}
-        />
-      </>
+      <AccountPasskeys
+        data={{
+          ...data,
+          hasPassword: kind !== "passkey-oauth",
+          availability: {
+            available: kind !== "passkey-unavailable",
+            reason: kind === "passkey-unavailable" ? "insecure_origin" : null,
+          },
+          passkeys:
+            kind === "passkey-limit"
+              ? Array.from({ length: 10 }, (_, i) => ({
+                  ...row,
+                  id: `key-${i}`,
+                  name: `기기 ${i}`,
+                }))
+              : [],
+        }}
+      />
     );
+  if (scenes[kind][0] === "/account/passkeys") return content;
   return (
     <section className={layout.page}>
       <PageHeader title={scenes[kind][1]} />

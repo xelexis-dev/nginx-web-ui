@@ -113,6 +113,7 @@ pub fn ctx() -> RequestContext {
         external_origin: "http://admin.example.test".into(),
         secure: false,
         origin_configured: false,
+        protected_ui_route: false,
     }
 }
 
@@ -153,6 +154,14 @@ pub async fn insert_user(
         )
         .await
         .unwrap();
+}
+
+pub async fn last_seen(db: &TestDb, id: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    db.client.query_one("SELECT last_seen_at FROM users WHERE id = $1", &[&id]).await.unwrap().get(0)
+}
+
+pub async fn clear_last_seen(db: &TestDb, id: &str) {
+    db.client.execute("UPDATE users SET last_seen_at = NULL WHERE id = $1", &[&id]).await.unwrap();
 }
 
 pub async fn audit_rows(client: &tokio_postgres::Client, action: &str) -> Vec<tokio_postgres::Row> {

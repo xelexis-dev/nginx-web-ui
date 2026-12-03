@@ -5,10 +5,10 @@ import { expect, fn, userEvent, within } from "storybook/test";
 
 // Common values are suggested; anything else can still be typed (an open list).
 const headers: ComboboxOption[] = [
-  { value: "X-Forwarded-For", hint: "클라이언트 주소" },
-  { value: "X-Forwarded-Proto", hint: "http / https" },
+  { value: "X-Forwarded-For" },
+  { value: "X-Forwarded-Proto" },
   { value: "X-Real-IP" },
-  { value: "Host", label: "Host", hint: "원래 호스트" },
+  { value: "Host", label: "Host" },
 ];
 
 const meta = {
@@ -32,7 +32,7 @@ const meta = {
           "흔한 값은 목록에서 고르고, 목록에 없는 값도 그대로 입력·저장하는 **열린 목록**이다(nginx 헤더 이름처럼). 값이 반드시 목록 중 하나여야 하면 `Select`를 쓴다.",
           "",
           "- **항상 제어형:** `value` + `onChange`. 입력 문자열이 곧 값이다. `name`을 주면 입력 자체가 폼에 실린다.",
-          "- **거르기:** 입력한 문자열을 이름과 힌트(`hint`)에서 찾는다. 값이 옵션과 정확히 같으면 전체 목록을 보여 다시 고를 수 있다.",
+          "- **거르기:** 입력한 문자열을 이름에서 찾는다. 값이 옵션과 정확히 같으면 전체 목록을 보여 다시 고를 수 있다.",
           "- **입력을 지킨다:** 목록이 열려도 미리 활성화된 항목이 없다. 방향키로 고른 뒤에만 Enter가 값을 바꾸고, Esc·포커스 이탈은 목록만 닫는다.",
           "- **키보드:** ↓로 열고 이동, ↑로 이동(첫 항목에서 한 번 더 누르면 입력으로), Enter로 확정, Esc로 닫기, Tab은 다음 필드로.",
         ].join("\n"),
@@ -49,9 +49,9 @@ const meta = {
   argTypes: {
     options: {
       description:
-        "제안 목록. `label`을 생략하면 `value`를 보여 주고, `hint`는 오른쪽에 흐리게 붙는다",
+        "제안 목록. `label`을 생략하면 `value`를 보여 준다",
       table: {
-        type: { summary: "{ value: string; label?: string; hint?: string }[]" },
+        type: { summary: "{ value: string; label?: string }[]" },
       },
     },
     value: {
@@ -158,7 +158,6 @@ export const Many: Story = {
   args: {
     options: Array.from({ length: 20 }, (_, i) => ({
       value: `X-Header-${i}`,
-      hint: `운영 헤더 ${i}`,
     })),
   },
   play: Open.play,
@@ -170,7 +169,6 @@ export const LongKorean: Story = {
     options: [
       {
         value: "긴 이름의 운영 서비스에 전달할 사용자 정의 요청 헤더",
-        hint: "관리자가 확인할 추가 설명",
       },
     ],
   },

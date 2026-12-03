@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   daysLeft,
   dnsCheckStopped,
-  fmtInstant,
   isLiveIssuance,
   readAlias,
   readInstant,
@@ -69,9 +68,12 @@ describe("도메인 요약 — 목록·상세가 같은 규칙을 쓴다", () =>
 });
 
 describe("발급 로그 — 시각 포맷팅이 관문 안으로 왔다", () => {
-  it("ISO 시각을 화면 표기로 바꾼다", () => {
-    expect(toIssueLogLines([{ at: "2026-08-29T12:34:56.789Z", level: "info", msg: "시작" }])).toEqual([
-      { at: "2026-08-29 12:34:56", level: "info", msg: "시작" },
+  it("노드의 ISO 시각과 게이트웨이의 표시 없는 UTC 시각을 설치 시간대 표기로 바꾼다", () => {
+    expect(toIssueLogLines([{ at: "2026-08-29T12:34:56.789Z", level: "info", msg: "시작" }], "Asia/Seoul")).toEqual([
+      { at: "2026-08-29 21:34:56", zone: "UTC+9", level: "info", msg: "시작" },
+    ]);
+    expect(toIssueLogLines([{ at: "2026-08-29 12:34:56", level: "error", msg: "실패" }], "UTC")).toEqual([
+      { at: "2026-08-29 12:34:56", zone: "UTC", level: "error", msg: "실패" },
     ]);
   });
 
@@ -80,8 +82,8 @@ describe("발급 로그 — 시각 포맷팅이 관문 안으로 왔다", () => 
    * 호출이 렌더 도중에 있으면 어긋난 로그가 화면 전체를 오류로 만든다.
    */
   it("배열이 아니거나 at 이 문자열이 아니면 던진다", () => {
-    expect(() => toIssueLogLines({} as never)).toThrow();
-    expect(() => toIssueLogLines([{ at: 1234, level: "info", msg: "x" }] as never)).toThrow();
+    expect(() => toIssueLogLines({} as never, "UTC")).toThrow();
+    expect(() => toIssueLogLines([{ at: 1234, level: "info", msg: "x" }] as never, "UTC")).toThrow();
   });
 
   /**
@@ -90,7 +92,7 @@ describe("발급 로그 — 시각 포맷팅이 관문 안으로 왔다", () => 
    */
   it("msg 가 문자열이 아니면 던진다 — at 만 읽으면 안 잡힌다", () => {
     expect(() =>
-      toIssueLogLines([{ at: "2026-08-29T00:00:00.000Z", level: "info", msg: { text: "x" } }] as never),
+      toIssueLogLines([{ at: "2026-08-29T00:00:00.000Z", level: "info", msg: { text: "x" } }] as never, "UTC"),
     ).toThrow();
   });
 });
@@ -202,7 +204,7 @@ describe("시각 — 노드는 ISO 문자열을 준다", () => {
 
   /**
    * `new Date("아무거나")` 는 던지지 않고 Invalid Date 를 낸다. 그대로 넘기면
-   * 화면의 `fmtInstant` 가 `toISOString()` 에서 던지고, 그 자리는 관문 **밖**이다.
+   * 화면의 `<Time>` 이 `—` 로 덮어 어긋난 응답이 보이지 않는다. 관문에서 던져야 노드 오류 카드가 된다.
    */
   it("말이 안 되는 값과 아예 빠진 필드는 던진다 — Invalid Date 를 실어 나르지 않는다", () => {
     expect(() => readInstant("어제")).toThrow();
@@ -294,11 +296,6 @@ describe("표기 헬퍼 — 목록과 상세가 한 벌을 쓴다", () => {
 
   it("지난 만료일은 음수다 — 목록이 「만료」 배지를 그 부호로 고른다", () => {
     expect(daysLeft(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000))).toBeLessThan(0);
-  });
-
-  it("시각 표기는 T 를 공백으로 바꾸고 초까지만 남긴다", () => {
-    expect(fmtInstant(new Date("2026-08-29T12:34:56.789Z"))).toBe("2026-08-29 12:34:56");
-    expect(fmtInstant(null)).toBe("—");
   });
 });
 

@@ -74,7 +74,6 @@ async function captureArgs(cid = CERT_ID): Promise<Args> {
 function viewModel(args: Args, certificate: unknown = certificateResponse()) {
   return args.toViewModel({ certificate } as Record<"certificate", unknown>) as {
     defaults: Omit<CertificateEditFormProps["defaults"], "email">;
-    isIssued: boolean;
     hasStoredToken: boolean;
     source: string;
   };
@@ -139,7 +138,6 @@ describe("노드 인증서 수정 — 응답 → 폼 초기값", () => {
       challengeType: "dns-01",
       dnsProvider: "cloudflare",
     });
-    expect(vm.isIssued).toBe(true);
   });
 
   /**

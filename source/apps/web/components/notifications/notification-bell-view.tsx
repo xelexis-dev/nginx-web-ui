@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { EmptyState, Icon, StatusBadge, StatusDot, IconButton } from "@repo/ui";
+import { Time } from "@/components/time/time";
 import type { NotificationSeverity } from "@/lib/notification-presentation";
 import styles from "./notification-bell.module.css";
 
@@ -93,7 +94,7 @@ export function NotificationBellView({
                       <p className={styles.itemBody}>{n.body}</p>
                     ) : null}
                     <p className={styles.itemAt}>
-                      {n.createdAt.replace("T", " ").slice(0, 19)}
+                      <Time value={n.createdAt} />
                     </p>
                   </div>
                 </>

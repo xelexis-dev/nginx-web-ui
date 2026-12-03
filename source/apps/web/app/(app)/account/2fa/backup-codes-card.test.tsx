@@ -206,12 +206,12 @@ describe("the card after enabling 2FA", () => {
 });
 
 describe("the card after issuing new codes", () => {
-  it("says the old codes stopped working, keeps the TXT save, and links back to 2FA management without finishing anything", () => {
+  it("warns the new codes are shown once, keeps TXT save, and links back to 2FA management", () => {
     const html = renderToStaticMarkup(
       <BackupCodesCard codes={CODES} context="regenerated" />,
     );
     expect(html).toContain("백업 코드를 새로 발급했습니다");
-    expect(html).toContain("이전 백업 코드는 더 이상 쓸 수 없습니다.");
+    expect(html).toContain("안전한 곳에 보관하세요. 이 화면을 벗어나면 다시 볼 수 없습니다.");
     expect(html).not.toContain("2FA가 활성화되었습니다");
     expect(html).toMatch(
       /<button[^>]*type="button"[^>]*>백업 코드 TXT 저장<\/button>/,

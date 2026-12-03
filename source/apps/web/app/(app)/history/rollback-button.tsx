@@ -43,7 +43,7 @@ export function RollbackButton({
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="이 스냅샷으로 롤백"
-        description={`"${confirmLabel}" 스냅샷으로 롤백하시겠습니까? 현재 설정을 덮어씁니다.`} target={confirmLabel} confirmLabel="이 스냅샷으로 롤백" pending={pending}
+        description="현재 설정을 이 스냅샷으로 덮어씁니다." target={confirmLabel} confirmLabel="이 스냅샷으로 롤백" pending={pending}
         onConfirm={() => { if (formRef.current && !pending) startTransition(() => formAction(new FormData(formRef.current!))); }} />
 
       {result ? (

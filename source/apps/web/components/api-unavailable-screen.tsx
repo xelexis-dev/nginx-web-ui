@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
   API_UNAVAILABLE_BODY,
   API_UNAVAILABLE_CSS,
-  API_UNAVAILABLE_NOTE,
   API_UNAVAILABLE_TITLE,
   RETRY_SECONDS,
 } from "@/lib/api-unavailable";
@@ -36,7 +35,6 @@ export function ApiUnavailableScreen() {
         <div className="rule" />
         <h1>{API_UNAVAILABLE_TITLE}</h1>
         <p>{API_UNAVAILABLE_BODY}</p>
-        <p>{API_UNAVAILABLE_NOTE}</p>
         <div className="actions">
           <button type="button" onClick={() => window.location.reload()}>
             다시 시도

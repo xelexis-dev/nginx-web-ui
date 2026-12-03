@@ -4,6 +4,7 @@
 pub mod account;
 pub mod audit;
 pub mod auth_log;
+mod last_seen;
 pub mod login;
 pub mod node_version;
 pub mod oidc;

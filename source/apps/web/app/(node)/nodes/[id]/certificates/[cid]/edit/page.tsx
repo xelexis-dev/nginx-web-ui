@@ -81,7 +81,6 @@ interface EditCertificateFormData {
   defaults: Omit<CertificateEditFormProps["defaults"], "email">;
   /** 노드에 저장된 연락 주소. 폼 기본값의 **1순위**(위 헤더). */
   acmeEmail: string | null;
-  isIssued: boolean;
   hasStoredToken: boolean;
   /** `"acme"` 가 아니면 이 화면이 존재하지 않는다 — 아래에서 교체 화면으로 보낸다. */
   source: CertificateSource;
@@ -132,7 +131,6 @@ export default async function EditNodeCertificatePage({
         // 「[object Object]」가 들어앉고 저장하는 순간 노드의 연락처가 그걸로
         // 바뀐다.
         acmeEmail: readNullableText(certificate.acmeEmail, "acmeEmail"),
-        isIssued: certificate.status === "issued",
         hasStoredToken: certificate.hasDnsToken,
         // **읽는다** — 화면에 나가지는 않지만 아래 `:!== "acme"` 가 **어느 화면을
         // 보여줄지**를 이 값으로 정한다. 그냥 통과시키면 노드가 이상한 값을 줬을 때
@@ -168,21 +166,12 @@ export default async function EditNodeCertificatePage({
     <section className={layout.page}>
       <PageHeader
         title={<>인증서 수정</>}
-        info="발급 설정을 바꿉니다."
       />
       <CertificateEditForm
-        info={
-          <>
-            인증서 ID는 그대로라 <strong>연결된 서버는 그대로 유지</strong>
-            됩니다. 저장은 설정만 바꾸며, 실제 재발급은 상세 화면에서
-            실행합니다.
-          </>
-        }
         target={{ kind: "node", id, name: loaded.node.name }}
         action={{ id: "node.updateNodeCertificate", args: [id] }}
         id={cid}
         cancelHref={`${basePath}/${cid}`}
-        isIssued={loaded.data.isIssued}
         hasStoredToken={loaded.data.hasStoredToken}
         // **저장된 주소가 먼저다.** 뒤집으면 무변경 저장이 노드의 연락처를
         // 조용히 덮는다(위 헤더) — 로컬과 같은 순서로 둔다.

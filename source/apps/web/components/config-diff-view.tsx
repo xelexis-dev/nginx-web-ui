@@ -203,10 +203,8 @@ function DiffItem({
                 {item.reason ? (
                   <span className={styles.reason}>{item.reason}</span>
                 ) : null}
-                <span className={styles.consequence}>
-                  {item.status === "changed"
-                    ? "마지막으로 적용된 설정이 계속 사용됩니다."
-                    : "이 항목은 지금 동작하지 않습니다."}
+                {(item.status !== "changed" || canEdit) && <span className={styles.consequence}>
+                  {item.status !== "changed" && "이 항목은 지금 동작하지 않습니다."}
                   {canEdit && item.status !== "removed" ? (
                     <>
                       {" "}
@@ -222,7 +220,7 @@ function DiffItem({
                       )}
                     </>
                   ) : null}
-                </span>
+                </span>}
               </>
             ) : kind === "changed" ? (
               `설정 ${rows.length}곳 변경`

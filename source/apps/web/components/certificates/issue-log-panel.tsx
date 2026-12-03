@@ -1,5 +1,6 @@
 import { CodePane, EmptyState, Surface } from "@repo/ui";
 import type { IssueLogLineVM } from "./certificate-vm";
+import { ZoneSuffix } from "@/components/time/time";
 
 /**
  * ACME 발급/갱신 진행 로그(HTTP-01·DNS-01 공통). issuing/검증 중에는 상위
@@ -21,11 +22,13 @@ export function IssueLogPanel({
   live: boolean;
 }) {
   const title = `발급 진행 로그${live ? " (실시간)" : ""}`;
+  // 한 시간대면 제목에 한 번, 서머타임이 걸쳐 둘 이상이면 줄마다 붙인다.
+  const shared = entries.every((entry) => entry.zone === entries[0]?.zone) ? entries[0]?.zone : undefined;
   return entries.length ? (
     <CodePane
-      title={title}
+      title={<>{title}<ZoneSuffix text={shared} small /></>}
       code={entries
-        .map((entry) => `${entry.at} [${entry.level}] ${entry.msg}`)
+        .map((entry) => `${entry.at}${shared ? "" : ` ${entry.zone}`} [${entry.level}] ${entry.msg}`)
         .join("\n")}
       copyLabel={false}
     />

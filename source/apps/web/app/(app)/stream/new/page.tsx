@@ -12,7 +12,7 @@ export default async function NewStreamPage() {
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>새 Stream</>} info={<>새 L4 (TCP/UDP) stream 서버를 등록합니다.</>} />
+      <PageHeader title={<>새 Stream</>} />
 
       {/* 로컬 인스턴스라 예약 포트의 실제 숫자를 안다 — 폼이 그 숫자를 그대로 보여준다. */}
       <StreamForm

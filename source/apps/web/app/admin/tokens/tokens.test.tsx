@@ -187,17 +187,6 @@ function scopeCheckboxes(html: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * 문단별 텍스트. **문장을 통째로 `toBe` 하려고** 낸다.
- *
- * `toContain` 으로 보면 이웃이 만족시킨다 — 이 파일에서 실제로 두 번 그랬다(빈 목록
- * 문구가 `node:pair` 를 갖고 있었다). 그리고 리뷰가 실측한 대로, `toContain` 은
- * 문단이 **통째로 사라진** 경우에도 다른 문단이 그 조각을 갖고 있으면 살아남는다.
- */
-function pTexts(html: string): string[] {
-  return [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => textOfHtml(m[1] ?? ""));
-}
-
 /** 모든 `href` 값. */
 function hrefs(html: string): string[] {
   return [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1] ?? "");
@@ -355,48 +344,15 @@ describe("목록 페이지", () => {
     expect(html).toContain('data-align="center"');
     expect(bodyRows(html)).toEqual([
       [
-        "서버 토큰이 없습니다. 다른 게이트웨이가 이 서버에 연결하게 하려면 node:pair 권한을 가진 토큰을 발급해 그쪽에 전달하세요.",
+        "서버 토큰이 없습니다.",
       ],
     ]);
   });
 
-  /**
-   * `/admin/security` 의 「연결된 게이트웨이」와 **방향이 반대**다 — 그쪽은 남이 이
-   * 서버에 붙은 것이고 이쪽은 이 서버가 발급한 것이라, 「지우면 무엇이 끊기나」가
-   * 다르게 읽힌다. 그 구별을 화면이 실제로 말하는지 붙든다.
-   */
-  /**
-   * ⚠ **방향**. 여기서 발급한 토큰으로 이 서버가 노드를 붙이는 것이 **아니다** —
-   * `POST /api/v1/pair` 는 이 인스턴스 위의 엔드포인트이고 그것을 부르는 쪽이
-   * 게이트웨이다. 이 문장이 거꾸로 적히면, 노드를 추가하려던 관리자가 아무 효과도
-   * 없는 토큰을 만들고 **그 값은 자기 서버의 제어권을 넘기는 자격증명**이다.
-   *
-   * ⚠ **문장 통째로 본다.** 「node:pair 가 있다」만 보면 **빈 목록의 안내 문구**가
-   * 그 낱말을 이미 갖고 있어 통과한다(인계 7 의 「이웃 조건」이 이 화면에서
-   * 나타나는 모습이다 — 실제로 그렇게 썼다가 고쳤다).
-   */
-  it("다른 게이트웨이가 이 서버를 노드로 연결한다고 말한다 — 방향이 반대가 아니다", async () => {
-    const paras = pTexts(await renderPage(ServerTokensPage));
-
-    // ① **이 토큰이 무엇인가** — 방향 그 자체.
-    expect(paras[0]).toContain(
-      "이 서버가 발급한 서버 토큰입니다. node:pair 권한이 실린 토큰이 있어야 다른 게이트웨이가 이 서버를 자기 노드로 연결할 수 있습니다.",
-    );
-    // ② **평문은 한 번만 보인다.** 거짓이 되면 운영자가 다시 볼 수 없는 값을 저장하지 않는다.
-    expect(paras[0]).toContain("토큰 값은 발급할 때 한 번만 보여줍니다.");
-    // ③ **여기서 내준 것이 저기 한 줄이 된다** — 두 화면이 같은 관계의 두 단계라는 것.
-    //    이 문장이 거꾸로 적히면 §1 의 결함이 그대로 돌아온다.
-    expect(paras[1]).toContain(
-      "여기서 내준 토큰은 상대가 연결에 성공하면 「보안 (2FA)」의 「연결된 게이트웨이」에 한 줄로 남습니다.",
-    );
-    // ④ 해지는 이 토큰과 연결 기록이 있는 게이트웨이만 함께 끊는다(tokens.rs 의 revoke).
-    //    업데이트 전에 연결된 것은 그 연결 정보가 없어(0032 는 access_token_id 를 채우지
-    //    않는다) 남으므로, 끊는 자리를 함께 말한다.
-    expect(paras[1]).toContain(
-      "토큰을 해지하면 이 토큰과 연결 기록이 있는 게이트웨이의 접근도 함께 해지됩니다. " +
-        "업데이트 전에 연결된 게이트웨이는 이 토큰과의 연결 정보가 없어 함께 해지되지 않으니, " +
-        "「보안 (2FA)」의 「연결된 게이트웨이」에서 해지하세요.",
-    );
+  it("keeps the server token list free of duplicate guidance", async () => {
+    const html = await renderPage(ServerTokensPage);
+    expect(html).not.toContain("이 서버가 발급한 서버 토큰입니다.");
+    expect(html).not.toContain("토큰 값은 발급할 때 한 번만 보여줍니다.");
   });
 
   it("가림 표시만 그린다 — 평문 모양의 문자열이 없다", async () => {
@@ -430,7 +386,7 @@ describe("사이드바", () => {
    * 관리자 메뉴 **전체**를 `toEqual` 한다. 「`/admin/tokens` 가 들어 있다」만 보면
    * 이 화면이 목록 맨 뒤로 밀려도, 다른 항목이 사라져도 초록이다.
    *
-   * 자리는 「보안 (2FA)」 **다음**이다 — 이웃이지만 별항이라는 것이 이 화면의 성격
+   * 자리는 「보안」 **다음**이다 — 이웃이지만 별항이라는 것이 이 화면의 성격
    * 그대로다(같은 주제, 반대 방향).
    */
   it("관리자 메뉴에 「액세스 토큰」이 보안 다음으로 있다", async () => {
@@ -441,7 +397,7 @@ describe("사이드바", () => {
       { href: "/admin/users", label: "사용자" },
       { href: "/admin/pending", label: "승인 대기" },
       { href: "/admin/oauth", label: "OAuth 로그인" },
-      { href: "/admin/security", label: "보안 (2FA)" },
+      { href: "/admin/security", label: "보안" },
       { href: "/admin/tokens", label: "액세스 토큰" },
       { href: "/admin/secrets", label: "저장된 비밀값" },
     ]);
@@ -501,21 +457,16 @@ describe("발급 화면", () => {
   it("발급 전에는 평문 자리가 아예 없다", async () => {
     const html = await renderPage(NewServerTokenPage);
 
-    expect(html).not.toContain("이 값은 다시 볼 수 없습니다");
+    expect(html).not.toContain("다시 볼 수 없습니다.");
     expect(html).not.toMatch(TOKEN_LIKE);
   });
 
-  it("제목과 안내가 무엇을 만드는 화면인지 말한다", async () => {
+  it("발급 화면 제목과 node:pair 권한을 표시한다", async () => {
     const html = await renderPage(NewServerTokenPage);
 
     expect(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1]).toBe("새 서버 토큰");
-    // ① 방향: 이 토큰을 **제시하는 쪽**이 다른 게이트웨이다. 이름에 적을 것도 그쪽이다.
-    expect(textOfHtml(html)).toContain(
-      "다른 게이트웨이가 이 서버를 노드로 연결할 때 제시하는 토큰입니다. 이름에 어느 게이트웨이에 줄 것인지 적어 두세요.",
-    );
-    expect(textOfHtml(html).split("다른 게이트웨이가 이 서버를 노드로 연결할 때 제시하는 토큰입니다.")).toHaveLength(2);
-    // ② **평문은 한 번만 보인다.** 목록 리드와 같은 주장이고, 같은 이유로 붙든다.
-    expect(textOfHtml(html)).toContain("발급이 끝나면 토큰 값을 한 번만 보여줍니다.");
+    expect(scopeCheckboxes(html)).toContain("node:pair");
+    expect(textOfHtml(html)).not.toContain("발급이 끝나면 토큰 값을 한 번만 보여줍니다.");
     expect(textOfHtml(html)).not.toContain("서버 토큰 목록으로");
   });
 
@@ -539,7 +490,7 @@ describe("발급 직후", () => {
     const html = await renderPage(NewServerTokenPage);
 
     expect(html.split(PLAINTEXT)).toHaveLength(2); // 정확히 한 번 등장
-    expect(html).toContain("이 값은 다시 볼 수 없습니다");
+    expect(html).toContain("다시 볼 수 없습니다.");
     expect(html).not.toContain(`value="${PLAINTEXT}"`);
   });
 
@@ -665,9 +616,9 @@ describe("상세 페이지", () => {
     expect(dialog).toMatch(/<h2[^>]*>토큰 해지<\/h2>/);
     expect(dialog).toContain(`대상</span><strong>${row().name} · ${MASKED}</strong>`);
     expect(dialog).toContain(
-      "해지하면 이 토큰으로는 더 이상 새로 연결할 수 없습니다. 이 토큰과 연결 기록이 있는 게이트웨이의 접근도 함께 해지됩니다. 되돌릴 수 없습니다.",
+      "이 토큰으로 연결한 게이트웨이의 접근도 함께 해지되며 되돌릴 수 없습니다.",
     );
-    expect(html.replace(dialog, "")).not.toContain("해지하면 이 토큰으로는");
+    expect(html.replace(dialog, "")).not.toContain("되돌릴 수 없습니다.");
     expect(dialog).not.toContain("업데이트 전에 연결된 게이트웨이");
   });
 

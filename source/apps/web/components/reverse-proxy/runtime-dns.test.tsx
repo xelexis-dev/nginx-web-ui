@@ -19,11 +19,18 @@ it("preserves an already-enabled choice during an outage and still allows turnin
   expect(html).toContain("이름 확인 서비스가 준비되지 않았습니다."); expect(html).toContain("대상 이름을 확인하세요.");
 });
 
-it("shows selected mode independently of availability and never equates missing status with availability", () => {
+it("shows the selected mode independently of availability", () => {
   expect(runtimeDnsModeLabel(true)).toBe("실행 중에 이름 확인");
   expect(runtimeDnsModeLabel(false)).toBe("정적 (설정 적용 시)");
-  const html = renderToStaticMarkup(<RuntimeDnsNotice status={{ available: false, reason: "포트 충돌" }} />);
+});
+
+it("warns only if runtime DNS is active and unavailable or unknown", () => {
+  const unavailable = { available: false, reason: "포트 충돌" };
+  const html = renderToStaticMarkup(<RuntimeDnsNotice active status={unavailable} />);
   expect(html).toContain("포트 충돌");
+  expect(html).toContain('role="status"');
   expect(renderToStaticMarkup(<RuntimeDnsNotice active />)).toContain("상태를 확인할 수 없습니다");
-  expect(renderToStaticMarkup(<RuntimeDnsNotice status={{ available: true, reason: null }} />)).toBe("");
+  expect(renderToStaticMarkup(<RuntimeDnsNotice active status={{ available: true, reason: null }} />)).toBe("");
+  expect(renderToStaticMarkup(<RuntimeDnsNotice active={false} status={unavailable} />)).toBe("");
+  expect(renderToStaticMarkup(<RuntimeDnsNotice active={false} />)).toBe("");
 });

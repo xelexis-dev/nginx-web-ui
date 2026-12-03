@@ -1,0 +1,21 @@
+{
+  "config": {"serverId": "11111111-1111-4111-8111-111111111111", "serverName": "proxy.test", "listen": 80, "locations": [{"path": "/", "proxyPass": "http://external.test:8080", "resolveAtRuntime": true}]},
+  "cases": {
+    "no_directives": {
+      "directives": null,
+      "location": "    location / {\n        proxy_pass http://nwui_resolve_11111111111141118111111111111111_0;\n        proxy_set_header Host $host;\n        proxy_redirect http://external.test:8080/ /;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n"
+    },
+    "ui_seeded": {
+      "directives": [{"name": "proxy_set_header", "args": ["Host", "$host"]}, {"name": "proxy_set_header", "args": ["X-Real-IP", "$remote_addr"]}, {"name": "proxy_set_header", "args": ["X-Forwarded-For", "$proxy_add_x_forwarded_for"]}, {"name": "proxy_set_header", "args": ["X-Forwarded-Proto", "$scheme"]}],
+      "location": "    location / {\n        proxy_pass http://nwui_resolve_11111111111141118111111111111111_0;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_redirect http://external.test:8080/ /;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n"
+    },
+    "without_automatic_headers": {
+      "directives": [{"name": "proxy_set_header", "args": ["Host", "$host"]}, {"name": "proxy_set_header", "args": ["X-Forwarded-For", "$proxy_add_x_forwarded_for"]}],
+      "location": "    location / {\n        proxy_pass http://nwui_resolve_11111111111141118111111111111111_0;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_redirect http://external.test:8080/ /;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n"
+    },
+    "mixed_case_automatic": {
+      "directives": [{"name": "proxy_set_header", "args": ["Host", "$host"]}, {"name": "proxy_set_header", "args": ["x-rEaL-iP", "$remote_addr"]}, {"name": "proxy_set_header", "args": ["X-Forwarded-For", "$proxy_add_x_forwarded_for"]}, {"name": "proxy_set_header", "args": ["X-fOrWaRdEd-pRoTo", "$scheme"]}],
+      "location": "    location / {\n        proxy_pass http://nwui_resolve_11111111111141118111111111111111_0;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_redirect http://external.test:8080/ /;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n"
+    }
+  }
+}

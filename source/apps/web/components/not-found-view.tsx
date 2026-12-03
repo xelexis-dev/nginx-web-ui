@@ -11,7 +11,6 @@ export interface NotFoundAction {
 
 export interface NotFoundViewProps {
   title: string;
-  description: string;
   actions: NotFoundAction[];
   /**
    * 앱 셸(사이드바) 밖에서 단독으로 뜨는가. 알 수 없는 주소로 들어온 경우가 그렇다 —
@@ -27,7 +26,6 @@ export interface NotFoundViewProps {
  */
 export function NotFoundView({
   title,
-  description,
   actions,
   standalone,
 }: NotFoundViewProps) {
@@ -38,7 +36,6 @@ export function NotFoundView({
       <p className={styles.status}>404 Not Found</p>
       <div className={styles.rule} />
       <h1 className={styles.title}>{title}</h1>
-      <p className={styles.description}>{description}</p>
       <div className={styles.actions}>
         {actions.map((action) => (
           <Link

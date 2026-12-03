@@ -1,10 +1,12 @@
+import { Time, ZoneLabel } from "@/components/time/time";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import {
+  Banner,
   EmptyState,
   Icon,
+  PageHeader,
   StatusBadge,
-  Surface,
   Table,
   Td,
   Th,
@@ -13,6 +15,7 @@ import {
 } from "@repo/ui";
 import type { PasskeyListView, PasskeyRowView } from "@/lib/passkey-api";
 import { PasskeyAvailabilityNotice } from "./passkey-availability-notice";
+import layout from "@/components/page-layout.module.css";
 import styles from "./passkeys.module.css";
 
 export function PasskeyAddress({ row }: { row: PasskeyRowView }) {
@@ -34,6 +37,7 @@ export function PasskeyTable({
   rows: PasskeyRowView[];
   action?: (row: PasskeyRowView) => ReactNode;
 }) {
+  const used = rows.map((row) => row.lastUsedAt);
   return (
     <Table label="패스키" density="comfortable" layout="fixed" narrow="stacked">
       <colgroup>
@@ -50,7 +54,7 @@ export function PasskeyTable({
           <Th>주소</Th>
           <Th>보관 방식</Th>
           <Th>등록일</Th>
-          <Th>최근 사용</Th>
+          <Th>최근 사용<ZoneLabel values={used} /></Th>
           {action ? <Th>작업</Th> : null}
         </Tr>
       </thead>
@@ -75,8 +79,8 @@ export function PasskeyTable({
               <Td label="보관 방식">
                 {row.backupEligible ? "동기화 가능" : "이 기기 전용"}
               </Td>
-              <Td label="등록일">{row.createdOn}</Td>
-              <Td label="최근 사용">{row.lastUsedAt}</Td>
+              <Td wrap label="등록일"><Time value={row.createdAt} precision="date" /></Td>
+              <Td wrap label="최근 사용">{row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" column={used} /> : "사용한 적 없음"}</Td>
               {action ? (
                 <Td cell="action" label="작업">
                   {action(row)}
@@ -98,51 +102,45 @@ export function PasskeyTable({
 export function AccountPasskeys({
   data,
   role = "viewer",
+  removed = false,
 }: {
   data: PasskeyListView;
   role?: string;
+  removed?: boolean;
 }) {
   const count = data.passkeys.length;
   const describe = data.hasPassword || count > 0;
   return (
-    <Surface
-      id="account-passkeys"
-      title="패스키"
-      tag={
-        describe ? (
-          <StatusBadge tone="neutral" dot={false} size="sm">
-            {count}/10
-          </StatusBadge>
-        ) : undefined
-      }
-      description={
-        describe ? (
-          <>
-            패스키는 등록한 주소에서만 쓸 수 있습니다.
-            {data.availability.available ? (
-              <>
-                {" "}
-                지금 접속한 주소는 <strong>{data.currentAddress}</strong>입니다.
-              </>
-            ) : null}
-            {count === 10
-              ? " 10개를 모두 등록했습니다. 새로 등록하려면 사용하지 않는 패스키를 삭제하세요."
-              : null}
-          </>
-        ) : undefined
-      }
-      actions={
-        data.hasPassword && data.availability.available && count < 10 ? (
-          <Link
-            href="/account/passkeys/new"
-            className={buttonClassName({ variant: "secondary" })}
-          >
-            <Icon name="plus" />
-            패스키 등록
-          </Link>
-        ) : undefined
-      }
-    >
+    <section className={layout.page}>
+      <PageHeader
+        title="패스키"
+        status={
+          describe ? (
+            <StatusBadge tone="neutral" dot={false} size="sm">
+              {count}/10
+            </StatusBadge>
+          ) : undefined
+        }
+        description={
+          count === 10
+            ? "10개를 모두 등록했습니다. 사용하지 않는 패스키를 삭제하세요."
+            : undefined
+        }
+        actions={
+          data.hasPassword && data.availability.available && count < 10 ? (
+            <Link
+              href="/account/passkeys/new"
+              className={buttonClassName({ variant: "primary" })}
+            >
+              <Icon name="plus" />
+              패스키 등록
+            </Link>
+          ) : undefined
+        }
+      />
+      {removed && (
+        <Banner tone="success" title="패스키를 삭제했습니다. 이 계정의 다른 세션은 모두 로그아웃했습니다." />
+      )}
       <div className={styles.sectionBody}>
         {!data.availability.available ? (
           <PasskeyAvailabilityNotice
@@ -157,15 +155,10 @@ export function AccountPasskeys({
             title="등록한 패스키가 없습니다"
             description="외부 로그인만 쓰는 계정은 패스키를 등록할 수 없습니다."
           />
-        ) : !data.availability.available ? (
-          <p className={styles.bodyText}>등록한 패스키가 없습니다.</p>
         ) : (
-          <EmptyState
-            title="등록한 패스키가 없습니다"
-            description="패스키를 등록하면 비밀번호를 입력하지 않고 기기의 지문·얼굴 인식이나 화면 잠금으로 로그인할 수 있습니다."
-          />
+          <EmptyState description="등록한 패스키가 없습니다." />
         )}
       </div>
-    </Surface>
+    </section>
   );
 }

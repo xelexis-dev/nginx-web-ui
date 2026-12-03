@@ -76,7 +76,7 @@ it("warns on the disable page that every registered passkey is removed", async (
       "./two-factor-forms",
     );
   expect(renderToStaticMarkup(<TwoFactorDisable />)).toContain(
-    "해제하면 기존 인증 앱과 백업 코드로 인증할 수 없고, 등록한 패스키도 모두 삭제됩니다. 이 계정의 API 토큰도 모두 폐기됩니다. 현재 비밀번호를 확인합니다.",
+    "해제하면 등록한 패스키가 모두 삭제되고 API 토큰도 모두 폐기됩니다.",
   );
   expect(html).toContain("data-disable");
 });
@@ -94,7 +94,7 @@ it("uses shared setting rows for management and preserves passwordless restricti
   const html = renderToStaticMarkup(
     <TwoFactorManagement hasPassword={false} />,
   );
-  expect(html.match(/data-wide=""/g)).toHaveLength(2);
+  expect(html.match(/data-wide=""/g)).toHaveLength(1);
   expect(html).toContain('href="/account/2fa/backup-codes/new"');
   expect(html).not.toContain('href="/account/2fa/disable"');
   expect(html).toContain("관리자에게 2FA 초기화를 요청하세요.");

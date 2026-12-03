@@ -1,6 +1,6 @@
-import { formatServerTime } from "@/lib/format-time";
+import { Time, ZoneLabel } from "@/components/time/time";
 import type { GatewayView } from "@/lib/admin-api";
-import { ApiForm } from "@/components/api-form";
+import { DISCONNECT_RESULT_SLOT, DisconnectGateway } from "./disconnect-gateway";
 import {
   EmptyState,
   Surface,
@@ -8,7 +8,6 @@ import {
   Th,
   Td,
   Tr,
-  Button,
   StatusBadge,
   Banner,
 } from "@repo/ui";
@@ -21,18 +20,19 @@ import styles from "./connected-gateways.module.css";
  * 기록이다(사용자 관리에서 비활성 계정을 감추지 않는 것과 같은 관용).
  */
 export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
+  const created = rows.map((row) => row.createdAt);
+  const used = rows.map((row) => row.lastUsedAt);
   return (
     <Surface
       title="연결된 게이트웨이"
-      description="연결을 끊으면 그 게이트웨이는 즉시 이 서버를 읽지도 바꾸지도 못합니다. 다시 연결하려면 게이트웨이에서 이 서버를 다시 등록해야 합니다."
-      info="이 서버를 원격으로 제어할 수 있는 게이트웨이입니다."
+      description="연결을 끊으면 게이트웨이에서 이 서버를 다시 등록해야 합니다."
       flush
     >
       {rows.some((row) => row.legacyOrphaned === true && !row.revokedAt) ? (
         <div className={styles.notice}>
           <Banner
             tone="warning"
-            title="현재 활성·승인된 관리자와 연결되지 않은 이전 연결입니다. 호환성을 위해 기존 접근을 유지합니다. 필요하지 않으면 연결을 끊으세요."
+            title="관리자와 연결되지 않은 이전 연결입니다. 필요하지 않으면 연결을 끊으세요."
           />
         </div>
       ) : null}
@@ -41,8 +41,8 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
           <Tr>
             <Th>이름</Th>
             <Th>권한</Th>
-            <Th>연결된 때</Th>
-            <Th>마지막 사용</Th>
+            <Th>연결된 때<ZoneLabel values={created} /></Th>
+            <Th>마지막 사용<ZoneLabel values={used} /></Th>
             <Th>마지막 IP</Th>
             <Th>상태</Th>
             <Th />
@@ -66,11 +66,11 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
                 {row.role}
               </Td>
               <Td cell="meta" label="연결된 때">
-                {formatServerTime(new Date(row.createdAt))}
+                <Time value={row.createdAt} column={created} />
               </Td>
               <Td cell="meta" label="마지막 사용">
                 {row.lastUsedAt
-                  ? formatServerTime(new Date(row.lastUsedAt))
+                  ? <Time value={row.lastUsedAt} column={used} />
                   : "—"}
               </Td>
               <Td cell="meta" label="마지막 IP">
@@ -80,7 +80,7 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
                 <div className={styles.status}>
                   <span>
                     {row.revokedAt
-                      ? `해지됨 (${formatServerTime(new Date(row.revokedAt))})`
+                      ? <>해지됨 (<Time value={row.revokedAt} />)</>
                       : "연결됨"}
                   </span>
                   {row.legacyOrphaned === true ? (
@@ -92,20 +92,14 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
               </Td>
               <Td cell="action">
                 {row.revokedAt ? null : (
-                  <ApiForm
-                    action={{ id: "admin.security.revokeGateway", args: [] }}
-                  >
-                    <input type="hidden" name="id" value={row.id} />
-                    <Button size="sm" type="submit" variant="secondary">
-                      연결 끊기
-                    </Button>
-                  </ApiForm>
+                  <DisconnectGateway id={row.id} name={row.name} />
                 )}
               </Td>
             </Tr>
           ))}
         </tbody>
       </Table>
+      <div id={DISCONNECT_RESULT_SLOT} className={styles.result} />
     </Surface>
   );
 }

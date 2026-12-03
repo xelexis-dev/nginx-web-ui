@@ -99,7 +99,6 @@ export default async function NewNodeServerPage({
     <section className={layout.page}>
       <PageHeader
         title="새 서버"
-        info="새 리버스 프록시 서버를 등록합니다."
       />
 
       {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는

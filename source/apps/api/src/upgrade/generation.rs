@@ -21,14 +21,13 @@ fn data<'a>(j:&'a Journal,generation:&str,event:&str)->Option<&'a serde_json::Va
 fn record(j:&mut Journal,event:&str,generation:&str,created_at:&str,sha:&str)->Result<(),StepError> {
     j.record(Step::P5Publish,if event=="generation-intent"{StepState::Intent}else{StepState::Done},Some(serde_json::json!({"authorityEvent":event,"generation":generation,"createdAt":created_at,"manifestSha256":sha})))
 }
-fn write_once(root:&Path,name:&str,bytes:&[u8])->Result<(),StepError> {write_record(root,name,bytes,None)}
-fn write_record(root:&Path,name:&str,bytes:&[u8],replace:Option<&str>)->Result<(),StepError> {
+fn write_once(root:&Path,name:&str,bytes:&[u8])->Result<(),StepError> {
     if bytes.len()>65536{return Err(mismatch());}
     let path=root.join(name);let temp=root.join(format!(".{name}.init"));
     if exists(&path)? {
         let (_,saved):(serde_json::Value,_)=selector::read_record(&path)?;
         if saved==bytes {if exists(&temp)?{return Err(mismatch());}return Ok(());}
-        if replace!=Some(selector::digest(&saved).as_str()){return Err(mismatch());}
+        return Err(mismatch());
     }
     let mut file=if exists(&temp)? {
         files::real_path(&temp).map_err(|_|mismatch())?;
@@ -41,7 +40,7 @@ fn write_record(root:&Path,name:&str,bytes:&[u8],replace:Option<&str>)->Result<(
     };
     file.set_len(0).map_err(io_error)?;file.write_all(bytes).map_err(io_error)?;file.sync_all().map_err(io_error)?;
     checkpoint("record-fsync");checkpoint(&format!("record-fsync:{name}"));
-    if let Some(expected)=replace {let(_,raw):(serde_json::Value,_)=selector::read_record(&path)?;if selector::digest(&raw)!=expected{return Err(mismatch());}}else if exists(&path)? {return Err(mismatch());}
+    if exists(&path)? {return Err(mismatch());}
     fs::rename(&temp,&path).map_err(io_error)?;checkpoint("record-rename");checkpoint(&format!("record-rename:{name}"));File::open(root).and_then(|f|f.sync_all()).map_err(io_error)?;checkpoint("record-dir-fsync");checkpoint(&format!("record-dir-fsync:{name}"));Ok(())
 }
 #[cfg(test)] fn checkpoint(point:&str) {if std::env::var("NWUI_GENERATION_KILL_POINT").as_deref()==Ok(point){unsafe{libc::kill(libc::getpid(),libc::SIGKILL);}}}
@@ -149,25 +148,19 @@ pub(crate) fn commit(roots:&Roots,locks:&StorageLocks,j:&mut Journal,selected:&S
     let mut intent=serde_json::json!({"authorityEvent":"selector-intent","generation":generation,"selectorSha256":selector::digest(&bytes)});
     let previous=j.load().records.iter().rev().find(|r|r.step==Step::P5Commit && r.state==StepState::Intent).map(|r|r.data.clone().ok_or_else(mismatch)).transpose()?;
     let saved=if exists(&path)?{Some(selector::read_record::<Selector>(&path)?)}else{None};
-    let replacing=if let Some((old,raw))=&saved {
-        if old.active_major==15 {
-            if selected.origin!=Origin::Auto || done(j,Step::P5Commit){return Err(mismatch());}
-            super::replacement::restored(j,old,super::replacement::source_id(j)?)?;Some(selector::digest(raw))
-        }else{
-            if old!=selected || raw!=&bytes || previous.is_none(){return Err(mismatch());}None
-        }
-    }else{None};
-    if let Some(sha)=&replacing{intent["replaces"]=serde_json::json!({"selectorSha256":sha});}
-    else if let Some(replaces)=previous.as_ref().and_then(|v|v.get("replaces")) {
+    if saved.as_ref().is_some_and(|(old,raw)|old!=selected || raw!=&bytes || previous.is_none()) {
+        return Err(mismatch());
+    }
+    if let Some(replaces)=previous.as_ref().and_then(|v|v.get("replaces")) {
         let sha=replaces.get("selectorSha256").and_then(|v|v.as_str()).filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).ok_or_else(mismatch)?;
         if replaces!=&serde_json::json!({"selectorSha256":sha}) || saved.is_none(){return Err(mismatch());}intent["replaces"]=replaces.clone();
     }
     if previous.as_ref().is_some_and(|p|p!=&intent){return Err(mismatch());}
-    if saved.is_none() || replacing.is_some() {
+    if saved.is_none() {
         if done(j,Step::P5Commit) {return Err(mismatch());}
         if !prepare_completed(j) {return Err(StepError {code:"privilege_prepare_failed",message:"서비스 실행 준비가 완료되지 않아 데이터 선택을 확정하지 않았습니다.",detail:None});}
         if previous.is_none() {j.record(Step::P5Commit,StepState::Intent,Some(intent))?;checkpoint("selector-intent");}
-        write_record(&root,"active-v1.json",&bytes,replacing.as_deref())?;
+        write_once(&root,"active-v1.json",&bytes)?;
     }
     // Resume also syncs a rename completed before a kill; Done must follow that sync.
     File::open(&root).and_then(|f|f.sync_all()).map_err(io_error)?;checkpoint("selector-durable");
@@ -402,21 +395,106 @@ mod tests {
         let mut old=selected.clone();old.active_major=15;old.generation=None;old.manifest_sha256=None;old.backup_id=Some(old_attempt);old.system_identifier="123456".into();old.operator_reason=Some("restore-pg15".into());files::atomic_json(&f.roots.app.join(".nwui-auto/active-v1.json"),&old).unwrap();old
     }
     #[test]
-    fn w1_selector_cas_accepts_restored15_after_discard_removal_or_history_pruning_and_binds_exact_bytes() {
-        for case in ["valid","not-retained","wrong-source","unknown-attempt","pruned-after-nine"] {
-            let mut f=Fixture::new_branch(Branch::Upgrade);let selected=f.auto();let mut old=restored_selector(&mut f,&selected,case!="not-retained");if case=="wrong-source"{old.system_identifier="999".into();}if case=="unknown-attempt"{old.backup_id=Some(uuid::Uuid::new_v4().to_string());}if case=="pruned-after-nine"{let mut state=f.j.load().clone();state.previous.clear();for _ in 0..9{state.previous.insert(0,super::super::journal::PreviousAttempt{attempt_id:uuid::Uuid::new_v4().to_string(),outcome:super::super::Outcome::RefusedPreflight,candidate:state.candidate.clone(),last_failure:Some(super::super::journal::PreviousFailure{step:Step::P2Preflight,code:"ledger_unknown".into()}),generation:None,discard_id:None,ended_at:"2026-10-29T00:00:00Z".into()});state.previous.truncate(8);}files::atomic_json(&f.roots.app.join(".nwui-auto/journal-v1.json"),&state).unwrap();f.j=Journal::open(&f.roots.app,&f.locks).unwrap();}let path=f.roots.app.join(".nwui-auto/active-v1.json");files::atomic_json(&path,&old).unwrap();let before=fs::read(&path).unwrap();
-            if case!="wrong-source"{f.commit(&selected).unwrap();assert_eq!(selector::read_selector(&f.roots.app).unwrap(),selected);let intent=f.j.load().records.iter().rev().find(|r|r.step==Step::P5Commit && r.state==StepState::Intent).unwrap().data.as_ref().unwrap();assert_eq!(intent["replaces"]["selectorSha256"],selector::digest(&before));}
-            else{assert!(f.commit(&selected).is_err(),"{case}");assert_eq!(fs::read(&path).unwrap(),before);assert!(!f.roots.app.join(".nwui/pair-v1.json").exists());}
+    fn w1_selector_commit_refuses_restored15_before_any_write() {
+        for case in ["retained", "discard-removed", "history-pruned", "wrong-source"] {
+            let mut f = Fixture::new_branch(Branch::Upgrade);
+            let selected = f.auto();
+            let mut old = restored_selector(&mut f, &selected, case != "discard-removed");
+            let app = f.roots.app.join(".nwui-auto");
+            let selector_path = app.join("active-v1.json");
+            let journal_path = app.join("journal-v1.json");
+            if case == "history-pruned" {
+                let mut state = f.j.load().clone();
+                state.previous.clear();
+                files::atomic_json(&journal_path, &state).unwrap();
+                f.j = Journal::open(&f.roots.app, &f.locks).unwrap();
+            }
+            if case == "wrong-source" {
+                old.system_identifier = "999".into();
+                files::atomic_json(&selector_path, &old).unwrap();
+            }
+
+            let selector_bytes = fs::read(&selector_path).unwrap();
+            let journal_bytes = fs::read(&journal_path).unwrap();
+            assert_eq!(f.commit(&selected).unwrap_err().code, "pair_mismatch", "{case}");
+            assert_eq!(fs::read(&selector_path).unwrap(), selector_bytes, "{case}");
+            assert_eq!(fs::read(&journal_path).unwrap(), journal_bytes, "{case}");
+            assert!(!f.roots.app.join(".nwui/pair-v1.json").exists(), "{case}");
         }
     }
-    #[test]
-    fn w1_selector_cas_real_kills_resume_or_refuse_tampered_intent_bytes() {
-        use std::os::unix::process::ExitStatusExt;
-        for point in ["selector-intent","record-fsync:active-v1.json","record-rename:active-v1.json","selector-durable"] {for tamper in [false,true] {if tamper && point!="selector-intent"{continue;}
-            let mut f=Fixture::new_branch(Branch::Upgrade);let selected=f.auto();restored_selector(&mut f,&selected,true);let Fixture{_temp,roots,locks,j,pair:_,key,generation:_}=f;drop(j);drop(locks);
-            let status=std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact","upgrade::generation::tests::w1_generation_commit_kill_child","--nocapture"]).env("NWUI_COMMIT_TEST_ROOT",_temp.path()).env("NWUI_COMMIT_TEST_SELECTOR",serde_json::to_string(&selected).unwrap()).env("NWUI_GENERATION_KILL_POINT",point).status().unwrap();assert_eq!(status.signal(),Some(9));
-            let locks=wait_locks(&roots);let mut j=Journal::open(&roots.app,&locks).unwrap();let path=roots.app.join(".nwui-auto/active-v1.json");if tamper{let mut raw=fs::read(&path).unwrap();raw.push(b' ');fs::write(&path,&raw).unwrap();assert!(commit(&roots,&locks,&mut j,&selected,&selected.system_identifier,&key).is_err());assert_eq!(fs::read(&path).unwrap(),raw);assert!(!roots.app.join(".nwui/pair-v1.json").exists());}else{commit(&roots,&locks,&mut j,&selected,&selected.system_identifier,&key).unwrap();assert_eq!(selector::read_selector(&roots.app).unwrap(),selected);assert!(done(&j,Step::P5Commit));}
-        }}
-    }
 
+    #[test]
+    fn w1_selector_commit_replays_historical_replacement_without_writes() {
+        use super::super::{Outcome, journal::Record};
+        use serde_json::json;
+
+        for case in ["valid", "bad-shape", "bad-hash", "different-bytes"] {
+            let mut f = Fixture::new_branch(Branch::Upgrade);
+            let selected = f.auto();
+            restored_selector(&mut f, &selected, true);
+            let app = f.roots.app.join(".nwui-auto");
+            let selector_path = app.join("active-v1.json");
+            let journal_path = app.join("journal-v1.json");
+            let old_hash = selector::digest(&fs::read(&selector_path).unwrap());
+            let replaces = match case {
+                "bad-shape" => json!({"selectorSha256": old_hash, "extra": true}),
+                "bad-hash" => json!({"selectorSha256": "g".repeat(64)}),
+                _ => json!({"selectorSha256": old_hash}),
+            };
+            let selected_bytes = serde_json::to_vec(&selected).unwrap();
+            files::atomic_json(&selector_path, &selected).unwrap();
+            if case == "different-bytes" {
+                let mut altered = selected_bytes.clone();
+                altered.push(b' ');
+                fs::write(&selector_path, altered).unwrap();
+            }
+            let pair_root = f.roots.app.join(".nwui");
+            files::private_dir(&pair_root).unwrap();
+            files::atomic_json(&pair_root.join("pair-v1.json"), &f.pair).unwrap();
+
+            let mut state = f.j.load().clone();
+            let seq = state.records.last().unwrap().seq + 1;
+            let at = "2026-10-29T00:00:00Z";
+            state.outcome = Outcome::Pg17;
+            state.records.extend([
+                Record {
+                    seq,
+                    step: Step::P5Commit,
+                    state: StepState::Intent,
+                    at: at.into(),
+                    data: Some(json!({
+                        "authorityEvent": "selector-intent",
+                        "generation": selected.generation,
+                        "selectorSha256": selector::digest(&selected_bytes),
+                        "replaces": replaces,
+                    })),
+                },
+                Record {
+                    seq: seq + 1,
+                    step: Step::P5Commit,
+                    state: StepState::Done,
+                    at: at.into(),
+                    data: None,
+                },
+            ]);
+            files::atomic_json(&journal_path, &state).unwrap();
+            f.j = Journal::open(&f.roots.app, &f.locks).unwrap();
+
+            let app_before = files::snapshot(&f.roots.app).unwrap();
+            let db_before = files::snapshot(&f.roots.db).unwrap();
+            let selector_inode = fs::metadata(&selector_path).unwrap().ino();
+            for _ in 0..2 {
+                let result = f.commit(&selected);
+                if case == "valid" {
+                    result.unwrap();
+                } else {
+                    assert_eq!(result.unwrap_err().code, "pair_mismatch", "{case}");
+                }
+                assert_eq!(f.j.load().records.len(), state.records.len(), "{case}");
+                assert_eq!(fs::metadata(&selector_path).unwrap().ino(), selector_inode, "{case}");
+                assert_eq!(files::snapshot(&f.roots.app).unwrap(), app_before, "{case}");
+                assert_eq!(files::snapshot(&f.roots.db).unwrap(), db_before, "{case}");
+            }
+        }
+    }
 }

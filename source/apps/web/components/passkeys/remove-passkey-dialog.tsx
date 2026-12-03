@@ -77,18 +77,14 @@ export function RemovePasskeyDialog({
           {userId && !isSelf ? (
             <>
               <li>대상 계정: {email}</li>
-              <li>
-                사용자의 모든 기기에서 로그인이 종료됩니다. 삭제한 패스키는 다시
-                등록해야 합니다.
-              </li>
+              <li>삭제한 패스키는 다시 등록해야 합니다.</li>
             </>
           ) : (
-            <>
-              <li>「{name}」 패스키로는 더 이상 로그인할 수 없습니다.</li>
-              <li>
-                이 계정의 다른 세션은 모두 로그아웃되고, 지금 세션은 유지됩니다.
-              </li>
-            </>
+            <li>
+              {all
+                ? "삭제한 패스키는 다시 등록해야 합니다."
+                : `「${name}」 패스키로는 더 이상 로그인할 수 없습니다.`}
+            </li>
           )}
         </ul>
       }
@@ -118,11 +114,6 @@ export function RemovePasskeyDialog({
           htmlFor={`${uid}-password`}
           required
           error={state.fieldErrors?.currentPassword}
-          hint={
-            userId
-              ? "관리자 본인의 비밀번호입니다."
-              : "삭제하려면 현재 비밀번호를 확인합니다."
-          }
         >
           <TextInput
             ref={password}
@@ -131,7 +122,6 @@ export function RemovePasskeyDialog({
             autoComplete="current-password"
             required
             disabled={pending}
-            placeholder={userId ? "관리자 비밀번호 입력" : "현재 비밀번호 입력"}
           />
         </Field>
         {state.error ? <Banner tone="error" title={state.error} /> : null}

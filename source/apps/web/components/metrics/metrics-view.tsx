@@ -4,7 +4,6 @@ import { startVisibleInterval } from "@/lib/visible-interval";
 import { useCallback, useEffect, useState } from "react";
 import {
   Surface,
-  InfoTip,
   StatusDot,
   Banner,
   Select,
@@ -19,6 +18,7 @@ import {
 } from "@/components/chart/time-series-chart";
 import { RANGES, type RangeKey } from "@/lib/metrics-view";
 import { collectionHealth } from "./health";
+import { Time, ZoneLabel } from "@/components/time/time";
 import styles from "./metrics.module.css";
 
 // 데이터는 클라이언트에서 가져온다. 서버 컴포넌트로 그리면 범위를 바꿀 때마다
@@ -172,17 +172,21 @@ export function MetricsView({
           </div>
           {data &&
             (() => {
-              const health = collectionHealth(
-                data.health.lastSampleAt,
-                now(),
-                (t) => new Date(t).toLocaleTimeString("ko-KR"),
-              );
+              const health = collectionHealth(data.health.lastSampleAt, now());
               return (
                 <div className={styles.health} data-state={health.state}>
                   <StatusDot
                     tone={health.state === "ok" ? "success" : "warning"}
                   />
-                  {health.text}
+                  <span>
+                    {health.text}
+                    {health.state !== "none" && (
+                      <>
+                        {" "}
+                        <Time value={health.lastSampleAt} precision="timeSeconds" />
+                      </>
+                    )}
+                  </span>
                 </div>
               );
             })()}
@@ -204,10 +208,10 @@ export function MetricsView({
             <Banner tone="warning" title="집계 상태 확인">
               <span>
                 도메인별 집계가 전체 요청 수와 어긋납니다(비율{" "}
-                {data.health.parseRatio!.toFixed(2)}, 1.00 이 정상).{" "}
+                {data.health.parseRatio!.toFixed(2)}).{" "}
                 {data.health.parseRatio! < 0.5
-                  ? "로그 로테이션 후 nginx 가 이전 파일에 계속 쓰고 있을 수 있습니다 — logrotate 설정의 postrotate 에 `nginx -s reopen` 이 있는지 확인하세요."
-                  : "관리 UI 트래픽이 nginx 를 두 번 지나 이중으로 집계되고 있을 수 있습니다 — 관리자 설정에서 해당 도메인을 제외 목록에 넣으세요."}
+                  ? <>logrotate의 postrotate에 <code>nginx -s reopen</code>을 넣으세요.</>
+                  : "관리 화면 도메인을 「집계 제외 도메인」에 넣으세요."}
               </span>
             </Banner>
           )}
@@ -216,12 +220,7 @@ export function MetricsView({
             <div className={styles.chartSection}>
               <div className={styles.chartHeading}>
                 <h3>활성 연결</h3>
-                <InfoTip label="활성 연결 설명">
-                  <>
-                    nginx 인스턴스 전체 합계입니다(도메인별 분해는 stub_status
-                    에 없습니다).
-                  </>
-                </InfoTip>
+                <ZoneLabel values={globalTimes} small />
               </div>
               <TimeSeriesChart
                 times={globalTimes}
@@ -235,18 +234,14 @@ export function MetricsView({
                   },
                 ]}
                 ariaLabel="활성 연결 추이"
-                emptyLabel="아직 표본이 없습니다. 수집은 1분마다 이뤄집니다."
+                emptyLabel="아직 표본이 없습니다."
               />
             </div>
 
             <div className={styles.chartSection}>
               <div className={styles.chartHeading}>
                 <h3>초당 요청 / 연결</h3>
-                <InfoTip label="초당 요청 / 연결 설명">
-                  <>
-                    누적 카운터의 증분입니다. nginx 재시작 구간은 선이 끊깁니다.
-                  </>
-                </InfoTip>
+                <ZoneLabel values={globalTimes} small />
               </div>
               <TimeSeriesChart
                 times={globalTimes}
@@ -272,12 +267,7 @@ export function MetricsView({
             <div className={`${styles.chartSection} ${styles.panelWide}`}>
               <div className={styles.chartHeading}>
                 <h3>드롭된 연결</h3>
-                <InfoTip label="드롭된 연결 설명">
-                  <>
-                    accepts − handled. 0 이 아니면 워커 연결 한도에 닿고 있다는
-                    뜻입니다.
-                  </>
-                </InfoTip>
+                <ZoneLabel values={globalTimes} small />
               </div>
               <TimeSeriesChart
                 times={globalTimes}
@@ -299,17 +289,7 @@ export function MetricsView({
             <div className={`${styles.chartSection} ${styles.panelWide}`}>
               <div className={styles.chartHeading}>
                 <h3>도메인별 요청 수</h3>
-                <InfoTip label="도메인별 요청 수 설명">
-                  <>
-                    access.log 를 서버에서 집계한 값입니다. 상위{" "}
-                    {data.domains.series.length}개 도메인만 그리고, 나머지는
-                    아래 표에 전부 있습니다
-                    {data.domains.source === "hours"
-                      ? " (30일이 넘는 범위는 시간 단위 롤업을 봅니다)"
-                      : ""}
-                    .
-                  </>
-                </InfoTip>
+                <ZoneLabel values={data.domains.times} small />
               </div>
               <TimeSeriesChart
                 times={data.domains.times}
@@ -348,9 +328,7 @@ export function MetricsView({
                               <span
                                 className={`${styles.hostLabel}${pseudo ? ` ${styles.pseudoHost}` : ""}`}
                                 title={
-                                  row.host === "__other__"
-                                    ? "등록한 서버 이름에 맞지 않는 요청(관리 화면 접속 포함)과 도메인 수 상한을 넘은 요청을 합산합니다."
-                                    : hostLabel(row.host)
+                                  hostLabel(row.host)
                                 }
                               >
                                 {hostLabel(row.host)}

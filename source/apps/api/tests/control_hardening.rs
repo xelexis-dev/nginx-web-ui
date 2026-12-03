@@ -138,11 +138,27 @@ fn s1_admin_proxy_headers() {
 }
 #[test]
 fn s1_admin_proxy_override_save() {
-    for name in ["x-real-ip", "X-Forwarded-Proto"] {
-        let mut r = input();
-        r["proxyPass"] = json!("http://127.0.0.1:8080");
-        r["locationDirectives"] = json!([{"name":"proxy_set_header","args":[name,"spoof"]}]);
-        assert!(resources::parse_server(&r, &Default::default()).is_err());
+    for (name, value) in [("x-real-ip", "custom"), ("X-Forwarded-Proto", "https")] {
+        for (target, runtime, accepted) in [
+            ("http://external.test:8080", true, true),
+            ("http://127.0.0.1:8080", true, false),
+            ("http://127.0.0.1:8080", false, false),
+        ] {
+            let mut r = input();
+            r["proxyPass"] = json!(target);
+            r["resolveAtRuntime"] = json!(runtime);
+            r["locationDirectives"] = json!([{"name":"proxy_set_header","args":[name,value]}]);
+            let result = resources::parse_server(&r, &Default::default());
+            if accepted {
+                assert_eq!(result.unwrap()["config"]["locations"][0]["directives"], r["locationDirectives"]);
+            } else {
+                let errors = result.unwrap_err().field_errors.unwrap();
+                assert!(errors["locationDirectives"].contains("X-Real-IP·X-Forwarded-Proto"));
+                if runtime {
+                    assert!(errors["proxyPass"].contains("고정 DNS 이름"));
+                }
+            }
+        }
     }
 }
 #[test]

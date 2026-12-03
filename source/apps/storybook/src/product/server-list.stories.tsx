@@ -117,7 +117,6 @@ export const Templates: Story = {
         id: t.id,
         name: t.name,
         tags: t.tags,
-        description: t.description,
       }))}
     />
   ),

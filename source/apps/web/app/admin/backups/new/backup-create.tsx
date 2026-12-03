@@ -25,7 +25,7 @@ export function BackupCreate() {
     }
   }
   return <section className={layout.page}>
-    <PageHeader title="지금 백업" description="설정과 데이터를 암호화해 이 서버에 저장합니다." />
+    <PageHeader title="지금 백업" />
     {error && <Banner tone="error" title={error} />}
     <form onSubmit={submit}>
       <FormStack>

@@ -14,31 +14,22 @@ import { SetupForm } from "@/app/setup/setup-form";
 import { BrandLogo } from "@repo/ui";
 import { APP_SEMVER } from "@/lib/version";
 import styles from "./auth-screen.module.css";
-it.each([false, true])(
-  "keeps one heading, the full form and theme control (setup=%s)",
-  (firstRun) => {
-    const html = renderToStaticMarkup(
-      <AuthFrame title="계정" subtitle="안내" firstRun={firstRun}>
-        <form>
-          <input aria-label="이메일" />
-        </form>
-      </AuthFrame>,
-    );
-    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
-    expect(html).toContain('aria-label="테마 전환"');
-    expect(html).toContain('aria-label="이메일"');
-    const footer = html.match(/<footer[^>]*>(.*?)<\/footer>/)![1]!;
-    expect(footer).toContain(
-      firstRun
-        ? "관리자 계정은 최초 설정에서 한 번만 만들 수 있습니다."
-        : "이 설치본에 등록된 계정으로 로그인하세요.",
-    );
-  },
-);
-
-it("keeps product identity in the header and a single account note in the footer", () => {
+it("keeps one heading, the full form and theme control", () => {
   const html = renderToStaticMarkup(
-    <AuthFrame title="로그인" subtitle="안내">
+    <AuthFrame title="계정">
+      <form>
+        <input aria-label="이메일" />
+      </form>
+    </AuthFrame>,
+  );
+  expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+  expect(html).toContain('aria-label="테마 전환"');
+  expect(html).toContain('aria-label="이메일"');
+});
+
+it("keeps product identity in the heading", () => {
+  const html = renderToStaticMarkup(
+    <AuthFrame title="로그인">
       내용
     </AuthFrame>,
   );
@@ -51,9 +42,6 @@ it("keeps product identity in the header and a single account note in the footer
     heading.indexOf("<h1"),
   );
   expect(header).toContain('aria-label="테마 전환"');
-  expect(
-    html.match(/이 설치본에 등록된 계정으로 로그인하세요\./g),
-  ).toHaveLength(1);
 });
 
 it("keeps login, setup and 2FA on the base one-column form layout", () => {
@@ -70,7 +58,7 @@ it("keeps login, setup and 2FA on the base one-column form layout", () => {
 
 it("keeps the running version in the footer", () => {
   const html = renderToStaticMarkup(
-    <AuthFrame title="로그인" subtitle="안내">
+    <AuthFrame title="로그인">
       내용
     </AuthFrame>,
   );

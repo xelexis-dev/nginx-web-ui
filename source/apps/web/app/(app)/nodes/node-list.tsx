@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { Time } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
@@ -49,11 +51,12 @@ function formatRelative(date: Date): string {
 function lastSeenLabel(node: {
   lastStatus: string | null;
   lastSeenAt: string | null;
-}): string {
+}): ReactNode {
   if (node.lastStatus === null)
-    return "아직 확인되지 않았습니다 — 새로고침하세요.";
+    return "아직 확인되지 않았습니다.";
   if (node.lastSeenAt)
-    return `${formatRelative(new Date(node.lastSeenAt))} 응답함`;
+    // 상대 표기는 그대로 두고, 가리키면 정확한 시각(초·시간대)이 나온다.
+    return <><Time value={node.lastSeenAt} label="none">{formatRelative(new Date(node.lastSeenAt))}</Time> 응답함</>;
   return "응답한 적 없음";
 }
 
@@ -72,7 +75,6 @@ export function NodeList({
     <section className={layout.page}>
       <PageHeader
         title={<>노드</>}
-        info={<>연결된 nginx-web-ui 노드와 마지막으로 확인된 상태를 봅니다.</>}
         actions={
           <>
             {" "}

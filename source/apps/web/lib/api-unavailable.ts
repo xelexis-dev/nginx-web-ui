@@ -43,8 +43,7 @@ export const API_UNAVAILABLE_CSS = `${FALLBACK_THEME_CSS}
   .nwui-unavailable .countdown { font-size: var(--fs-xs); line-height: var(--lh-xs); font-variant-numeric: tabular-nums; }`;
 
 export const API_UNAVAILABLE_TITLE = "API 서버에 연결하지 못했습니다";
-export const API_UNAVAILABLE_BODY = "관리 화면이 API 서버의 응답을 받지 못했습니다. 컨테이너가 다시 시작하는 중이면 잠시 뒤 저절로 열립니다.";
-export const API_UNAVAILABLE_NOTE = "저장된 설정과 실행 중인 nginx 는 이 화면과 무관하게 그대로 동작합니다.";
+export const API_UNAVAILABLE_BODY = "컨테이너가 다시 시작하는 중이면 잠시 뒤 저절로 열립니다.";
 
 /** Auto-retry for the plain document; the React screen uses the same countdown. */
 const RELOAD_SCRIPT = `(function(){var left=${RETRY_SECONDS};var label=document.getElementById("nwui-retry-left");setInterval(function(){left-=1;if(label)label.textContent=String(left>0?left:0);if(left<=0)location.reload();},1000);})();`;
@@ -65,7 +64,6 @@ export function apiUnavailableHtml(): string {
     <div class="rule"></div>
     <h1>${API_UNAVAILABLE_TITLE}</h1>
     <p>${API_UNAVAILABLE_BODY}</p>
-    <p>${API_UNAVAILABLE_NOTE}</p>
     <div class="actions">
       <button type="button" onclick="location.reload()">다시 시도</button>
       <a class="link" href="/">처음으로</a>

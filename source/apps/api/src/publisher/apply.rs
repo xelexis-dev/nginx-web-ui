@@ -589,9 +589,33 @@ mod fxb3_tests {
         let static_text=render::render_reverse_proxy_with_dns_and_resolve(&static_cfg,None,&|_,_|Vec::new()).unwrap();assert!(static_text.contains("proxy_bind 127.0.0.2;"));
         let external=json!({"serverId":ADMIN,"serverName":"external.test","listen":18188,"proxyPass":"http://app.test:8080","locationDirectives":[{"name":"proxy_set_header","args":["X-Real-IP","custom"]}]});
         let external_text=render::render_reverse_proxy_with_dns_and_resolve(&external,None,&|_,_|vec!["192.0.2.5".parse().unwrap()]).unwrap();assert!(!external_text.contains("proxy_bind"));assert!(external_text.contains("proxy_set_header X-Real-IP custom;"));
-        let dynamic=json!({"serverId":ADMIN,"serverName":"app.test","listen":18187,"proxyPass":"http://app.test:8080","resolveAtRuntime":true});
+        let mut dynamic=json!({"serverId":ADMIN,"serverName":"app.test","listen":18187,"proxyPass":"http://app.test:8080","resolveAtRuntime":true});
         let text=render::render_reverse_proxy_with_dns_and_resolve(&dynamic,Some("127.0.0.1:5354".parse().unwrap()),&|_,_|panic!("runtime names must not enter NSS")).unwrap();assert!(!text.contains("proxy_bind"));assert!(text.contains("proxy_set_header X-Real-IP $remote_addr;"));
         if let Ok(path)=std::env::var("NWUI_FXB3_RUNTIME_EXPORT"){std::fs::write(path,&text).unwrap();}
+
+        let config = RuntimeConfig::read(|key| match key {
+            "DATABASE_URL" => Some("postgres://test@127.0.0.1/db".into()),
+            "AUTH_SECRET" => Some("test-only".into()),
+            _ => None,
+        })
+        .unwrap();
+        dynamic["locationDirectives"] = json!([
+            {"name":"proxy_set_header","args":["X-Real-IP","custom"]},
+            {"name":"proxy_set_header","args":["X-Forwarded-Proto","https"]},
+        ]);
+        let text = render::render_reverse_proxy_with_dns_and_resolve(
+            &dynamic, Some(config.target_dns.endpoint()), &|_, _| panic!("runtime names must not enter NSS"),
+        )
+        .unwrap();
+        assert!(text.contains("proxy_set_header X-Real-IP custom;"));
+        assert!(text.contains("proxy_set_header X-Forwarded-Proto https;"));
+        assert!(!text.contains("proxy_bind"));
+        super::super::vocab::validate(
+            &config,
+            &std::collections::BTreeMap::from([(format!("server-{ADMIN}.conf"), text.into_bytes())]),
+            &Default::default(),
+        )
+        .unwrap();
     }
 }
 

@@ -10,8 +10,7 @@
   padding-block-end: var(--sp-4);
 }
 .notice p,
-.hint,
-.bodyText {
+.hint {
   margin: 0;
 }
 .hint {
@@ -19,25 +18,24 @@
   font-size: var(--fs-xs);
   line-height: var(--lh-sm);
 }
-.bodyText {
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-}
 .sectionBody {
   display: grid;
   gap: var(--sp-4);
   min-width: 0;
 }
+/* Plain percentages: Chromium's fixed table layout treats a <col> width that mixes a length and a
+   percentage (min(), calc()) as auto, which split the columns evenly. Together 70%; 주소 takes the rest. */
 .nameColumn {
-  width: calc(var(--size-kv) + var(--sp-4));
+  width: 22%;
 }
-.storageColumn,
-.usedColumn {
-  width: calc(var(--sp-8) * 4 + var(--sp-5));
+.storageColumn {
+  width: 15%;
 }
 .createdColumn {
-  width: calc(var(--sp-8) * 4 + var(--sp-1));
+  width: 15%;
+}
+.usedColumn {
+  width: 18%;
 }
 .actionColumn {
   width: calc(var(--sp-8) * 2 + var(--sp-2));

@@ -103,7 +103,7 @@ export function routeRetryInfo(
     replacedServer: on && !own.connect ? inherited.connect : "",
     warning:
       on && !!own.connect && milliseconds >= 3000
-        ? `연결 대기(${own.connect})가 재시도 시작 한도 3초 이상이라, 연결이 맺어지지 않는 인스턴스에서는 다른 인스턴스로 넘어가지 않습니다.`
+        ? `연결 대기가 3초 이상이라 다른 인스턴스로 재시도하지 않습니다. 3초 미만으로 줄이세요.`
         : undefined,
   };
 }

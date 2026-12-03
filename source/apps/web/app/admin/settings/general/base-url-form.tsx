@@ -56,7 +56,6 @@ export function BaseUrlForm({ defaultValue }: { defaultValue: string }) {
               <Field
                 label="앱 주소 (선택)"
                 htmlFor="public-base-url"
-                hint="알림 속 링크를 누를 수 있게 만듭니다. 비우면 링크가 동작하지 않습니다."
                 error={state.fieldErrors?.publicBaseUrl}
                 wide
               >

@@ -568,7 +568,7 @@ it("form exits use approved destinations and OAuth edit has no header action", a
     />,
   );
   expect(provider).toMatch(/href="\/admin\/oauth\/sso"[^>]*>취소<\/a>/);
-  expect(provider).toContain("끄면 설정만 보관합니다.");
+  expect(provider).toContain('aria-checked="true"');
   expect(
     renderToStaticMarkup(
       await EditOAuthProviderPage({ params: Promise.resolve({ id: "sso" }) }),

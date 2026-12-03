@@ -1,6 +1,5 @@
 import layout from "@/components/page-layout.module.css";
-import Link from "next/link";
-import { PageHeader, linkClassName } from "@repo/ui";
+import { PageHeader } from "@repo/ui";
 import { readPageView } from "@/lib/api-page";
 import type { ServerOptionsView } from "@/components/reverse-proxy/control-view";
 import { ServerForm } from "@/components/reverse-proxy/server-form";
@@ -39,22 +38,7 @@ export default async function NewServerPage({
 
   return (
     <section className={layout.page}>
-      <PageHeader
-        title="새 서버"
-        info={!template ? "새 리버스 프록시 서버를 등록합니다." : undefined}
-        description={
-          template ? (
-            <>
-              템플릿 &ldquo;{template.name}&rdquo; 적용됨 — 대상
-              주소(proxy_pass)를 환경에 맞게 수정하세요.
-            </>
-          ) : (
-            <>
-              <Link href="/reverse-proxy/templates" className={linkClassName()}>템플릿 보기</Link>
-            </>
-          )
-        }
-      />
+      <PageHeader title="새 서버" />
 
       <ServerForm
         runtimeDns={view.runtimeDns}

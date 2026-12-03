@@ -51,14 +51,14 @@ async fn list_detail_and_pending_views_never_carry_the_hash() {
     db.client.execute("UPDATE oauth_accounts SET email_verified=true WHERE provider_id='kc' AND subject='s1'", &[]).await.unwrap();
     let list = serde_json::to_value(users::list(&db.state).await.unwrap()).unwrap();
     assert_eq!(list, json!([
-        {"id": "a", "email": "a@example.test", "displayName": "Alice", "role": "admin", "enabled": true, "approved": true, "hasPassword": true, "providers": ["GitHub"], "createdAt": "2026-01-01T00:00:00.000Z"},
-        {"id": "o", "email": "o@idp.test", "displayName": "오어스 사용자", "role": "viewer", "enabled": true, "approved": false, "hasPassword": false, "providers": ["Keycloak", "GitHub"], "createdAt": "2026-01-02T00:00:00.000Z"},
-        {"id": "r", "email": "r@example.test", "displayName": null, "role": "viewer", "enabled": false, "approved": false, "hasPassword": false, "providers": [], "createdAt": "2026-01-03T00:00:00.000Z"},
+        {"id": "a", "email": "a@example.test", "displayName": "Alice", "role": "admin", "enabled": true, "approved": true, "hasPassword": true, "providers": ["GitHub"], "createdAt": "2026-01-01T00:00:00.000Z", "lastSeenAt": null},
+        {"id": "o", "email": "o@idp.test", "displayName": "오어스 사용자", "role": "viewer", "enabled": true, "approved": false, "hasPassword": false, "providers": ["Keycloak", "GitHub"], "createdAt": "2026-01-02T00:00:00.000Z", "lastSeenAt": null},
+        {"id": "r", "email": "r@example.test", "displayName": null, "role": "viewer", "enabled": false, "approved": false, "hasPassword": false, "providers": [], "createdAt": "2026-01-03T00:00:00.000Z", "lastSeenAt": null},
     ]));
     assert!(!list.to_string().contains("HASH-A"));
 
     let detail = serde_json::to_value(users::detail(&db.state, "a").await.unwrap()).unwrap();
-    assert_eq!(detail, json!({"totpEnabled": false, "id": "a", "email": "a@example.test", "role": "admin", "enabled": true, "approved": true, "hasPassword": true, "createdAt": "2026-01-01T00:00:00.000Z"}));
+    assert_eq!(detail, json!({"totpEnabled": false, "id": "a", "email": "a@example.test", "role": "admin", "enabled": true, "approved": true, "hasPassword": true, "createdAt": "2026-01-01T00:00:00.000Z", "lastSeenAt": null}));
     assert_eq!(users::detail(&db.state, "missing").await.unwrap_err(), AdminError::NotFound);
 
     // Rejected (disabled) accounts leave the queue but stay in the list.
@@ -527,6 +527,7 @@ async fn migration_0030_keeps_11911_identity_rows_and_masks_their_email() {
     assert_eq!(nwui_api::migrations::run(&db.state.db,&current).await.unwrap(),current_count-28);
     let mut after: Value = db.client.query_one(snapshot,&[]).await.unwrap().get(0);
     assert_eq!(after["user"].as_object_mut().unwrap().remove("passkey_user_handle"),Some(Value::Null));
+    assert_eq!(after["user"].as_object_mut().unwrap().remove("last_seen_at"),Some(Value::Null));
     assert_eq!(after,before);
     assert!(!db.client.query_one("SELECT email_verified FROM oauth_accounts",&[]).await.unwrap().get::<_,bool>(0));
     assert!(users::list(&db.state).await.unwrap()[0].email.is_none());

@@ -26,7 +26,7 @@ describe("admin independent forms and error summary", () => {
       expect(html).not.toContain("formBar");
       expect(html).toContain('name="id" value="user-id"');
       expect(html.includes('name="password"')).toBe(hasPassword);
-      expect(html.includes("이 계정은 OAuth 로그인만 사용합니다")).toBe(
+      expect(html.includes("OAuth 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다.")).toBe(
         !hasPassword,
       );
     }

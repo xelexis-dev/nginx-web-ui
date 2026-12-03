@@ -14,15 +14,14 @@ import {
 } from "@repo/ui";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import type { RestoreRecord } from "@/app/admin/backups/restore-notice";
 import type { RestoreHold } from "./restore-hold-actions";
 import { RestoreHoldNotice } from "./restore-hold-notice";
 import { holdKind, holdStep } from "./restore-hold-labels";
 import { IssuancePoller } from "./issuance-poller";
 import { statusTone } from "./certificate-list";
 import { IssueLogPanel } from "./issue-log-panel";
+import { Time } from "@/components/time/time";
 import {
-  fmtInstant,
   isLiveIssuance,
   statusLabel,
   type CertificateDetailVM,
@@ -48,7 +47,7 @@ import styles from "@/app/(app)/certificates/certificates.module.css";
 
 export interface CertificateDetailProps {
   data: CertificateDetailVM;
-  restore?: { holds: RestoreHold[]; record: RestoreRecord | null };
+  restore?: { holds: RestoreHold[] };
   /** `/certificates`(로컬) 또는 `/nodes/<id>/certificates`(노드) — 「← 인증서 목록」. */
   basePath: string;
   /**
@@ -126,11 +125,7 @@ export function CertificateDetail({
       {restore && <RestoreHoldNotice data={data} {...restore} />}
 
       {uncovered.length > 0 ? (
-        <Banner tone="warning" title="교체 완료 — 커버리지 경고">
-          새 인증서가 연결 서버의 다음 이름을 커버하지 않습니다:{" "}
-          {uncovered.join(", ")} — 해당 이름으로 접속하면 브라우저 인증서 경고가
-          발생합니다.
-        </Banner>
+        <Banner tone="warning" title="교체 완료 — 커버리지 경고">새 인증서가 연결 서버의 다음 이름을 포함하지 않습니다: {uncovered.join(", ")}</Banner>
       ) : null}
 
       <div className={layout.page}>
@@ -154,10 +149,10 @@ export function CertificateDetail({
                       })`,
               },
 
-              ...(!heldIssue || data.issuedAt ? [{ term: "발급일", value: fmtInstant(data.issuedAt), mono: true }] : []),
-              ...(!heldIssue || data.expiresAt ? [{ term: "만료일", value: fmtInstant(data.expiresAt), mono: true }] : []),
+              ...(!heldIssue || data.issuedAt ? [{ term: "발급일", value: data.issuedAt ? <Time value={data.issuedAt} /> : "—", mono: true }] : []),
+              ...(!heldIssue || data.expiresAt ? [{ term: "만료일", value: data.expiresAt ? <Time value={data.expiresAt} /> : "—", mono: true }] : []),
               ...(data.source === "acme" && (!heldIssue || data.lastAttemptAt)
-                ? [{ term: "마지막 시도", value: fmtInstant(data.lastAttemptAt), mono: true }] : []),
+                ? [{ term: "마지막 시도", value: data.lastAttemptAt ? <Time value={data.lastAttemptAt} /> : "—", mono: true }] : []),
               ...(restore ? [{
                 term: "멈춘 작업",
                 value: restore.holds.map((hold) => `${holdKind(hold)} · ${holdStep(hold).replace(/\(수동 DNS\)$/, "")}(백업 당시)`).join(", "),
@@ -169,8 +164,7 @@ export function CertificateDetail({
                 value: <>
                   {account.email} · {account.ca === "custom"
                     ? account.directoryHost ? `사용자 지정 CA (${account.directoryHost})` : "사용자 지정 CA"
-                    : account.ca === "staging" ? "Let's Encrypt 스테이징" : "Let's Encrypt 운영"} · 이 서버에 처음 기록 {account.recordedAt.slice(0, 10)}
-                  <span className={styles.accountNote}>같은 인증기관을 쓰는 인증서는 이 계정을 함께 씁니다. 다른 이메일로 저장하면 그 인증서들 모두의 연락 이메일이 바뀝니다.</span>
+                    : account.ca === "staging" ? "Let's Encrypt 스테이징" : "Let's Encrypt 운영"} · 이 서버에 처음 기록 <Time value={account.recordedAt} precision="date" />
                 </>,
               }] : []),
             ]}
@@ -187,16 +181,13 @@ export function CertificateDetail({
             >
               <div className={styles.dnsStopNotice}>
                 {data.stoppedDnsNames?.length
-                  ? <p>이 서버의 DNS에서 <strong>{data.stoppedDnsNames.join(", ")}</strong>의 주소(A·AAAA)를
-                    {manualRenewalStopped
-                      ? " 찾지 못해 인증기관에 요청하지 않았습니다. 설치된 인증서와 만료일은 바뀌지 않았고, 자동 갱신은 DNS 확인 결과와 관계없이 그대로 시도합니다."
-                      : " 찾지 못했습니다. HTTP-01 발급은 인증기관이 이 이름으로 접속해야 하므로 요청하지 않았고, 실패 횟수는 늘지 않았습니다."}</p>
-                  : <p>{data.lastError}{manualRenewalStopped && " 설치된 인증서와 만료일은 바뀌지 않았고, 자동 갱신은 DNS 확인 결과와 관계없이 그대로 시도합니다."}</p>}
+                  ? <p>DNS에서 <strong>{data.stoppedDnsNames.join(", ")}</strong>의 주소(A·AAAA)를 찾지 못해 요청하지 않았습니다.</p>
+                  : <p>{data.lastError}</p>}
                 {!manualRenewalStopped && data.stoppedDnsNames?.length
                   && data.lastError.includes("레코드를 방금 만들었다면") ? (
-                    <p>{data.lastError.slice(data.lastError.indexOf("레코드를 방금 만들었다면"))} 그 뒤에 다시 발급하세요.</p>
+                    <p>{data.lastError.slice(data.lastError.indexOf("레코드를 방금 만들었다면"))}{!data.lastError.endsWith("다시 발급하세요.") && " 그 뒤에 다시 발급하세요."}</p>
                   ) : null}
-                <p>이 서버의 DNS가 공개 DNS와 다르게 답하는 환경이라면 「DNS 확인 없이 {manualRenewalStopped ? "갱신" : "다시 발급"}」을 쓰세요. 이번 한 번만 건너뜁니다.</p>
+                <p>공개 DNS와 다르게 답하는 환경이면 「DNS 확인 없이 {manualRenewalStopped ? "갱신" : "다시 발급"}」을 쓰세요.</p>
               </div>
             </Banner>
           ) : <Banner tone="error" title="마지막 발급/갱신 실패" output={data.lastError} />
@@ -225,7 +216,6 @@ export function CertificateDetail({
                   <Td colSpan={2}>
                     <EmptyState
                       title="연결된 서버가 없습니다"
-                      description="서버 편집 페이지의 TLS 섹션에서 연결하세요."
                     />
                   </Td>
                 </Tr>

@@ -1,4 +1,4 @@
-import { FormStack, Banner } from "@repo/ui";
+import { FormStack } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { readPageApi } from "@/lib/api-page";
@@ -18,19 +18,9 @@ export default async function SecurityPage() {
   return (
     <section className={layout.page}>
       <PageHeader
-        title={<>보안 — 2FA 강제</>}
-        description={
-          <>
-            기본값은 모두 <strong>해제</strong>이며, 강제로 바꾸면 해당 역할
-            사용자는 다음 로그인 시 2FA 등록(계정 → 2FA)을 마쳐야 합니다.
-          </>
-        }
+        title="보안"
       />
       <FormStack>
-        <Banner
-          tone="info"
-          title={<>역할별로 2단계 인증(2FA)을 강제할지 설정합니다.</>}
-        />
         <SecurityForm
           requireAdmin={policy.require2faAdmin}
           requireUser={policy.require2faUser}

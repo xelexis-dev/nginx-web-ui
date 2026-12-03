@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HistoryDetail } from "./history-detail";
-import { HistoryList, NODE_HISTORY_LIST_INFO } from "./history-list";
+import { HistoryList } from "./history-list";
 import { AuditList } from "../audit/audit-list";
 import { AuditDetail } from "../audit/audit-detail";
 import { ActionFilter } from "../audit/action-filter";
@@ -33,7 +33,6 @@ it.each([true, false])(
   (showDetails) => {
     const html = renderToStaticMarkup(
       <HistoryList
-        info="기존 안내"
         basePath={showDetails ? "/history" : undefined}
         data={{ items: rows, showDetails }}
       />,
@@ -44,12 +43,12 @@ it.each([true, false])(
     expect(html.match(/data-current=""/g)).toHaveLength(1);
     expect(html).toContain("현재");
     expect(html).toContain(">적용 이력</h1>");
-    expect(html).toContain("기존 안내");
     expect(html.indexOf('data-current=""')).toBeLessThan(html.indexOf("first"));
     if (showDetails) {
       expect(html).toContain('href="/history/first"');
       expect(html).toContain("system");
-      expect(html).toContain("Upstreams");
+      expect(html).toMatch(/<th[^>]*>Servers<\/th><th[^>]*>Upstreams<\/th><th[^>]*>Streams<\/th>/);
+      expect(html).toMatch(/data-label="Servers"[^>]*>3<\/td><td[^>]*data-label="Upstreams"[^>]*>2<\/td><td[^>]*data-label="Streams"[^>]*>4<\/td>/);
     } else {
       expect(html).not.toContain("Upstreams");
       expect(html).not.toContain("system");
@@ -59,7 +58,7 @@ it.each([true, false])(
 );
 it("keeps empty history unmarked", () => {
   const html = renderToStaticMarkup(
-    <HistoryList info="안내" data={{ items: [], showDetails: true }} />,
+    <HistoryList data={{ items: [], showDetails: true }} />,
   );
   expect(html).toContain("적용 이력이 없습니다.");
   expect(html).not.toContain("data-current");
@@ -72,7 +71,7 @@ it.each(["/audit", "/nodes/node-a/audit"])(
       items: [
         {
           id: "event-a",
-          time: "09:00 UTC",
+          at: "2026-11-28T09:00:00Z",
           actorEmail: null,
           actorLabel: "gateway",
           action: "config.apply",
@@ -92,7 +91,11 @@ it.each(["/audit", "/nodes/node-a/audit"])(
     expect(html).toMatch(/<table\b[^>]*data-narrow="summary"/);
     expect(html).toContain(`href="${basePath}?action=config.apply"`);
     expect(html).toContain(`href="${basePath}?action=config.apply&amp;page=3"`);
-    expect(html).toContain(`href="${basePath}/event-a"`);
+    const row = html.match(/<tbody>(.*?)<\/tbody>/s)?.[1] ?? "";
+    expect(row.match(/<a\b/g)).toHaveLength(1);
+    expect(row).toMatch(/aria-label="2026-11-28 18:00:00 · config.apply"[^>]*><time[^>]*>2026-11-28 18:00:00<span[^>]*> UTC\+9<\/span><\/time><\/a>/);
+    expect(row).toContain(`href="${basePath}/event-a"`);
+    expect(html).not.toContain(">상세</th>");
     expect(html).toContain("gateway");
     expect(html.indexOf("다음")).toBeLessThan(html.lastIndexOf("</section>"));
     const select = ActionFilter({
@@ -132,7 +135,7 @@ it("keeps audit raw records and missing-value fallbacks in key-value sections", 
       basePath="/nodes/n/audit"
       data={{
         action: "config.apply",
-        time: "09:00 UTC",
+        at: "2026-11-28T09:00:00Z",
         actorEmail: null,
         actorLabel: null,
         target: null,
@@ -148,6 +151,20 @@ it("keeps audit raw records and missing-value fallbacks in key-value sections", 
   expect(html).toContain("secretPlaceholder");
   expect(html).toContain('href="/nodes/n/audit"');
 });
+it("uses one empty state for missing audit values and keeps both raw panes above the diff limit", () => {
+  const common = { action: "login", at: "2026-11-28T09:00:00Z", actorEmail: null, actorLabel: null, target: null, ip: null };
+  const empty = renderToStaticMarkup(<AuditDetail basePath="/audit" data={{ ...common, beforeJson: null, afterJson: null }} />);
+  expect(empty.match(/이전 값과 이후 값이 없습니다\./g)).toHaveLength(1);
+  expect(empty).not.toContain('data-variant="code"');
+
+  const before = "before\n".repeat(2_000);
+  const fallback = renderToStaticMarkup(<AuditDetail basePath="/audit" data={{ ...common, beforeJson: before, afterJson: "after" }} />);
+  expect(fallback.match(/data-variant="code"/g)).toHaveLength(2);
+  expect(fallback).toContain(">이전</h2>");
+  expect(fallback).toContain(">이후</h2>");
+  expect(fallback).not.toContain("변경 없음");
+});
+
 it("keeps local rollback command bound to its snapshot and quiet on the page", () => {
   const html = renderToStaticMarkup(
     <RollbackButton snapshotId="snapshot-a" confirmLabel="운영" />,
@@ -181,11 +198,11 @@ it("links node labels to the gateway detail and keeps the list free of row actio
   ] } });
   const html = renderToStaticMarkup(await NodeHistoryPage({ params }));
   expect(mocks.read).toHaveBeenCalledWith(nodeListPath, {});
-  expect(html).toContain(NODE_HISTORY_LIST_INFO);
+  expect(html).not.toContain("최근 100건을 표시하며");
   expect(html).toContain('href="/nodes/node-a/history/a%2Fb"');
-  expect(html).toMatch(/aria-label="이전 · [^"]*6:00:00"[^>]*>이전<\/a>/);
-  expect(html).toMatch(/aria-label="— · [^"]*6:00:01"[^>]*>—<\/a>/);
-  expect(html).toMatch(/aria-label="— · [^"]*6:00:02"[^>]*>—<\/a>/);
+  expect(html).toMatch(/aria-label="이전 · 2026-11-11 18:00:00"[^>]*>이전<\/a>/);
+  expect(html).toMatch(/aria-label="— · 2026-11-11 18:00:01"[^>]*>—<\/a>/);
+  expect(html).toMatch(/aria-label="— · 2026-11-11 18:00:02"[^>]*>—<\/a>/);
 
   expect(html).not.toContain("스냅샷 내용은 노드에서만 볼 수 있습니다.");
   expect(html).not.toContain("노드에서 열기");
@@ -194,10 +211,10 @@ it("links node labels to the gateway detail and keeps the list free of row actio
 });
 
 it.each([
-  ["compared", "이전 스냅샷과 동일합니다. (변경 없음)"],
-  ["first", "최초 스냅샷입니다. 비교할 이전 스냅샷이 없습니다."],
-  ["previous_deleted", "이전 스냅샷은 노드에서 지워졌습니다. 비교할 수 없습니다."],
-  ["outside_recent", "이 스냅샷 앞의 이력은 최근 100건 밖이라 확인할 수 없습니다. 비교할 수 없습니다."],
+  ["compared", "이전 스냅샷과 같습니다."],
+  ["first", "최초 스냅샷입니다."],
+  ["previous_deleted", "이전 스냅샷은 노드에서 지워졌습니다."],
+  ["outside_recent", "이전 스냅샷은 최근 100건 밖이라 확인할 수 없습니다."],
 ] as const)("renders the node comparison state %s", async (comparison, message) => {
   mocks.read.mockResolvedValueOnce({ ok: true, node, data: { ...nodeDetail, comparison } });
   const html = renderToStaticMarkup(await NodeHistoryDetailPage({ params }));
@@ -217,7 +234,10 @@ it("renders a node diff with raw snapshots for a user who cannot roll back", asy
   mocks.read.mockResolvedValueOnce({ ok: true, node, data: { ...nodeDetail, upstreams: [upstream], diff, canRollback: false } });
   const html = renderToStaticMarkup(await NodeHistoryDetailPage({ params }));
   expect(html).toContain("backend");
-  expect(html).toContain("192.0.2.20:8080");
+  expect(html).toContain('role="tablist" aria-label="스냅샷 원문"');
+  expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*tabindex="0"[^>]*>Servers <span>0<\/span>/);
+  expect(html).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>Upstreams <span>1<\/span>/);
+  expect(html).toContain("이 스냅샷에는 Server가 없습니다.");
   expect(html).not.toContain("변경 없음");
   expect(html).not.toContain("<form");
   expect(mocks.actions).not.toHaveBeenCalled();
@@ -242,9 +262,13 @@ it.each([
 });
 
 it.each([false, true])("preserves raw snapshot records and rollback permission; write=%s", canRollback => {
- const upstream = { id: "upstream-a", name: "backend", servers: ["192.0.2.20:8080"], resolveAtRuntime: true, version: "7" };
- const html = renderToStaticMarkup(<HistoryDetail data={{ snapshot: { id: "snapshot-a", label: null, actorId: null, actorEmail: null, createdAt: rows[0]!.iso, data: { upstreams: [upstream], servers: [], streams: [] } }, iso: rows[0]!.iso, upstreams: [upstream], servers: [], streams: [], diff: { hasChanges: false, upstreams: [], servers: [], streams: [] }, isFirst: false, canRollback }} />);
- expect(html).toContain("192.0.2.20:8080");expect(html).toContain("resolveAtRuntime");expect(html).toContain("version");expect(html).toContain("이전 스냅샷과 동일합니다. (변경 없음)");
+ const server = {
+   id: "server-a", serverName: "backend", listen: 8080, enabled: true,
+   upstreamId: null, certificateId: null,
+   config: { proxyPass: "192.0.2.20:8080" }, version: "7",
+ };
+ const html = renderToStaticMarkup(<HistoryDetail data={{ snapshot: { id: "snapshot-a", label: null, actorId: null, actorEmail: null, createdAt: rows[0]!.iso, data: { upstreams: [], servers: [server], streams: [] } }, iso: rows[0]!.iso, upstreams: [], servers: [server], streams: [], diff: { hasChanges: false, upstreams: [], servers: [], streams: [] }, isFirst: false, canRollback }} />);
+ expect(html).toContain("192.0.2.20:8080");expect(html).toContain("proxyPass");expect(html).toContain('data-bounded=""');expect(html).toContain("version");expect(html).toContain("이전 스냅샷과 같습니다.");
  expect(html).toContain('data-columns="1"');
  if (canRollback) { expect(html.indexOf("<form")).toBeLessThan(html.indexOf("</header>"));expect(mocks.actions).toHaveBeenCalledWith({id:"history.rollback",args:["snapshot-a"]}); }
  else { expect(html).not.toContain("<form");expect(mocks.actions).not.toHaveBeenCalled(); }
@@ -255,7 +279,6 @@ it.each([true, false])(
   (showDetails) => {
     const html = renderToStaticMarkup(
       <HistoryList
-        info="안내"
         data={{ items: [], showDetails }}
       />,
     );
@@ -283,7 +306,7 @@ it.each(["", "config.apply"])(
         }}
       />,
     );
-    expect(html).toMatch(/<td[^>]*colSpan="5"[^>]*>.*<p[^>]*>/s);
+    expect(html).toMatch(/<td[^>]*colSpan="4"[^>]*>.*<p[^>]*>/s);
     expect(html).toContain(
       actionFilter
         ? "해당 액션의 감사 로그가 없습니다."

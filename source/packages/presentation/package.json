@@ -5,13 +5,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./audit-diff": "./src/audit-diff.ts",
     "./certificate-hostname": "./src/certificate-hostname.ts",
     "./nginx": "./src/nginx/index.ts",
     "./nginx/*": "./src/nginx/*.ts",
     "./version": "./src/version.ts",
     "./webhook": "./src/webhook/index.ts",
     "./webhook/*": "./src/webhook/*.ts",
-    "./operations-target": "./src/operations-target.ts"
+    "./operations-target": "./src/operations-target.ts",
+    "./time": "./src/time.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit",

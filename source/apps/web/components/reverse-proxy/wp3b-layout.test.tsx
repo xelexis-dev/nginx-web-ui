@@ -94,12 +94,11 @@ it.each(["server", "upstream"])("renders only real proxy tabs on the node %s lis
   expect(html).not.toContain('Upstreams 관리');
 });
 
-it.each(["upstream", "stream"])("places the unchanged unapplied info before the %s category card", kind => {
+it.each(["upstream", "stream"])("keeps the %s category card without unapplied guidance", kind => {
   const html = renderToStaticMarkup(kind === "stream"
     ? <StreamForm action={{ id: "stream.createStream", args: [] }} cancelHref="/stream" />
     : <UpstreamForm action={{ id: "upstreams.createUpstream", args: [] }} cancelHref="/reverse-proxy/upstreams" />);
-  const info = "저장하면 ‘미적용’ 상태가 됩니다. nginx에는 상단 바의 ‘적용’을 눌러야 반영되고, nginx -t 검사에 실패하면 현재 설정이 그대로 유지됩니다.";
-  expect(html).toContain(info);
-  expect(html.indexOf(info)).toBeLessThan(html.indexOf(kind === "stream" ? 'id="stream-settings"' : 'id="upstream-form-fields"'));
+  expect(html).not.toContain("저장하면 ‘미적용’ 상태가 됩니다.");
+  expect(html).toContain(kind === "stream" ? 'id="stream-settings"' : 'id="upstream-form-fields"');
   if (kind === "upstream") expect(html).toMatch(/id="upstream-form-fields-heading"[^>]*>Upstream<\/h2>/);
 });

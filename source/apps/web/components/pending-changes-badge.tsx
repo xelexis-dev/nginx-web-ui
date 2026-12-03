@@ -76,7 +76,7 @@ export function PendingBanner({
   return (
     <div className={styles.banner} role="status">
       <Icon name="alert" size={16} />
-      <p>미적용 변경 {count}건은 설정을 적용해야 nginx에 반영됩니다.</p>
+      <p>미적용 변경 {count}건</p>
       <button type="button" className={styles.review} onClick={onReview}>
         변경 내용 보기
       </button>

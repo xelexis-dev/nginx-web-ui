@@ -2,7 +2,7 @@ import { expect, userEvent, within, waitFor } from "storybook/test";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { NodeView, HistoryDetailView } from "@repo/contracts";
 import { PageHeader } from "@repo/ui";
-import { HistoryList, NODE_HISTORY_LIST_INFO, type HistoryListVM } from "@/components/history/history-list";
+import { HistoryList, type HistoryListVM } from "@/components/history/history-list";
 import { HistoryDetail } from "@/components/history/history-detail";
 import { AuditList, type AuditListVM } from "@/components/audit/audit-list";
 import { AuditDetail, type AuditDetailVM } from "@/components/audit/audit-detail";
@@ -17,7 +17,7 @@ import layout from "@/components/page-layout.module.css";
 const node: NodeView = { id: "p3-node", name: "서울 운영 노드", baseUrl: "https://node.example.test", tokenRole: "admin", allowInsecureTls: false, instanceId: "node-instance", gatewayName: "운영 게이트웨이", createdByUserId: "admin", createdAt: "2026-10-01T00:00:00Z", lastSeenAt: "2026-10-31T12:00:00Z", lastStatus: "ok", lastVersion: "2.0.0", lastError: null };
 const history: HistoryListVM = { showDetails: true, items: [{ id: "snap-2", iso: "2026-10-31T10:00:00Z", label: "운영 리버스 프록시 설정 적용", actorEmail: "ops@example.test", upstreamCount: 2, serverCount: 3, streamCount: 1 }, { id: "snap-1", iso: "2026-10-30T10:00:00Z", label: null, actorEmail: null, upstreamCount: 1, serverCount: 2, streamCount: 0 }] };
 const historyDetail: HistoryDetailView = { snapshot: { id: "snap-2", createdAt: history.items[0]!.iso, label: history.items[0]!.label, actorEmail: "ops@example.test", actorId: "admin", data: { servers: [], upstreams: [], streams: [] } }, iso: history.items[0]!.iso, upstreams: [], servers: [], streams: [], canRollback: true, isFirst: false, diff: { hasChanges: false, upstreams: [], servers: [], streams: [] } };
-const audit: AuditListVM = { items: [{ id: "event-1", time: "2026. 10. 31. 19:00 KST", actorEmail: "ops@example.test", actorLabel: null, via: {kind:"token",id:"preview-token",name:"운영 자동화 <fixture>"}, action: "nginx:apply", target: "로컬 서버" }], total: 1, page: 1, totalPages: 1, actions: ["nginx:apply"], actionFilter: "" };
+const audit: AuditListVM = { items: [{ id: "event-1", at: "2026-10-31T10:00:00Z", actorEmail: "ops@example.test", actorLabel: null, via: {kind:"token",id:"preview-token",name:"운영 자동화 <fixture>"}, action: "nginx:apply", target: "로컬 서버" }], total: 1, page: 1, totalPages: 1, actions: ["nginx:apply"], actionFilter: "" };
 const auditDetail: AuditDetailVM = { ...audit.items[0]!, ip: "127.0.0.1", beforeJson: '{"enabled":false}', afterJson: '{"enabled":true}' };
 const status: Extract<NodeOverviewView, { ok: true }>["data"] = { semver: "2.0.0", counts: { servers: 3, streams: 1, upstreams: 2 }, pending: { count: 0, hasBaseline: true }, certificates: { total: 2, expiringSoon: 0 }, nginx: { configOk: true, output: "syntax is ok" } };
 const paths = { history: "/history", historyDetail: "/history/snap-2", audit: "/audit", auditDetail: "/audit/event-1", nodes: "/nodes", nodeNew: "/nodes/new", node: "/nodes/p3-node", nodeEdit: "/nodes/p3-node/edit", nodeHistory: "/nodes/p3-node/history", nodeHistoryDetail: "/nodes/p3-node/history/snap-2", nodeAudit: "/nodes/p3-node/audit", nodeAuditDetail: "/nodes/p3-node/audit/event-1" };
@@ -26,7 +26,7 @@ function Pages({ kind, available = true, viewer = false }: { kind: Kind; availab
   const base = kind.startsWith("node") ? "/nodes/p3-node" : "";
   if (!available && ["nodeHistory", "nodeAudit", "nodeAuditDetail"].includes(kind)) return <section className={layout.page}><PageHeader title={kind === "nodeHistory" ? "History" : "감사 로그"} /><NodeErrorCard nodeId={node.id} retryHref={paths[kind]} listHref="/nodes" failure={{ kind: "unreachable", message: "노드에 연결할 수 없습니다." }} /></section>;
   switch (kind) {
-    case "history": return <HistoryList data={history} basePath="/history" info="설정 적용(apply) 시점마다 저장된 스냅샷 이력을 확인합니다." />;
+    case "history": return <HistoryList data={history} basePath="/history" />;
     case "historyDetail": return <HistoryDetail data={{ ...historyDetail, canRollback: !viewer }} />;
     case "audit": case "nodeAudit": return <AuditList data={audit} basePath={base + "/audit"} />;
     case "auditDetail": case "nodeAuditDetail": return <AuditDetail data={auditDetail} basePath={base + "/audit"} />;
@@ -34,7 +34,7 @@ function Pages({ kind, available = true, viewer = false }: { kind: Kind; availab
     case "nodeNew": return <NodeNewView defaultGatewayName="운영 게이트웨이" />;
     case "node": return <NodeOverview id={node.id} result={available ? { ok: true, node, canManage: !viewer, data: status } : { ok: false, node, canManage: !viewer, nodeError: { nodeId: node.id, retryHref: paths.node, listHref: "/nodes", failure: { kind: "unreachable", message: "노드에 연결할 수 없습니다." } } }} />;
     case "nodeEdit": return <NodeEditView node={node} />;
-    case "nodeHistory": return <HistoryList data={{ ...history, showDetails: false }} basePath={paths.nodeHistory} info={NODE_HISTORY_LIST_INFO} />;
+    case "nodeHistory": return <HistoryList data={{ ...history, showDetails: false }} basePath={paths.nodeHistory} />;
     case "nodeHistoryDetail": return <HistoryDetail
       data={{ ...historyDetail, comparison: "compared", canRollback: !viewer }}
       node={{ id: node.id, name: node.name, href: paths.nodeHistoryDetail }}

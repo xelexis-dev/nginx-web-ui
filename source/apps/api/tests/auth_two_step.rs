@@ -193,6 +193,7 @@ async fn a_password_for_a_totp_account_sets_only_a_pending_cookie() {
     assert!(cookie.len() > CHALLENGE.len() + 40, "an opaque random value: {cookie}");
 
     assert!(audit_rows(&db.client, "login").await.is_empty(), "the login is audited only after the second factor");
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
     let session = get(&app, "/api/ui/v1/session", Some(&cookie)).await;
     assert_eq!(session.status, StatusCode::UNAUTHORIZED, "the pending cookie is not a session");
     assert!(pending(&app, Some(&cookie)).await);
@@ -279,6 +280,7 @@ async fn a_valid_code_issues_the_session_once_and_retires_the_challenge() {
     assert_eq!(view.status, StatusCode::OK);
     assert_eq!(view.body["user"]["totpEnabled"], json!(true));
     assert_eq!(view.body["user"]["verificationRequired"], json!(false), "this session proved the factor");
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
     let logins = audit_rows(&db.client, "login").await;
     assert_eq!(logins.len(), 1);
     assert_eq!(logins[0].get::<_, Option<String>>("actor_id").as_deref(), Some("u1"));
@@ -301,6 +303,7 @@ async fn a_backup_code_completes_the_step_and_is_spent() {
     let reply = post(&app, VERIFY, &code_body("A1B2C3D4E5"), Some(&challenge)).await;
     assert_eq!(reply.redirect(), "/");
     assert!(reply.sets_session());
+    assert!(auth_support::last_seen(&db, "u1").await.is_some());
     let left: Value = db.client.query_one("SELECT backup_codes FROM users WHERE id = 'u1'", &[]).await.unwrap().get(0);
     assert_eq!(left.as_array().unwrap().len(), 1);
 }
@@ -326,6 +329,7 @@ async fn a_wrong_code_stays_on_the_factor_screen_until_the_challenge_budget_is_s
     assert_eq!(late.redirect(), EXPIRED, "a right code on a spent challenge does nothing");
     assert!(!late.sets_session());
     assert!(audit_rows(&db.client, "login").await.is_empty());
+    assert_eq!(auth_support::last_seen(&db, "u1").await, None);
 }
 
 #[tokio::test]

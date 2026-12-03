@@ -29,13 +29,19 @@ it("opts entity tables into comfortable stacked rows without adding user actions
           approved: true,
           methods: "비밀번호",
           createdAt: "2026-11-16",
+          lastSeenAt: null,
         },
       ]}
     />,
   );
   expect(html).toContain('data-density="comfortable"');
   expect(html).toContain('data-narrow="stacked"');
-  expect(html).toContain('data-label="상태"');
+  expect(html).toMatch(/data-layout="strip".*?<dt>사용자<\/dt><dd class="[^"]+">1<\/dd>.*?<dt>활성<\/dt><dd class="[^"]+">1<\/dd>/);
+  expect(html.split("<tbody>")[1]!.match(/data-label="[^"]+"/g)).toEqual(
+    ["로그인 방식", "역할", "상태", "마지막 접속", "생성일"].map((label) => `data-label="${label}"`),
+  );
+  expect(html).toMatch(/>상태<\/th><th[^>]*>마지막 접속(<span[^>]*>[^<]*<\/span>)?<\/th><th[^>]*>생성일(<span[^>]*>[^<]*<\/span>)?<\/th>/);
+  expect(html).not.toContain("마지막 admin 삭제/강등");
   expect(html).toContain('href="/admin/users/self"');
   expect(html.split("<tbody>")[1]).not.toContain("<button");
   const providers = renderToStaticMarkup(
@@ -60,10 +66,15 @@ it("keeps every empty admin list inside a spanning table row", () => {
   ]) {
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(
-      /<tbody><tr[^>]*><td[^>]*colSpan="[45]"[^>]*><div[^>]*><p/,
+      /<tbody><tr[^>]*><td[^>]*colSpan="[456]"[^>]*><div[^>]*><p/,
     );
     expect(html).not.toContain("emptyCell");
   }
+});
+
+it("links directly to backups from the key protection section", () => {
+  const html = renderToStaticMarkup(<SecretsHealthView rows={[]} broken={[]} plaintext={[]} />);
+  expect(html).toMatch(/>열쇠를 지키는 법<\/h2>.*?<div[^>]*><a(?=[^>]*class=)[^>]*href="\/admin\/backups"[^>]*>백업<\/a>/);
 });
 
 it("renders status outside the user heading and preserves sensitive-data boundaries", () => {
@@ -78,6 +89,7 @@ it("renders status outside the user heading and preserves sensitive-data boundar
         hasPassword: true,
         totpEnabled: false,
         createdAt: "2026-11-16T00:00:00Z",
+        lastSeenAt: null,
       }}
       isSelf={false}
       detailActions={null}
@@ -92,7 +104,10 @@ it("renders policy rows semantically with unchanged names and independent second
   const html = renderToStaticMarkup(
     <SecurityForm requireAdmin requireUser={false} requireOauth={false} />,
   );
+  expect(html).not.toContain("OAuth 로 로그인한 사용자에게도 이 앱의 2단계 인증을 요구합니다.</");
+  expect(html).not.toContain("역할과 무관한 별개 축입니다");
   expect(html.match(/<li\b/g)).toHaveLength(3);
+  expect(html).not.toContain("data-wide");
   for (const [name, value] of [
     ["require2faAdmin", "true"],
     ["require2faUser", "false"],
@@ -142,6 +157,7 @@ it("places one redirect notice between the header and detail sections", () => {
         hasPassword: true,
         totpEnabled: false,
         createdAt: "2026-11-16T00:00:00Z",
+        lastSeenAt: null,
       }}
       isSelf={false}
       detailActions={null}
@@ -161,4 +177,23 @@ it.each(["admin", "editor", "viewer"] as const)("uses the shared neutral tag for
   expect(html).toContain('data-tag=""');
   expect(html).not.toMatch(new RegExp(`class="[^"]*${role}`));
   expect(html).toContain(`>${role}</span>`);
+});
+
+it.each([
+  ["2026-11-30T07:14:00Z", "2026-11-30 16:14"],
+  ["2025-03-12T10:32:00Z", "2025-03-12 19:32"],
+  [null, "기록 없음"],
+])("shows the same access time in the list and detail (%s)", (lastSeenAt, shown) => {
+  const user = {
+    id: "u", email: "admin@example.test", displayName: null, role: "admin" as const,
+    approved: true, enabled: true, hasPassword: true, totpEnabled: false,
+    lastSeenAt, methods: "비밀번호", createdAt: "2024-02-16T00:00:00Z",
+  };
+  // The test runs with TZ=Asia/Seoul: the column head carries UTC+9 once, the detail value carries its own.
+  const list = renderToStaticMarkup(<UserList items={[user]} selfUserId="u" />);
+  expect(list).toMatch(new RegExp(`data-label="마지막 접속">(<time[^>]*>)?${shown}`));
+  expect(list).toMatch(/data-label="생성일"><time[^>]*>2024-02-16 09:00</);
+  expect(list).toMatch(/>생성일<span[^>]*> UTC\+9<\/span><\/th>/);
+  const detail = renderToStaticMarkup(<UserDetailView user={user} isSelf detailActions={null} />);
+  expect(detail).toMatch(new RegExp(`>마지막 접속</dt><dd[^>]*class="[^"]+">(<time[^>]*>)?${shown}`));
 });

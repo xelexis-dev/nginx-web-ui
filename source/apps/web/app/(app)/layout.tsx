@@ -15,9 +15,11 @@ export const runtime = "nodejs";
 export default async function AppLayout({
   children,
   crumbs,
+  accountTabs,
 }: {
   children: ReactNode;
   crumbs?: ReactNode;
+  accountTabs?: ReactNode;
 }) {
   // Revalidate the session against the DB (existence + role + sessionVersion),
   // not just the signed token — a deleted or revoked user is bounced to /login
@@ -56,6 +58,7 @@ export default async function AppLayout({
         target={{ kind: "local" }}
         data={shellData}
         crumbs={crumbs}
+        contentHeader={accountTabs}
       >
         <ErrorBoundary homeHref="/" homeLabel="개요로">
           {children}

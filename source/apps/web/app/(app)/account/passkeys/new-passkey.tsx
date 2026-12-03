@@ -18,14 +18,7 @@ export function NewPasskeyView({
     !data.availability.available;
   return (
     <section className={layout.page}>
-      <PageHeader
-        title="패스키 등록"
-        description={
-          !blocked
-            ? "이름과 현재 비밀번호를 입력하고 만들면, 브라우저가 패스키를 저장할 기기나 비밀번호 관리자를 묻습니다. 등록하면 이 계정의 다른 세션은 로그아웃됩니다."
-            : undefined
-        }
-      />
+      <PageHeader title="패스키 등록" />
       {blocked ? (
         <div className={layout.page}>
           {!data.hasPassword ? (
@@ -36,7 +29,7 @@ export function NewPasskeyView({
           ) : data.passkeys.length >= 10 ? (
             <Banner
               tone="info"
-              title="패스키는 최대 10개까지 등록할 수 있습니다. 새로 등록하려면 사용하지 않는 패스키를 삭제하세요."
+              title="패스키는 10개까지 등록할 수 있습니다. 사용하지 않는 패스키를 삭제하세요."
             />
           ) : (
             <PasskeyAvailabilityNotice
@@ -46,11 +39,11 @@ export function NewPasskeyView({
           )}
           <div>
             <Link
-              href="/account"
+              href="/account/passkeys"
               className={buttonClassName({ variant: "secondary" })}
             >
               <Icon name="arrowLeft" />
-              계정으로 돌아가기
+              패스키 목록
             </Link>
           </div>
         </div>

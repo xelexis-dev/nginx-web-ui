@@ -58,7 +58,7 @@ export function LoginScreen({
   const credentialError = state === "error";
 
   return (
-    <AuthFrame title="로그인" subtitle="이메일과 비밀번호로 로그인하세요.">
+    <AuthFrame title="로그인">
       <div className={styles.stack}>
         {state === "pending" ? (
           <Banner tone="info" title="계정이 만들어졌습니다.">
@@ -70,9 +70,7 @@ export function LoginScreen({
             elsewhere, password or 2FA changed, disabled). Not a password error: fields not marked. */}
         {state === "expired" ? (
           <Banner tone="warning" title="로그인을 처음부터 다시 하세요.">
-            2단계 인증을 마치지 못했습니다. 5분이 지났거나, 코드를 여러 번
-            틀렸거나, 인증을 취소했거나, 그사이 계정 설정이 바뀌는 등의 이유로
-            인증이 끝났습니다.
+            2단계 인증을 마치지 못했습니다.
           </Banner>
         ) : null}
 
@@ -112,7 +110,6 @@ export function LoginScreen({
                 name="password"
                 type="password"
                 autoComplete="current-password"
-                placeholder="비밀번호 입력"
                 required
                 aria-invalid={credentialError || undefined}
               />
@@ -162,26 +159,18 @@ export function LoginScreen({
               role="status"
             >
               {passkey.phase === "waiting" ? (
-                <>
-                  기기의 인증 창에서 로그인을 완료하세요.{" "}
-                  <button type="button" onClick={passkey.cancel}>
-                    취소
-                  </button>
-                </>
+                <button type="button" onClick={passkey.cancel}>취소</button>
               ) : passkey.phase === "cancelled" ? (
                 "로그인을 취소했습니다. 다시 시도하거나 비밀번호로 로그인하세요."
               ) : passkey.phase === "failed" ? (
                 "패스키를 확인하지 못했습니다. 다시 시도해 주세요."
-              ) : (
-                "이메일이나 비밀번호를 입력하지 않아도 됩니다."
-              )}
+              ) : null}
             </p>
           </div>
         ) : null}
         {passkeyAvailable === false ? (
           <p className={styles.unavailable}>
-            이 접속에서는 패스키 로그인을 쓸 수 없습니다. 이유는 로그인한 뒤
-            계정 페이지에서 볼 수 있습니다.
+            이 접속에서는 패스키 로그인을 쓸 수 없습니다.
           </p>
         ) : null}
         {providers.length > 0 ? (

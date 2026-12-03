@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ComponentProps } from "react";
 import type { GatewayView } from "@repo/contracts";
 import { ConnectedGateways } from "./connected-gateways";
 
-vi.mock("@/components/api-form", () => ({
-  ApiForm: ({ children }: ComponentProps<"form">) => <form>{children}</form>,
-}));
+vi.mock("@/lib/use-api-action", () => ({ useApiAction: () => vi.fn() }));
 
 const row: GatewayView = {
   id: "gateway",
@@ -19,7 +16,7 @@ const row: GatewayView = {
 };
 const label = "이전 연결 · 발급자 확인 필요";
 const notice =
-  "현재 활성·승인된 관리자와 연결되지 않은 이전 연결입니다. 호환성을 위해 기존 접근을 유지합니다. 필요하지 않으면 연결을 끊으세요.";
+  "관리자와 연결되지 않은 이전 연결입니다. 필요하지 않으면 연결을 끊으세요.";
 const render = (extra: Record<string, unknown> = {}) =>
   renderToStaticMarkup(<ConnectedGateways rows={[{ ...row, ...extra }]} />);
 
@@ -32,8 +29,8 @@ describe("legacy gateway issuer reporting", () => {
       new RegExp('data-tone="warning"[^>]*>(?:<span[^>]*></span>)?' + label),
     );
     expect(html).toContain("연결됨");
-    expect(html).toContain('name="id" value="gateway"');
-    expect(html).toContain("연결 끊기");
+    expect(html).toMatch(/<button type="button"[^>]*>연결 끊기<\/button>/);
+    expect(html).not.toContain("<form");
   });
   it("marks historical revoked orphans neutrally without an active warning or revoke action", () => {
     const html = render({
@@ -45,7 +42,7 @@ describe("legacy gateway issuer reporting", () => {
     );
     expect(html).toContain("해지됨");
     expect(html).not.toContain(notice);
-    // The row offers no revoke action; the heading's info-tip trigger is the only button.
+    // Historical rows offer no revoke action.
     expect(html.split("<tbody>")[1]).not.toContain("<button");
     expect(html.split("<tbody>")[1]).not.toContain("연결 끊기");
   });
@@ -58,6 +55,10 @@ describe("legacy gateway issuer reporting", () => {
       expect(html).toContain("연결 끊기");
     },
   );
+  it("puts the result slot under the table, outside every row", () => {
+    const html = render();
+    expect(html).toMatch(/<\/table><\/div><div id="connected-gateways-result"[^>]*><\/div>/);
+  });
   it("keeps the empty state", () => {
     expect(renderToStaticMarkup(<ConnectedGateways rows={[]} />)).toContain(
       "연결된 게이트웨이가 없습니다.",

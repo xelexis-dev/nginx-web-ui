@@ -44,6 +44,7 @@ pub struct UserListItem {
     /// Linked OAuth provider names, in link order.
     pub providers: Vec<String>,
     pub created_at: String,
+    pub last_seen_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -57,6 +58,7 @@ pub struct UserDetail {
     pub has_password: bool,
     pub totp_enabled: bool,
     pub created_at: String,
+    pub last_seen_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -93,7 +95,7 @@ pub async fn list(state: &AppState) -> AdminResult<Vec<UserListItem>> {
     let client = client(state).await?;
     let users = client
         .query(
-            "SELECT id, email, role::text AS role, enabled, approved, password_hash IS NOT NULL AS has_password, created_at \
+            "SELECT id, email, role::text AS role, enabled, approved, password_hash IS NOT NULL AS has_password, created_at, last_seen_at \
              FROM users ORDER BY created_at, id",
             &[],
         )
@@ -124,6 +126,7 @@ pub async fn list(state: &AppState) -> AdminResult<Vec<UserListItem>> {
                 has_password: u.get("has_password"),
                 providers: mine.iter().map(|l| l.get("provider")).collect(),
                 created_at: iso(u.get("created_at")),
+                last_seen_at: u.get::<_, Option<_>>("last_seen_at").map(iso),
                 id,
             })
         })
@@ -134,7 +137,7 @@ pub async fn detail(state: &AppState, id: &str) -> AdminResult<UserDetail> {
     let row = client(state)
         .await?
         .query_opt(
-            "SELECT id, email, role::text AS role, enabled, approved, password_hash IS NOT NULL AS has_password, totp_enabled, created_at \
+            "SELECT id, email, role::text AS role, enabled, approved, password_hash IS NOT NULL AS has_password, totp_enabled, created_at, last_seen_at \
              FROM users WHERE id = $1",
             &[&id],
         )
@@ -150,6 +153,7 @@ pub async fn detail(state: &AppState, id: &str) -> AdminResult<UserDetail> {
         has_password: row.get("has_password"),
         totp_enabled: row.get("totp_enabled"),
         created_at: iso(row.get("created_at")),
+        last_seen_at: row.get::<_, Option<_>>("last_seen_at").map(iso),
     })
 }
 

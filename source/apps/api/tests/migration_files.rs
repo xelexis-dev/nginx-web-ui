@@ -282,3 +282,29 @@ async fn restore_migration_creates_objects_in_public_under_the_offline_search_pa
     assert!(row.get::<_, bool>(0));
     assert!(row.get::<_, bool>(1));
 }
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn last_seen_upgrade_leaves_existing_users_without_a_timestamp() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/drizzle");
+    let mut journal: serde_json::Value = serde_json::from_slice(&fs::read(root.join("meta/_journal.json")).unwrap()).unwrap();
+    let previous = journal["entries"].as_array_mut().unwrap();
+    previous.truncate(42);
+    assert_eq!(previous.last().unwrap()["tag"], "0041_backup_operation_proofs");
+    let baseline = fixture(serde_json::json!(previous));
+    for entry in previous {
+        let name = format!("{}.sql", entry["tag"].as_str().unwrap());
+        fs::copy(root.join(&name), baseline.path().join(name)).unwrap();
+    }
+    let db = auth_support::test_db_with_migrations(&[], baseline.path()).await;
+    auth_support::insert_user(&db.client, auth_support::UserRow::default(), None).await;
+    let pending = read_migrations(&root).await.unwrap().len() - 42;
+    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), pending);
+    for view in [
+        serde_json::to_value(nwui_api::admin::users::list(&db.state).await.unwrap().remove(0)).unwrap(),
+        serde_json::to_value(nwui_api::admin::users::detail(&db.state, "u1").await.unwrap()).unwrap(),
+    ] {
+        assert_eq!(view.get("lastSeenAt"), Some(&serde_json::Value::Null));
+    }
+    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), 0);
+}

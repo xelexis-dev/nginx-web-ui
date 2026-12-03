@@ -124,13 +124,12 @@ export function TokenForm({
           <Banner
             tone="warning"
             role="alert"
-            title="이 값은 다시 볼 수 없습니다. 지금 복사해 안전한 곳에 보관하세요."
+            title="다시 볼 수 없습니다. 지금 복사해 보관하세요."
           />
           <CodePane title="토큰" variant="secret" code={state.token} />
           <p className={styles.secretMeta}>
-            이름: {state.name} · 창을 닫거나 새로고침하면 이 값은 사라집니다.
+            이름: {state.name}
           </p>
-          {kind === "user" ? <p className={styles.secretMeta}>요청 머리글: <code>Authorization: Bearer &lt;토큰&gt;</code> · 대상: <code>&lt;관리 주소&gt;/api/ui/v1/…</code>(웹과 같은 API, HTTPS로만 쓰세요)</p> : null}
           <div className={styles.secretActions}>
             <Link
               href={basePath}
@@ -154,10 +153,12 @@ export function TokenForm({
 
   if (kind === "user" && !twoFactorEnabled) {
     return <Surface title="2단계 인증 등록 필요">
-      <Banner tone="info" title="사용자 API 토큰을 발급하려면 먼저 2단계 인증을 등록하세요." />
-      <div className={styles.secretActions}>
-        <Link href={basePath} className={buttonClassName({ variant: "secondary" })}>취소</Link>
-        <Link href="/account/2fa" className={buttonClassName()}>2단계 인증 설정</Link>
+      <div className={styles.secretContent}>
+        <Banner tone="info" title="사용자 API 토큰을 발급하려면 먼저 2단계 인증을 등록하세요." />
+        <div className={styles.secretActions}>
+          <Link href={basePath} className={buttonClassName({ variant: "secondary" })}>취소</Link>
+          <Link href="/account/2fa" className={buttonClassName()}>2단계 인증 설정</Link>
+        </div>
       </div>
     </Surface>;
   }
@@ -179,14 +180,6 @@ export function TokenForm({
         targets={{ expiresAt: "token-expiry", scopes: "token-scopes" }}
       />
       <FormStack>
-        <Banner
-          tone="info"
-          title={
-            kind === "user"
-              ? "고른 권한만 이 토큰으로 할 수 있습니다."
-              : "다른 게이트웨이가 이 서버를 노드로 연결할 때 제시하는 토큰입니다. 이름에 어느 게이트웨이에 줄 것인지 적어 두세요."
-          }
-        />
         <Card
           id="access-token"
           title={kind === "server" ? "새 서버 토큰" : "새 액세스 토큰"}
@@ -207,15 +200,9 @@ export function TokenForm({
               </div>
             ) : null}
 
-            {/* An error takes the hint's place, as before. */}
             <Field
               label="이름"
               htmlFor="token-name"
-              hint={
-                state.fieldErrors?.name
-                  ? undefined
-                  : "나중에 목록에서 이 토큰을 알아볼 이름입니다."
-              }
               error={state.fieldErrors?.name}
             >
               <TextInput
@@ -232,16 +219,11 @@ export function TokenForm({
               label="만료"
               htmlFor="token-expiry"
               hint={
-                state.fieldErrors?.expiresAt ? undefined : preset ===
-                  "never" ? (
-                  // 막지 않는다(스펙 §5) — 대신 무엇을 고른 것인지 말한다.
+                !state.fieldErrors?.expiresAt && preset === "never" ? (
                   <span className={styles.hintWarning}>
-                    무기한 토큰은 해지하기 전까지 계속 유효합니다. 유출되면
-                    알아차릴 계기가 없습니다.
+                    해지하기 전까지 유효하며, 유출되면 알아차리기 어렵습니다.
                   </span>
-                ) : (
-                  "기간이 지나면 이 토큰은 자동으로 거절됩니다."
-                )
+                ) : undefined
               }
               error={state.fieldErrors?.expiresAt}
             >
@@ -261,15 +243,9 @@ export function TokenForm({
             </Field>
 
             {preset === "custom" ? (
-              /*
-          문구와 파싱이 함께 움직인다 — `tokens.ts` 는 고른 날의 **끝**을 만료로 잡는다.
-          ⚠ 「오늘부터 고를 수 있습니다」를 다시 붙이지 마라: UTC 서쪽 사용자에게는
-          하루 7–8시간 동안 거짓이 된다(`tokens.ts` 의 그 자리 주석 참고).
-        */
               <Field
                 label="만료 날짜"
                 htmlFor="token-expires-on"
-                hint="고른 날짜가 끝나면 만료됩니다."
               >
                 <TextInput
                   name="expiresOn"
@@ -283,11 +259,7 @@ export function TokenForm({
             <FieldGroup
               id="token-scopes"
               legend="권한"
-              hint={
-                state.fieldErrors?.scopes
-                  ? undefined
-                  : kind === "user" ? "고른 권한만 이 토큰으로 할 수 있습니다. 나중에 바꿀 수 없습니다. config:write는 설정 적용을 포함하지 않습니다. 롤백에는 config:write와 nginx:reload가 모두 필요합니다. user:manage는 자격증명 관리를 포함하지 않습니다. 인증서 교체에는 config:write와 nginx:reload가 모두 필요합니다. 계정에 역할을 부여하거나 계정을 활성화할 때는 그 역할의 모든 권한이 토큰에 있어야 합니다. admin 계정 변경과 admin 역할 부여는 할 수 없습니다. SMTP·웹훅 시험은 웹에서만 할 수 있습니다." : "고른 권한만 이 토큰으로 할 수 있습니다. 나중에 바꿀 수 없습니다."
-              }
+              hint={state.fieldErrors?.scopes ? undefined : "나중에 바꿀 수 없습니다."}
               error={state.fieldErrors?.scopes}
               wide
             >

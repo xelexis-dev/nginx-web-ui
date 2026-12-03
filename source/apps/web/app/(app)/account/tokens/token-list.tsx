@@ -1,3 +1,4 @@
+import { Time, ZoneLabel } from "@/components/time/time";
 import {
   Banner,
   EmptyState,
@@ -19,11 +20,8 @@ import { STATUS_LABELS, type TokenRowView, type TokenStatus } from "./tokens";
 import styles from "./tokens.module.css";
 
 /**
- * 토큰 목록 표. **훅이 없다** — 서버 컴포넌트로도 쓰이고 검사가 직접 부를 수도 있다.
- *
- * ⚠ **`Date` 를 받지 않는다.** 시각은 `tokenPresentation` 이 **서버에서** 이미 문자열로
- * 만들어 둔 것이다(`tokens.ts` 의 `formatDateTime` 주석 참조 — 클라이언트에서 포맷하면
- * 목록과 상세가 서로 다른 시각을 보인다, 실측됨).
+ * 토큰 목록 표. **훅이 없다** — 서버 컴포넌트로 쓰이고 검사가 직접 부를 수도 있다.
+ * 시각은 ISO 문자열로 받아 `<Time>` 이 설치 시간대로 그린다.
  *
  * `basePath` 를 받는 이유는 Task 6(관리자 서버 토큰 화면)이 같은 표를
  * `/admin/tokens` 아래에서 쓰기 때문이다. 경로를 박으면 그 화면의 행이 사용자
@@ -48,6 +46,8 @@ export function TokenList({
   basePath,
   emptyMessage = "토큰이 없습니다.",
 }: TokenListProps) {
+  const used = rows.map((row) => row.lastUsedAt);
+  const expires = rows.map((row) => row.expiresAt);
   return (
     <Surface flush>
       <Table density="comfortable" narrow="stacked" label="액세스 토큰">
@@ -56,8 +56,8 @@ export function TokenList({
             <Th>이름</Th>
             <Th>토큰</Th>
             <Th>권한</Th>
-            <Th>마지막 사용</Th>
-            <Th>만료</Th>
+            <Th>마지막 사용<ZoneLabel values={used} /></Th>
+            <Th>만료<ZoneLabel values={expires} /></Th>
             <Th>상태</Th>
           </Tr>
         </thead>
@@ -100,10 +100,10 @@ export function TokenList({
                 </ul>
               </Td>
               <Td cell="meta" label="마지막 사용">
-                {row.lastUsedAt}
+                {row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" column={used} /> : "사용한 적 없음"}
               </Td>
               <Td cell="meta" label="만료">
-                {row.expiresAt}
+                {row.expiresAt ? <Time value={row.expiresAt} precision="minutes" column={expires} /> : "무기한"}
               </Td>
               <Td cell="status" label="상태">
                 <StatusBadge tone={BADGE_TONE[row.status]} size="sm">
@@ -134,7 +134,6 @@ export function AccountTokensView({ rows, revokedName }: TokensViewProps) {
     <section className={layout.page}>
       <PageHeader
         title={<>액세스 토큰</>}
-        info={<>외부 서비스에서 이용 가능한 엑세스 토큰을 관리합니다</>}
         actions={
           <>
             {" "}
@@ -179,23 +178,6 @@ export function ServerTokensView({ rows, revokedName }: TokensViewProps) {
     <section className={layout.page}>
       <PageHeader
         title={<>서버 액세스 토큰</>}
-        info={
-          <>
-            <p>
-              이 서버가 발급한 서버 토큰입니다. node:pair 권한이 실린 토큰이
-              있어야 다른 게이트웨이가 이 서버를 자기 노드로 연결할 수 있습니다.
-              토큰 값은 발급할 때 한 번만 보여줍니다.
-            </p>
-            <p>
-              여기서 내준 토큰은 상대가 연결에 성공하면 「보안 (2FA)」의
-              「연결된 게이트웨이」에 한 줄로 남습니다. 토큰을 해지하면 이
-              토큰과 연결 기록이 있는 게이트웨이의 접근도 함께 해지됩니다.
-              업데이트 전에 연결된 게이트웨이는 이 토큰과의 연결 정보가 없어
-              함께 해지되지 않으니, 「보안 (2FA)」의 「연결된 게이트웨이」에서
-              해지하세요.
-            </p>
-          </>
-        }
         actions={
           <>
             {" "}
@@ -215,7 +197,7 @@ export function ServerTokensView({ rows, revokedName }: TokensViewProps) {
       <TokenList
         rows={rows}
         basePath="/admin/tokens"
-        emptyMessage="서버 토큰이 없습니다. 다른 게이트웨이가 이 서버에 연결하게 하려면 node:pair 권한을 가진 토큰을 발급해 그쪽에 전달하세요."
+        emptyMessage="서버 토큰이 없습니다."
       />
     </section>
   );

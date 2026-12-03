@@ -161,6 +161,7 @@ export function ApplyDialog({
   >(useApiAction<ApplyBarResult | null>(applyAction), null);
   const id = useId();
   const empty = pendingHasBaseline && pendingCount === 0;
+  const pendingMessage = pendingIntro(pendingDiff, canApply);
   const { headerEnd, panels, scroller } = useApplyReview({ target, count: pendingCount, disabled: pending, active: open && !empty });
   const counts = diffCounts(pendingDiff);
   const label = targetLabel + "에 적용";
@@ -259,15 +260,12 @@ export function ApplyDialog({
           <>
             <StatusBadge tone="success">모두 적용됨</StatusBadge>
             <p className={styles.lead}>
-              저장된 설정이 모두 nginx에 적용되어 있습니다. 적용할 변경이
-              없습니다.
+              적용할 변경이 없습니다.
             </p>
           </>
         ) : panels(
           <>
-            <p className={styles.lead}>
-              {pendingIntro(pendingDiff, canApply, pendingHasBaseline)}
-            </p>
+            {pendingMessage && <p className={styles.lead}>{pendingMessage}</p>}
             <div role="region" aria-label="미적용 변경 목록">
               <ConfigDiffView
                 diff={pendingDiff}

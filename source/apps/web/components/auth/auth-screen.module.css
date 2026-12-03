@@ -55,13 +55,6 @@
   letter-spacing: var(--ls-tight);
   overflow-wrap: anywhere;
 }
-.heading p {
-  margin: 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--text-2);
-  word-break: keep-all;
-}
 .panelFooter {
   display: flex;
   align-items: center;
@@ -72,9 +65,6 @@
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-}
-.panelFooter p {
-  margin: 0;
 }
 .panelFooter > span {
   font-variant-numeric: tabular-nums;
@@ -166,6 +156,10 @@
   line-height: var(--lh-xs);
   color: var(--text-2);
   text-align: center;
+}
+.passkeyStatus:empty {
+  position: absolute;
+  min-height: 0;
 }
 .passkeyStatus.error {
   color: var(--danger-text);

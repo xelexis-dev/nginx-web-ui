@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { placeFloating, viewportSize } from "@repo/ui";
+import { formatTime } from "@repo/presentation/time";
+import { useTimeZone } from "@/components/time/time";
 import { seriesDash } from "./series-style";
 import styles from "./chart.module.css";
 
@@ -72,7 +75,6 @@ export interface TimeSeriesChartProps {
 }
 
 const PADDING = { top: 8, right: 16, bottom: 24, left: 48 };
-const FALLBACK_TZ = "Asia/Seoul";
 
 function niceTicks(min: number, max: number, count: number): number[] {
   if (!(max > min)) return [min];
@@ -105,14 +107,10 @@ export function TimeSeriesChart({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
-  // 시간대는 mount 후에 정한다(서버는 브라우저 시간대를 모른다 — history-time.tsx 와 동일 관용).
-  const [timeZone, setTimeZone] = useState(FALLBACK_TZ);
-
-  useEffect(() => {
-    setTimeZone(
-      Intl.DateTimeFormat().resolvedOptions().timeZone || FALLBACK_TZ,
-    );
-  }, []);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [tipAt, setTipAt] = useState({ left: 16, top: 16 });
+  const zone = useTimeZone();
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -127,27 +125,8 @@ export function TimeSeriesChart({
   }, []);
 
   const spanMs = times.length > 1 ? times[times.length - 1]! - times[0]! : 0;
-  const tickFormatter = useMemo(() => {
-    // 범위가 넓으면 날짜를, 좁으면 시:분을 보여준다.
-    const opts: Intl.DateTimeFormatOptions =
-      spanMs > 3 * 24 * 3600_000
-        ? { month: "numeric", day: "numeric", timeZone }
-        : { hour: "2-digit", minute: "2-digit", hour12: false, timeZone };
-    return new Intl.DateTimeFormat("ko-KR", opts);
-  }, [spanMs, timeZone]);
-
-  const fullFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat("ko-KR", {
-        month: "numeric",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-        timeZone,
-      }),
-    [timeZone],
-  );
+  // 범위가 넓으면 날짜(`12-02`)를, 좁으면 시:분을 보여준다. 시간대 표시는 차트 제목 옆 한 번이다.
+  const tickPrecision = spanMs > 3 * 24 * 3600_000 ? "monthDay" : "time";
 
   const bounds = useMemo(() => {
     let max = Number.NEGATIVE_INFINITY;
@@ -201,6 +180,30 @@ export function TimeSeriesChart({
   const xAt = (i: number) =>
     PADDING.left +
     (times.length <= 1 ? plotWidth / 2 : (i / (times.length - 1)) * plotWidth);
+  // The tooltip floats (fixed) above the plot top at the hovered x, flipping and staying 16 inside the viewport.
+  const tipX = hover === null ? null : xAt(hover);
+  useLayoutEffect(() => {
+    if (tipX === null) return;
+    function place() {
+      if (!svgRef.current || !tipRef.current) return;
+      const plot = svgRef.current.getBoundingClientRect();
+      const x = plot.left + tipX!;
+      const y = plot.top + PADDING.top;
+      const { width, height } = tipRef.current.getBoundingClientRect();
+      setTipAt(placeFloating({ left: x, right: x, top: y, bottom: y }, { width, height }, viewportSize(), {
+        side: "above",
+        align: "center",
+        gap: 12,
+      }));
+    }
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [tipX, hover]);
   const yAt = (v: number) =>
     PADDING.top +
     plotHeight -
@@ -296,6 +299,7 @@ export function TimeSeriesChart({
       ) : (
         <>
           <svg
+            ref={svgRef}
             className={styles.plot}
             width={width || undefined}
             height={height}
@@ -342,7 +346,7 @@ export function TimeSeriesChart({
                   i === 0 ? "start" : i === times.length - 1 ? "end" : "middle"
                 }
               >
-                {tickFormatter.format(new Date(times[i]!))}
+                {formatTime(times[i]!, zone, tickPrecision)}
               </text>
             ))}
 
@@ -415,18 +419,13 @@ export function TimeSeriesChart({
 
           {hover !== null && (
             <div
+              ref={tipRef}
               className={styles.tooltip}
-              style={{
-                left: Math.max(
-                  PADDING.left,
-                  Math.min(width - padRight, xAt(hover)),
-                ),
-                top: PADDING.top,
-              }}
+              style={{ position: "fixed", ...tipAt }}
               role="status"
             >
               <div className={styles.tooltipTime}>
-                {fullFormatter.format(new Date(times[hover]!))}
+                {formatTime(times[hover]!, zone, "minutes")}
               </div>
               {series.map((s, i) => {
                 const v = s.points[hover];

@@ -144,7 +144,6 @@ export function ServerTable({
                 {servers.length === 0 ? (
                   <EmptyState
                     title="등록된 서버가 없습니다"
-                    description="도메인과 대상 주소를 정하면 nginx 설정이 만들어집니다."
                     action={
                       write ? (
                         <Link

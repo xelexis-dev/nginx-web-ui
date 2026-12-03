@@ -816,13 +816,37 @@ pub(crate) fn render_reverse_proxy_context(cfg:&Value,resolver:Option<SocketAddr
     let mut runtime_upstreams = Vec::new();
     for (i, l) in location_list.iter_mut().enumerate() {
         let runtime=super::validation::parse_runtime_dns_flag(l)?;
-        let group=super::internal_targets::target_authority(l["proxyPass"].as_str().unwrap_or(""));
-        let direct_admin=super::self_proxy::binds_admin_target_with(l["proxyPass"].as_str().unwrap_or(""),runtime,resolve,is_local);
+        let target = l["proxyPass"].as_str().unwrap_or("");
+        let group=super::internal_targets::target_authority(target);
+        let direct_admin=super::self_proxy::binds_admin_target_with(target,runtime,resolve,is_local);
         let bind=!runtime && group.is_some_and(|name|admin.contains(&name.to_ascii_lowercase())) || direct_admin;
+        let force_headers = protected[i] || bind;
+        // Preserve the historical defaults and ordering for runtime DNS targets on port 8080.
+        let runtime_defaults = runtime
+            && !super::internal_socket::is_unix_target(target)
+            && url::Url::parse(target.trim_matches(super::whitespace)).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && matches!(url.host(), Some(url::Host::Domain(_)))
+                    && url.port() == Some(super::self_proxy::ADMIN_UI_PORT)
+            });
         let mut extra = Vec::new();
-        if protected[i] || bind {
+        if bind {
+            extra.push(format!("{LOCATION_INDENT}proxy_bind 127.0.0.2;"));
+        }
+        if force_headers || runtime_defaults {
             let mut rows=directives(&l["directives"])?;
-            rows.retain(|d| !(d.name=="proxy_set_header" && d.args.first().is_some_and(|name|name.eq_ignore_ascii_case("X-Real-IP")||name.eq_ignore_ascii_case("X-Forwarded-Proto"))));
+            for (name, default) in [("X-Real-IP", "$remote_addr"), ("X-Forwarded-Proto", "$scheme")] {
+                let matches_header = |row: &Directive| {
+                    row.name == "proxy_set_header"
+                        && row.args.first().is_some_and(|arg| arg.eq_ignore_ascii_case(name))
+                };
+                let uses_default = |row: &Directive| row.args.len() == 2 && row.args[1] == default;
+                let overridden = !force_headers && rows.iter().any(|row| matches_header(row) && !uses_default(row));
+                rows.retain(|row| !matches_header(row) || (overridden && !uses_default(row)));
+                if !overridden {
+                    extra.push(format!("{LOCATION_INDENT}proxy_set_header {name} {default};"));
+                }
+            }
             if bind {
                 if l.get("directives").is_none() {
                     rows.push(Directive {name:"proxy_set_header".into(),args:vec!["Host".into(),"$http_host".into()]});
@@ -836,17 +860,6 @@ pub(crate) fn render_reverse_proxy_context(cfg:&Value,resolver:Option<SocketAddr
             }
             if l.get("directives").is_some() || bind {l["directives"]=json!(rows);}
         }
-        if bind {
-            extra.push(format!("{LOCATION_INDENT}proxy_bind 127.0.0.2;"));
-        }
-        if protected[i] || bind {
-            extra.push(format!(
-                "{LOCATION_INDENT}proxy_set_header X-Real-IP $remote_addr;"
-            ));
-            extra.push(format!(
-                "{LOCATION_INDENT}proxy_set_header X-Forwarded-Proto $scheme;"
-            ));
-        }
         if let Some(zone) = zone.as_ref().filter(|_| cache_effective[i]) {
             extra.extend(cache_location_lines(l, zone, &cache_tuning));
         } else if overrides[i].0 == Some(false) {
@@ -855,7 +868,7 @@ pub(crate) fn render_reverse_proxy_context(cfg:&Value,resolver:Option<SocketAddr
         if let Some(g) = overrides[i].1 {
             extra.push(format!("{LOCATION_INDENT}gzip {};", switch(g)));
         }
-        if super::validation::parse_runtime_dns_flag(l)? {
+        if runtime {
             if cfg["upstreamName"]
                 .as_str()
                 .is_some_and(|name| !name.is_empty())
@@ -1638,39 +1651,82 @@ mod admin_alias_tests {
         assert_safe_headers(&render_reverse_proxy_with_dns_and_resolve(&cfg, None, &resolve).unwrap());
     }
     #[test]
-    fn runtime_dns_names_never_use_nss_for_admin_classification() {
+    fn runtime_8080_preserves_baseline_location_bytes() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/runtime-8080-render.json"
+        ))
+        .unwrap();
+        let never = |_: &str, _| -> Vec<std::net::IpAddr> { panic!("runtime DNS must not call NSS") };
+        for (name, case) in fixture["cases"].as_object().unwrap() {
+            let mut cfg = fixture["config"].clone();
+            if !case["directives"].is_null() {
+                cfg["locations"][0]["directives"] = case["directives"].clone();
+            }
+            super::super::validation::validate_server_config_with(&cfg, &never).unwrap();
+            let text = render_reverse_proxy_with_dns_and_resolve(
+                &cfg,
+                Some("127.0.0.1:5354".parse().unwrap()),
+                &never,
+            )
+            .unwrap();
+            let start = text.find("    location / {\n").unwrap();
+            let end = start + text[start..].find("\n    }\n").unwrap() + "\n    }\n".len();
+            assert_eq!(&text[start..end], case["location"].as_str().unwrap(), "{name}");
+        }
+    }
+    #[test]
+    fn runtime_dns_names_can_override_each_header_without_nss_or_binding() {
         let mut cfg = config();
         cfg["resolveAtRuntime"] = json!(true);
         let never =
             |_: &str, _| -> Vec<std::net::IpAddr> { panic!("runtime DNS must not call NSS") };
-        let text = render_reverse_proxy_with_dns_and_resolve(
-            &cfg,
-            Some("127.0.0.1:5354".parse().unwrap()),
-            &never,
-        )
-        .unwrap();
-        assert!(text.contains("proxy_set_header X-Real-IP $remote_addr;"));
-        assert!(text.contains("proxy_set_header X-Forwarded-Proto $scheme;"));
+        let render = |cfg: &Value| {
+            render_reverse_proxy_with_dns_and_resolve(
+                cfg, Some("127.0.0.1:5354".parse().unwrap()), &never,
+            )
+            .unwrap()
+        };
+        cfg["locationDirectives"] = json!([
+            {"name":"proxy_set_header","args":["X-Forwarded-Proto","$scheme"]},
+            {"name":"proxy_set_header","args":["x-forwarded-proto","https"]},
+        ]);
+        let text = render(&cfg);
         assert!(text.contains("server mapped.test:8080 resolve;"));
-        for header in ["X-Real-IP", "X-Forwarded-Proto"] {
-            let mut cfg = cfg.clone();
-            cfg["locationDirectives"] =
-                json!([{"name":"proxy_set_header","args":[header,"spoof"]}]);
-            assert!(super::super::validation::validate_server_config_with(&cfg, &never).is_err());
-            let text = render_reverse_proxy_with_dns_and_resolve(
-                &cfg, Some("127.0.0.1:5354".parse().unwrap()), &never,
-            ).unwrap();
-            assert_safe_headers(&text);
-            assert!(!text.contains("proxy_bind"));
-        }
+        assert_eq!(text.matches("proxy_set_header X-Real-IP $remote_addr;").count(), 1);
+        assert_eq!(text.matches("proxy_set_header x-forwarded-proto https;").count(), 1);
+        assert!(!text.contains("X-Forwarded-Proto $scheme"));
+        assert!(!text.contains("proxy_bind"));
+
+        cfg["locationDirectives"].as_array_mut().unwrap().push(
+            json!({"name":"proxy_set_header","args":["X-Real-IP","custom"]}),
+        );
+        let text = render(&cfg);
+        assert_eq!(text.matches("proxy_set_header X-Real-IP custom;").count(), 1);
+        assert_eq!(text.matches("proxy_set_header x-forwarded-proto https;").count(), 1);
+        assert!(!text.contains("X-Real-IP $remote_addr"));
+        assert!(!text.contains("X-Forwarded-Proto $scheme"));
+        assert!(!text.contains("proxy_bind"));
+
         cfg["proxyPass"] = json!("http://mapped.test:9000");
-        let text = render_reverse_proxy_with_dns_and_resolve(
-            &cfg,
-            Some("127.0.0.1:5354".parse().unwrap()),
-            &never,
-        )
-        .unwrap();
+        cfg.as_object_mut().unwrap().remove("locationDirectives");
+        let text = render(&cfg);
         assert!(!text.contains("proxy_set_header X-Real-IP $remote_addr;"));
+        assert!(!text.contains("proxy_set_header X-Forwarded-Proto $scheme;"));
+    }
+    #[test]
+    fn runtime_ip_literal_is_refused_before_emitting_an_upstream_even_if_locally_bound() {
+        let mut cfg = config();
+        cfg["resolveAtRuntime"] = json!(true);
+        let target = "http://192.0.2.10:8080";
+        cfg["proxyPass"] = json!(target);
+        let never = |_: &str, _| -> Vec<std::net::IpAddr> { panic!("IP literals must not call NSS") };
+        let local = |ip: std::net::IpAddr| ip == "192.0.2.10".parse::<std::net::IpAddr>().unwrap();
+        assert!(super::super::self_proxy::binds_admin_target_with(target, true, &never, &local));
+        let error = render_reverse_proxy_context(
+            &cfg, Some("127.0.0.1:5354".parse().unwrap()), &never, &Default::default(), &local,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("고정 DNS 이름"), "{error}");
     }
 }
 

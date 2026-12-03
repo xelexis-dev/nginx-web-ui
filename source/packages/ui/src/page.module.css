@@ -165,6 +165,9 @@
 .heading > .titleRow {
   gap: var(--sp-3);
 }
+.heading > .titleRow[data-info-only] {
+  column-gap: var(--sp-2);
+}
 .description[data-layout="meta"] {
   display: flex;
   flex-wrap: wrap;

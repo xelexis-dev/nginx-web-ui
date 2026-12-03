@@ -26,7 +26,7 @@
 //! Refusals: 400 `validation_failed` + `fieldErrors`, 409 `conflict` + the TS message, 404.
 
 use axum::extract::{Path, Query, Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde_json::Value;
@@ -40,7 +40,7 @@ use crate::auth::rbac::Action;
 use crate::auth::tokens::{self, TokenKind, TokenScope};
 use crate::contracts::{FormInput, FormResult};
 use crate::error::ApiError;
-use crate::http_policy::read_form;
+use crate::http_policy::{form_arity_error, read_control_form};
 use crate::request_context::RequestContext;
 use crate::state::AppState;
 
@@ -215,7 +215,16 @@ pub(super) async fn manager_form(state: &AppState, ctx: &RequestContext, request
     let usage = crate::auth::route_policy::route(request.method().as_str(), request.uri().path()).map_or(Use::SessionOnly, |r|r.usage);
     let actor = require_user(state, request.headers(), ctx, Some(Action::UserManage), TwoFactorGate::Enforce, usage).await?;
     actor.check_origin(request.headers(), ctx)?;
-    Ok((actor, read_form(request).await?))
+    let detailed = actor.is_token();
+    let command = request.uri().path().rsplit('/').next().unwrap_or("").to_owned();
+    let form = read_control_form(request, detailed).await?;
+    if detailed && !form.args.is_empty() {
+        return Err(form_arity_error(
+            ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "잘못된 폼 인자입니다."),
+            &command, &[0], detailed,
+        ));
+    }
+    Ok((actor, form))
 }
 
 pub(super) fn redirect(to: impl Into<String>) -> Json<FormResult> {

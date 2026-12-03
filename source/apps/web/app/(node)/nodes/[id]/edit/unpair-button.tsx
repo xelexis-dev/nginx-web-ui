@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import { Button, Banner, ConfirmDialog } from "@repo/ui";
 import type { ActionState } from "../../../../(app)/nodes/types";
 import { useApiAction } from "@/lib/use-api-action";
+import resourceStyles from "@/components/resource-layout.module.css";
 
 const INITIAL: ActionState = { ok: false };
 
@@ -31,8 +32,9 @@ export function UnpairButton({ id, name }: { id: string; name: string }) {
   useEffect(() => { if (state !== INITIAL) setConfirmOpen(false); }, [state]);
 
   return (
-    <div>
+    <div className={resourceStyles.detailActions}>
       <form
+        className={resourceStyles.actionRow}
         action={formAction}
         ref={formRef}
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
@@ -43,7 +45,7 @@ export function UnpairButton({ id, name }: { id: string; name: string }) {
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="연결 해제"
-        description={`"${name}" 연결을 해제하시겠습니까? 노드의 설정은 그대로 남고, 이 게이트웨이에서만 사라집니다.`} target={name} confirmLabel="연결 해제" pending={pending}
+        description="게이트웨이에서 이 노드를 다시 등록할 때까지 관리할 수 없습니다." target={name} confirmLabel="연결 해제" pending={pending}
         onConfirm={() => { if (formRef.current && !pending) startTransition(() => formAction(new FormData(formRef.current!))); }} />
       {state.error ? (
         <Banner tone="error" role="alert" title={state.error} />

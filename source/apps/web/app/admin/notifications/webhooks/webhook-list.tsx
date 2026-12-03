@@ -1,4 +1,5 @@
-import { formatServerTime } from "@/lib/format-time";
+import type { ReactNode } from "react";
+import { Time, ZoneLabel } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
@@ -33,21 +34,19 @@ function lastResult(row: {
   lastAttemptAt: string | null;
   lastStatus: number | null;
   lastError: string | null;
-}): { text: string; tone: "ok" | "error" | "none" } {
+}, column: readonly (string | null)[]): { text: ReactNode; tone: "ok" | "error" | "none" } {
   if (!row.lastAttemptAt) return { text: "아직 보낸 적 없음", tone: "none" };
-  const when = formatServerTime(new Date(row.lastAttemptAt));
-  if (row.lastError) return { text: `실패 · ${when}`, tone: "error" };
-  return { text: `성공 (HTTP ${row.lastStatus ?? "?"}) · ${when}`, tone: "ok" };
+  const when = <Time value={row.lastAttemptAt} column={column} />;
+  if (row.lastError) return { text: <>실패 · {when}</>, tone: "error" };
+  return { text: <>성공 (HTTP {row.lastStatus ?? "?"}) · {when}</>, tone: "ok" };
 }
 
 export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
+  const attempts = targets.map((target) => target.lastAttemptAt);
   return (
     <section className={layout.page}>
       <PageHeader
         title={<>Webhook</>}
-        info={
-          <>인증서 알림을 Discord·사내 알림 서버 등 HTTP 수신처로 내보냅니다.</>
-        }
         actions={
           <>
             {" "}
@@ -83,7 +82,7 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
               <Th>사건</Th>
               <Th>상태</Th>
               {/* 실제 알림 발송만 기록한다 — 테스트 전송은 여기 남지 않는다(상세 참조). */}
-              <Th>마지막 알림</Th>
+              <Th>마지막 알림<ZoneLabel values={attempts} /></Th>
             </Tr>
           </thead>
           <tbody>
@@ -94,8 +93,7 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
                     description={
                       <>
                         {" "}
-                        등록된 webhook 이 없습니다. Discord 채널이나 사내 알림
-                        서버를 추가해 보세요.{" "}
+                        등록된 webhook이 없습니다.{" "}
                       </>
                     }
                   />
@@ -106,7 +104,7 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
               const events = (
                 Array.isArray(target.events) ? target.events : []
               ) as string[];
-              const result = lastResult(target);
+              const result = lastResult(target, attempts);
               return (
                 <Tr key={target.id}>
                   <Td cell="primary">

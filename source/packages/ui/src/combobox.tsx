@@ -9,8 +9,6 @@ export interface ComboboxOption {
   value: string;
   /** 목록에 보일 텍스트. 생략하면 value 를 그대로 보여준다. */
   label?: string;
-  /** 오른쪽에 흐리게 붙는 한 줄 설명. */
-  hint?: string;
 }
 
 export interface ComboboxProps {
@@ -68,19 +66,13 @@ export function Combobox({
   const listId = useId();
   const optionIdBase = useId();
 
-  // 입력한 문자열로 거른다. 이름뿐 아니라 힌트도 본다 — "클릭재킹"으로
-  // X-Frame-Options 를 찾을 수 있어야 목록이 사전 구실을 한다.
-  //
   // 값이 이미 어떤 옵션과 정확히 같으면 거르지 않고 전부 보여준다. 안 그러면
   // 한 번 고른 뒤 다시 열었을 때 방금 고른 항목 하나만 남아 바꿀 수가 없다.
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase();
     if (q.length === 0) return options;
     if (options.some((o) => (o.label ?? o.value).toLowerCase() === q)) return options;
-    return options.filter((o) => {
-      const label = o.label ?? o.value;
-      return label.toLowerCase().includes(q) || (o.hint?.toLowerCase().includes(q) ?? false);
-    });
+    return options.filter((o) => (o.label ?? o.value).toLowerCase().includes(q));
   }, [options, value]);
 
   useEffect(() => {
@@ -197,7 +189,7 @@ export function Combobox({
         <div className={styles.popover}>
           <ul className={styles.list} role="listbox" id={listId}>
             {filtered.length === 0 ? (
-              <li className={styles.empty}>제안 없음 — 직접 입력하면 그대로 저장됩니다</li>
+              <li className={styles.empty}>제안 없음</li>
             ) : (
               filtered.map((o, i) => {
                 const isEmptyValue = o.value.length === 0;
@@ -219,7 +211,6 @@ export function Combobox({
                     <span className={isEmptyValue ? `${styles.optionName} ${styles.optionEmpty}` : styles.optionName}>
                       {text}
                     </span>
-                    {o.hint ? <span className={styles.optionHint}>{o.hint}</span> : null}
                     {o.value === value ? (
                       <span className={styles.check} aria-hidden>
                         <Icon name="check" size={16} />

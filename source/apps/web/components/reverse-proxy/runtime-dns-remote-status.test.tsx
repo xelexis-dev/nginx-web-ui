@@ -17,9 +17,9 @@ import NewStream from "@/app/(node)/nodes/[id]/stream/new/page";
 import EditStream from "@/app/(node)/nodes/[id]/stream/[streamId]/edit/page";
 import StreamDetail from "@/app/(node)/nodes/[id]/stream/[streamId]/page";
 
-const upstream = { id: "u", name: "pool", servers: ["px-web:3001"], resolveAtRuntime: false };
-const stream = { id: "l", listen: 15555, protocol: "tcp", proxyPass: "px-web:3001", enabled: true, resolveAtRuntime: false };
-const server = { id: "s", serverName: "app.test", listen: 80, enabled: true, upstreamId: null, certificateId: null, config: { proxyPass: "http://px-web:3001", resolveAtRuntime: false } };
+const upstream = { id: "u", name: "pool", servers: ["px-web:3001"], resolveAtRuntime: true };
+const stream = { id: "l", listen: 15555, protocol: "tcp", proxyPass: "px-web:3001", enabled: true, resolveAtRuntime: true };
+const server = { id: "s", serverName: "app.test", listen: 80, enabled: true, upstreamId: null, certificateId: null, config: { proxyPass: "http://px-web:3001", resolveAtRuntime: true } };
 const grouped = { server: { server }, upstreams: { upstreams: [upstream] }, certificates: { certificates: [] } };
 const cases = [
   ["server new", "/reverse-proxy/new", () => NewServer({ params: Promise.resolve({ id: "n" }) }), grouped],
@@ -33,12 +33,15 @@ const cases = [
   ["stream detail", "/stream/l", () => StreamDetail({ params: Promise.resolve({ id: "n", streamId: "l" }) }), { stream }],
 ] as const;
 beforeEach(() => mock.read.mockReset());
-it.each(cases)("%s uses only the target status from its single gateway view", async (_, route, page, data) => {
+it.each(cases)("%s uses only the target status from its single gateway view", async (name, route, page, data) => {
   for (const runtimeDns of [{ available: false, reason: "대상 노드 DNS 포트 충돌" }, { available: true, reason: null }, undefined]) {
     mock.read.mockClear();
     mock.read.mockResolvedValue({ ok: true, node: { id: "n", name: "Node" }, effectiveRole: "editor", data, ...(runtimeDns ? { runtimeDns } : {}) });
     const html = renderToStaticMarkup(await page());
-    if (runtimeDns?.available === false) expect(html).toContain(runtimeDns.reason);
+    if (name === "server new") {
+      expect(html).not.toContain("확인할 수 없");
+      expect(html).not.toContain("대상 노드 DNS 포트 충돌");
+    } else if (runtimeDns?.available === false) expect(html).toContain(runtimeDns.reason);
     else if (!runtimeDns) expect(html).toContain("확인할 수 없");
     else {
       expect(html).not.toContain("확인할 수 없");
