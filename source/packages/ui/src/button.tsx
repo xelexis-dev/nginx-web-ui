@@ -1,5 +1,6 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import styles from "./button.module.css";
+import { Icon } from "./icon";
 
 export type ButtonVariant =
   "primary" | "secondary" | "danger" | "ghost" | "dangerQuiet" | "dangerOutline";
@@ -10,6 +11,13 @@ export interface ButtonProps extends ComponentProps<"button"> {
   variant?: ButtonVariant;
   /** md 32px, sm 28px, lg 40px (auth), xs 24px. */
   size?: ButtonSize;
+  /**
+   * Request in flight: disabled, `aria-busy`, spinner + `pendingLabel`. Passing the prop (even `false`)
+   * stacks the idle and pending labels in one grid cell, so the width never changes between the two.
+   */
+  pending?: boolean;
+  /** 「<동사> 중…」. Without it the pending layer shows the children after the spinner. */
+  pendingLabel?: ReactNode;
 }
 
 /**
@@ -22,19 +30,31 @@ export function Button({
   variant = "primary",
   size = "md",
   className,
+  pending,
+  pendingLabel,
+  children,
   ...rest
 }: ButtonProps) {
   return (
     <button
       {...rest}
+      disabled={pending || rest.disabled}
+      aria-busy={pending || rest["aria-busy"]}
       className={buttonClassName({ variant, size, className })}
-    />
+    >
+      {pending === undefined ? children : (
+        <span className={styles.stack} data-pending={pending || undefined}>
+          <span className={styles.layer}>{children}</span>
+          <span className={styles.layer}><Icon name="loaderCircle" />{pendingLabel ?? children}</span>
+        </span>
+      )}
+    </button>
   );
 }
 
 export interface IconButtonProps extends Omit<
   ButtonProps,
-  "aria-label" | "aria-labelledby"
+  "aria-label" | "aria-labelledby" | "pending" | "pendingLabel"
 > {
   /** 아이콘만 표시하므로 동작을 설명하는 접근성 이름이 필수다. */
   label: string;

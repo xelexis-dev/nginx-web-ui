@@ -45,7 +45,7 @@
   margin: 0;
   letter-spacing: var(--ls-snug);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-lg);
   overflow-wrap: anywhere;
 }
@@ -93,12 +93,12 @@
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: var(--text-3);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .target strong {
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   overflow-wrap: anywhere;
 }
 @media (max-width: 768px) {

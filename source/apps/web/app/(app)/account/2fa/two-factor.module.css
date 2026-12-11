@@ -41,31 +41,22 @@
   gap: var(--gap-card-group);
 }
 
-.warn {
-  margin: 0;
-  font-size: var(--fs-md);
-  line-height: var(--lh-sm);
-  color: var(--text-1);
-}
-
 .doneAction {
   align-self: flex-start;
   margin-top: var(--sp-2);
 }
 
-/* The TXT save and what it last did. */
-.saveRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-}
-
+/* What the pane-head 「파일로 받기」 last did; out of the flex gap while empty. */
 .saveNote {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   overflow-wrap: anywhere;
+}
+
+.saveNote:empty {
+  position: absolute;
 }
 
 .form {

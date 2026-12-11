@@ -72,27 +72,23 @@ export default async function NodeLayout({
         crumbs={crumbs}
         contentHeader={
           <>
-            <div className={shellStyles.nodeContextBand}>
-              <div className={shellStyles.shellColumn}>
-                <ContextBar
-                  name={node.name}
-                  offline={!shellData.available}
-                  status={
-                    shellData.available ? (
-                      <NodeStatusBadge
-                        status={node.lastStatus}
-                        version={shellData.nodeVersion ?? node.lastVersion}
-                      />
-                    ) : (
-                      <StatusBadge tone="error" size="sm">
-                        조회할 수 없음
-                      </StatusBadge>
-                    )
-                  }
-                  renderLink={(link) => <Link {...link} />}
-                />
-              </div>
-            </div>
+            <ContextBar
+              name={node.name}
+              offline={!shellData.available}
+              status={
+                shellData.available ? (
+                  <NodeStatusBadge status={node.lastStatus} />
+                ) : (
+                  <StatusBadge tone="error" size="sm">
+                    응답 없음
+                  </StatusBadge>
+                )
+              }
+              facts={shellData.available && (shellData.nodeVersion ?? node.lastVersion)
+                ? `v${shellData.nodeVersion ?? node.lastVersion}`
+                : undefined}
+              renderLink={(link) => <Link {...link} />}
+            />
             <div className={shellStyles.shellColumn}>
               <OperationsSectionNav
                 items={nodeNavCategories(id).flatMap((group) => group.items)}

@@ -225,20 +225,12 @@ export function ApplyDialog({
             <Button
               type="submit"
               form={id}
-              disabled={pending}
-              aria-busy={pending}
+              pending={pending}
+              pendingLabel="적용 중…"
               title={label}
               className={styles.submit}
             >
-              <span className={styles.submitLabel} data-pending={pending}>
-                {label}
-              </span>
-              {pending ? (
-                <span className={styles.busy}>
-                  <span className={styles.spinner} aria-hidden />
-                  적용 중
-                </span>
-              ) : null}
+              <span className={styles.submitLabel}>{label}</span>
             </Button>
           </>
         ) : (

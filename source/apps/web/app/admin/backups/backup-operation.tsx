@@ -233,9 +233,9 @@ export function BackupOperation({ command, options, back, title, description, ar
               <FormBar>
                 <Link className={buttonClassName({ variant: "secondary" })} href={back}>취소</Link>
                 {!protectedReason && hasFactor && <Button variant={destructive ? "danger" : "primary"} type={hasLocalFactor ? "submit" : "button"}
-                  aria-busy={pending || !!request} disabled={pending || !!request || !ready || refreshRequired || (!hasLocalFactor && !passkeySupported)}
+                  pending={pending || !!request} pendingLabel="처리 중…" disabled={!ready || refreshRequired || (!hasLocalFactor && !passkeySupported)}
                   onClick={hasLocalFactor ? undefined : () => void authenticate("passkey")}>
-                  {request ? "처리 중…" : hasLocalFactor ? <>{command.action === "download" && <Icon name="download" />}{LABEL[command.action]}</> : "패스키로 확인"}
+                  {hasLocalFactor ? <>{command.action === "download" && <Icon name="download" />}{LABEL[command.action]}</> : "패스키로 확인"}
                 </Button>}
               </FormBar>
             </FormStack>

@@ -2274,7 +2274,7 @@ export interface paths {
         put?: never;
         /**
          * nodes.updateNode
-         * @description Browser workflow only. User API tokens cannot call this action. Connection management requires a signed-in administrator. Explicit browser command. Origin is required even for anonymous setup/login. Roles, MFA, ownership and field rules are enforced by the API. Unknown form fields are ignored. redirectTo, if present, is a local UI path.
+         * @description Browser workflow only. User API tokens cannot call this action. Connection management requires a signed-in administrator. Explicit browser command. Origin is required even for anonymous setup/login. Roles, MFA, ownership and field rules are enforced by the API. Unknown form fields are ignored. redirectTo, if present, is a local UI path. To change the URL scheme, host or effective port, unpair the node and pair it again at the new address.
          */
         post: operations["form_nodes_updateNode"];
         delete?: never;
@@ -4048,6 +4048,7 @@ export interface components {
             pending: {
                 secret: string;
                 otpauthUri: string;
+                hasPassword: boolean;
             };
             /** @description The current session must prove the locally enrolled second factor before using protected APIs. */
             verificationRequired: boolean;
@@ -6721,7 +6722,15 @@ export interface operations {
             401: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
-            409: components["responses"]["ApiError"];
+            /** @description Password change refused because the account has no password, the login must be repeated to verify two-factor authentication, or the account or session changed before the password could be saved. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             413: components["responses"]["ApiError"];
             415: components["responses"]["ApiError"];
             422: components["responses"]["ApiError"];
@@ -6792,6 +6801,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -6801,6 +6812,8 @@ export interface operations {
                     [key: string]: string | string[];
                 };
                 "application/x-www-form-urlencoded": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -6821,14 +6834,17 @@ export interface operations {
                     "application/json": components["schemas"]["FormResult"];
                 };
             };
+            /** @description Invalid form fields, including a missing or incorrect current password. */
             400: components["responses"]["ApiError"];
             401: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
+            /** @description Action refused, including when a password-less account has no sign-in in the last 10 minutes. */
             409: components["responses"]["ApiError"];
             413: components["responses"]["ApiError"];
             415: components["responses"]["ApiError"];
             422: components["responses"]["ApiError"];
+            /** @description Too many incorrect current-password attempts. */
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
@@ -6896,6 +6912,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -6905,6 +6923,8 @@ export interface operations {
                     [key: string]: string | string[];
                 };
                 "application/x-www-form-urlencoded": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -6925,14 +6945,17 @@ export interface operations {
                     "application/json": components["schemas"]["FormResult"];
                 };
             };
+            /** @description Invalid form fields, including a missing or incorrect current password. */
             400: components["responses"]["ApiError"];
             401: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
+            /** @description Action refused, including when a password-less account has no sign-in in the last 10 minutes. */
             409: components["responses"]["ApiError"];
             413: components["responses"]["ApiError"];
             415: components["responses"]["ApiError"];
             422: components["responses"]["ApiError"];
+            /** @description Too many incorrect current-password attempts. */
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
@@ -6948,6 +6971,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -6957,6 +6982,8 @@ export interface operations {
                     [key: string]: string | string[];
                 };
                 "application/x-www-form-urlencoded": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -6977,14 +7004,17 @@ export interface operations {
                     "application/json": components["schemas"]["FormResult"];
                 };
             };
+            /** @description Invalid form fields, including a missing or incorrect current password. */
             400: components["responses"]["ApiError"];
             401: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
+            /** @description Action refused, including when a password-less account has no sign-in in the last 10 minutes. */
             409: components["responses"]["ApiError"];
             413: components["responses"]["ApiError"];
             415: components["responses"]["ApiError"];
             422: components["responses"]["ApiError"];
+            /** @description Too many incorrect current-password attempts. */
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
@@ -8036,6 +8066,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -8045,6 +8077,8 @@ export interface operations {
                     [key: string]: string | string[];
                 };
                 "application/x-www-form-urlencoded": {
+                    /** @description Required for an account with a password; omit for a password-less account. */
+                    currentPassword?: string;
                     /**
                      * @description JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.
                      * @default []
@@ -8065,14 +8099,17 @@ export interface operations {
                     "application/json": components["schemas"]["FormResult"];
                 };
             };
+            /** @description Invalid form fields, including a missing or incorrect current password. */
             400: components["responses"]["ApiError"];
             401: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
+            /** @description Action refused, including when a password-less account has no sign-in in the last 10 minutes. */
             409: components["responses"]["ApiError"];
             413: components["responses"]["ApiError"];
             415: components["responses"]["ApiError"];
             422: components["responses"]["ApiError"];
+            /** @description Too many incorrect current-password attempts. */
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];

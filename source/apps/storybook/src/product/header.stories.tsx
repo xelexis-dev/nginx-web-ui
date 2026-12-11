@@ -137,7 +137,11 @@ export const LongNotifications: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "알림" }));
+    // A-26: the count is plain text after the bell; the button's name carries it.
+    const bell = canvas.getByRole("button", { name: "알림 2건" });
+    await expect(bell).toHaveTextContent("2");
+    await expect(bell.querySelector("[data-tag]")).toBeNull();
+    await userEvent.click(bell);
     const menu = canvas.getByRole("menu");
     await waitFor(() =>
       expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth),
@@ -360,14 +364,10 @@ function ShellHarness({
           contentHeader={
             node ? (
               <>
-                <div className={shellStyles.nodeContextBand}>
-                  <div className={shellStyles.shellColumn}>
-                    <ContextBar
-                      name={node.name}
-                      status={<StatusBadge tone="success">연결됨</StatusBadge>}
-                    />
-                  </div>
-                </div>
+                <ContextBar
+                  name={node.name}
+                  status={<StatusBadge tone="success" size="sm">응답함</StatusBadge>}
+                />
                 <div className={shellStyles.shellColumn}>
                   <SectionNav
                     groups={nodeNavCategories(node.id)}

@@ -164,7 +164,7 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
       <FormStack>
         <Card
           id="node-connection"
-          title="노드 연결"
+          title="노드"
           errorCount={
             Object.keys(state.fieldErrors ?? {}).filter(
               (key) => key !== "token",
@@ -292,8 +292,8 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
         >
           취소
         </Link>
-        <Button type="submit" disabled={pending}>
-          {pending ? "연결하는 중..." : "노드 연결"}
+        <Button type="submit" pending={pending} pendingLabel="연결 중…">
+          노드 연결
         </Button>
       </FormBar>
     </form>

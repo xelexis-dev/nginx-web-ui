@@ -160,7 +160,14 @@ export const Many: Story = {
       value: `X-Header-${i}`,
     })),
   },
-  play: Open.play,
+  play: async (context) => {
+    await Open.play!(context);
+    // C-24: the scrollable list is not a tab stop; Tab leaves the input for the next control.
+    const listbox = within(context.canvasElement).getByRole("listbox");
+    await expect(listbox).toHaveAttribute("tabindex", "-1");
+    await userEvent.tab();
+    await expect(listbox).not.toHaveFocus();
+  },
 };
 export const NoOptions: Story = { args: { options: [] }, play: Open.play };
 export const LongKorean: Story = {
@@ -191,8 +198,9 @@ export const KeyboardAndFreeText: Story = {
     await userEvent.keyboard("{Escape}");
     await expect(input).toHaveValue("X-Custom");
     await userEvent.clear(input);
-    await userEvent.type(input, "클라이언트");
-    await expect(c.getAllByRole("option")).toHaveLength(1);
+    // Filters by the shown name (the old 「클라이언트」 matched a hint field that no longer exists).
+    await userEvent.type(input, "Forwarded-F");
+    await expect(await c.findAllByRole("option")).toHaveLength(1);
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await expect(input).toHaveValue("X-Forwarded-For");
     await expect(input).toHaveFocus();

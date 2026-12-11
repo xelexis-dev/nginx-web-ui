@@ -159,11 +159,11 @@ export function SummaryRail({
       </Link>
       <Button
         type="submit"
-        disabled={pending}
-        aria-busy={pending || undefined}
         onClick={close}
+        pending={pending}
+        pendingLabel="저장 중…"
       >
-        {pending ? "저장 중..." : submitLabel}
+        {submitLabel}
       </Button>
     </div>
   );

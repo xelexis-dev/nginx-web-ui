@@ -15,6 +15,7 @@
   padding: 0;
   list-style: none;
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-2);
 }
 
@@ -94,6 +95,7 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-1);
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-1);
   pointer-events: none;
   white-space: nowrap;

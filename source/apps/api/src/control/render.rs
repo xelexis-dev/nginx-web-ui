@@ -1563,7 +1563,7 @@ mod admin_alias_tests {
             let mut config = config.clone(); config.certs_dir = cert_root.into();
             let dns = crate::dns_guard::Descriptor::unavailable(&config.target_dns, "fixture");
             let outcome = super::super::model_render::render_with_context(&config, &data, &[], &super::super::model_render::RenderContext {
-                runtime_dns: &dns, resolve: &|_, _| vec![], is_local_addr: &super::super::internal_targets::is_local_addr,
+                runtime_dns: &dns, target_lookup: super::super::internal_targets::TargetLookup::Static(&|_, _| Vec::new()), is_local_addr: &super::super::internal_targets::is_local_addr,
             });
             assert!(outcome.skipped.is_empty(), "{:?}", outcome.skipped);
             assert_safe_headers(&String::from_utf8_lossy(&outcome.rendered.conf["server-admin.conf"]));

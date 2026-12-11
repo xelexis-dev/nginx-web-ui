@@ -36,7 +36,6 @@ export function TwoFactorScreen({ state }: { state: TwoFactorScreenState }) {
           <Field
             label="인증 앱의 6자리 코드"
             htmlFor="totp"
-            hint="숫자 6자리"
             describedBy={wrongCode ? ERROR_ID : undefined}
           >
             <SixDigitCodeInput

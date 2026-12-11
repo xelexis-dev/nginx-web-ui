@@ -327,22 +327,35 @@ pub const TX_COOKIE_PLAIN: &str = "nwui-oauth-tx";
 pub const TX_COOKIE_SECURE: &str = "__Host-nwui-oauth-tx";
 pub const CALLBACK_PATH: &str = "/api/auth/callback";
 
+struct LinkBinding {
+    user_id: String,
+    session_id: String,
+    session_version: i32,
+    password_hash: Option<String>,
+}
+
+struct PendingTransaction {
+    id: String,
+    expires_at: i64,
+    link: Option<LinkBinding>,
+}
+
 /// Like pending MFA, pending OIDC requests are bounded and lost on API restart.
 #[derive(Default)]
-pub struct PendingTransactions(std::sync::Mutex<std::collections::VecDeque<(String, i64)>>);
+pub struct PendingTransactions(std::sync::Mutex<std::collections::VecDeque<PendingTransaction>>);
 
 impl PendingTransactions {
-    fn insert(&self, id: String, now: i64) {
+    fn insert(&self, id: String, now: i64, link: Option<LinkBinding>) {
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        pending.retain(|(key, expiry)| *expiry > now && key != &id);
+        pending.retain(|entry| entry.expires_at > now && entry.id != id);
         if pending.len() >= 10_000 { pending.pop_front(); }
-        pending.push_back((id, now + TX_TTL_SECS));
+        pending.push_back(PendingTransaction { id, expires_at: now + TX_TTL_SECS, link });
     }
 
-    fn consume(&self, id: &str, now: i64) -> bool {
+    fn consume(&self, id: &str, now: i64) -> Option<PendingTransaction> {
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        pending.iter().position(|(key, _)| key == id)
-            .and_then(|index| pending.remove(index)).is_some_and(|(_, expiry)| expiry > now)
+        let index = pending.iter().position(|entry| entry.id == id)?;
+        pending.remove(index).filter(|entry| entry.expires_at > now)
     }
 }
 
@@ -485,8 +498,13 @@ enum SignIn {
 }
 
 // Bind the verified identity to the still-current issuer while its link is resolved or written.
-async fn lock_verified_issuer(tx: &tokio_postgres::Transaction<'_>, provider: &str, issuer: &str) -> Result<(), ApiError> {
-    let current = tx.query_opt("SELECT issuer FROM oauth_providers WHERE id=$1 AND enabled FOR SHARE", &[&provider]).await.map_err(db_error)?;
+async fn lock_verified_issuer(tx: &tokio_postgres::Transaction<'_>, provider: &str, issuer: &str, nowait: bool) -> Result<(), ApiError> {
+    let sql = if nowait {
+        "SELECT issuer FROM oauth_providers WHERE id=$1 AND enabled FOR SHARE NOWAIT"
+    } else {
+        "SELECT issuer FROM oauth_providers WHERE id=$1 AND enabled FOR SHARE"
+    };
+    let current = tx.query_opt(sql, &[&provider]).await.map_err(db_error)?;
     if !current.is_some_and(|row| row.get::<_, &str>(0) == issuer) {
         return Err(ApiError::new(StatusCode::CONFLICT, "provider_changed", "로그인 서버 설정이 바뀌었습니다. 다시 시도하세요."));
     }
@@ -500,7 +518,7 @@ async fn sign_in_identity(state: &AppState, provider: &str, issuer: &str, identi
     for _ in 0..2 {
         let mut client = state.db.get().await.map_err(db_error)?;
         let tx = client.transaction().await.map_err(db_error)?;
-        lock_verified_issuer(&tx, provider, issuer).await?;
+        lock_verified_issuer(&tx, provider, issuer, false).await?;
         let row = tx
             .query_opt(
                 "SELECT u.id, u.email, u.role::text AS role, u.session_version, u.totp_enabled, u.enabled, u.approved \
@@ -571,10 +589,17 @@ enum Link {
 }
 
 /// `linkOAuthAccount`: linking what is already mine is harmless; someone else's is refused.
-async fn link_identity(state: &AppState, user_id: &str, provider: &str, issuer: &str, identity: &IdentityClaims, ctx: &RequestContext) -> Result<Link, ApiError> {
+async fn link_identity(state: &AppState, binding: &LinkBinding, mfa_verified: bool, provider: &str, issuer: &str, identity: &IdentityClaims, ctx: &RequestContext) -> Result<Link, ApiError> {
+    let user_id = binding.user_id.as_str();
     let mut client = state.db.get().await.map_err(db_error)?;
     let tx = client.transaction().await.map_err(db_error)?;
-    lock_verified_issuer(&tx, provider, issuer).await?;
+    let row = tx.query_opt(
+        "SELECT session_version, password_hash, enabled, approved, totp_enabled FROM users WHERE id=$1 FOR NO KEY UPDATE",
+        &[&user_id],
+    ).await.map_err(db_error)?.ok_or_else(ApiError::unauthorized)?;
+    super::passkey_routes::same_account(&row, binding.session_version, binding.password_hash.as_deref(), mfa_verified)?;
+    // Waiting for a provider writer here could deadlock with an admin deleting a user.
+    lock_verified_issuer(&tx, provider, issuer, true).await?;
     let inserted = tx
         .execute(
             "INSERT INTO oauth_accounts (provider_id, subject, user_id, display_name, email, email_verified) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
@@ -668,7 +693,7 @@ fn append_cookies(mut response: Response, cookies: &[String]) -> Response {
 
 /// Starts an authorization request: `{redirectTo: <absolute provider URL>}` + the transaction
 /// cookie. The browser must navigate there (a cross-origin full navigation).
-async fn begin(state: &AppState, transport: &dyn OidcTransport, ctx: &RequestContext, provider_id: &str, link_user_id: Option<String>) -> Result<Response, ApiError> {
+async fn begin(state: &AppState, transport: &dyn OidcTransport, ctx: &RequestContext, provider_id: &str, link: Option<LinkBinding>) -> Result<Response, ApiError> {
     let provider = load_provider(state, provider_id).await?.ok_or_else(ApiError::not_found)?;
     // Callers may be unauthenticated: they learn that the provider failed, not what it or the
     // network said (error strings, the issuer it announced). The detail goes to the server log.
@@ -683,13 +708,13 @@ async fn begin(state: &AppState, transport: &dyn OidcTransport, ctx: &RequestCon
         nonce: random_token(),
         verifier: random_token(),
         redirect_uri: redirect_uri(state, ctx, &provider.id).await?,
-        link_user_id,
+        link_user_id: link.as_ref().map(|binding| binding.user_id.clone()),
     };
     let to = authorization_url(&discovery, &provider, &tx).map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "upstream_failed", "인증 주소가 올바르지 않습니다."))?;
     let secret = state.config.auth_secrets.first().ok_or_else(ApiError::internal)?;
     let now = now_unix_ms() / 1000;
     let sealed = session::encode(&tx.claims(), secret, tx_cookie_name(ctx.secure), now, TX_TTL_SECS).map_err(|_| ApiError::internal())?;
-    state.runtime.pending_oidc.insert(tx.state.clone(), now);
+    state.runtime.pending_oidc.insert(tx.state.clone(), now, link);
     let body = FormResult { redirect_to: Some(to), ..FormResult::default() };
     Ok(append_cookies(Json(body).into_response(), &[tx_cookie(ctx.secure, &sealed, TX_TTL_SECS)]))
 }
@@ -707,9 +732,14 @@ async fn sign_in_start(State(state): State<AppState>, Extension(transport): Exte
 /// `startLink`: the signed-in (and 2FA-satisfied) user links another login method.
 async fn link_start(State(state): State<AppState>, Extension(transport): Extension<Transport>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Response, ApiError> {
     let actor = require_user(&state, request.headers(), &ctx, None, TwoFactorGate::Enforce, crate::auth::principal::Use::SessionOnly).await?.into_session()?;
+    let session_id = super::principal::session_claims(&state, request.headers(), &ctx, now_unix_ms() / 1000)
+        .and_then(|claims| session::session_id(&claims).map(str::to_owned))
+        .ok_or_else(ApiError::unauthorized)?;
     let form = read_form(request).await?;
+    let password_hash = super::account::prove_sensitive_action(&state, &actor, form.get("currentPassword")).await?;
     let provider = crate::crypto::js_trim(form.get("providerId").unwrap_or(""));
-    begin(&state, &*transport, &ctx, provider, Some(actor.user_id)).await
+    let link = LinkBinding { user_id: actor.user_id, session_id, session_version: actor.session_version, password_hash };
+    begin(&state, &*transport, &ctx, provider, Some(link)).await
 }
 
 async fn unlink_route(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
@@ -755,11 +785,13 @@ async fn callback(
         .into_iter()
         .find(|(cookie, _)| cookie == name)
         .and_then(|(_, value)| session::decode(&value, &secrets, name, now).ok())
-        .and_then(|claims| Transaction::from_claims(&claims))
-        .filter(|tx| state.runtime.pending_oidc.consume(&tx.state, now))
-        .filter(|tx| tx.provider == id);
+        .and_then(|claims| Transaction::from_claims(&claims));
     let Some(tx) = tx else { return found(LOGIN_FAILED, &[clear]) };
     let failed = if tx.link_user_id.is_some() { LINK_FAILED } else { LOGIN_FAILED };
+    let Some(PendingTransaction { link, .. }) = state.runtime.pending_oidc.consume(&tx.state, now) else { return found(failed, &[clear]) };
+    if tx.provider != id || tx.link_user_id.as_deref() != link.as_ref().map(|binding| binding.user_id.as_str()) {
+        return found(failed, &[clear]);
+    }
 
     // RFC 6749 §4.1.2.1: the provider refused (the user cancelled, usually).
     if query.error.is_some() {
@@ -779,13 +811,19 @@ async fn callback(
     .await;
     let Some((identity, verified_issuer)) = outcome else { return found(failed, &[clear]) };
 
-    if let Some(user_id) = &tx.link_user_id {
-        // The link is for the user who started it, who must still be the one signed in here.
-        let current = super::principal::authenticate_session(&state, &headers, &ctx, now).await.ok().flatten();
-        if current.as_ref().map(|p| p.user_id.as_str()) != Some(user_id.as_str()) {
+    if let Some(binding) = link {
+        let Some(current) = super::principal::authenticate_session(&state, &headers, &ctx, now).await.ok().flatten() else {
+            return found(LINK_FAILED, &[clear]);
+        };
+        let claims = super::principal::session_claims(&state, &headers, &ctx, now);
+        if current.user_id != binding.user_id
+            || current.session_version != binding.session_version
+            || claims.as_ref().and_then(session::session_id) != Some(binding.session_id.as_str())
+            || (current.totp_enabled && !current.mfa_verified)
+        {
             return found(LINK_FAILED, &[clear]);
         }
-        return match link_identity(&state, user_id, &id, &verified_issuer, &identity, &ctx).await {
+        return match link_identity(&state, &binding, current.mfa_verified, &id, &verified_issuer, &identity, &ctx).await {
             Ok(Link::Linked) => found("/account/linked-logins?linked=1", &[clear]),
             Ok(Link::OwnedByOther) => found(LINK_TAKEN, &[clear]),
             Err(_) => found(LINK_FAILED, &[clear]),
@@ -997,40 +1035,40 @@ mod q3_transaction_tests {
     #[test]
     fn issued_transactions_expire_are_bounded_and_are_consumed_once() {
         let pending = Arc::new(PendingTransactions::default());
-        pending.insert("expired".into(), 0);
-        assert!(!pending.consume("expired", TX_TTL_SECS));
-        pending.insert("once".into(), 10);
+        pending.insert("expired".into(), 0, None);
+        assert!(pending.consume("expired", TX_TTL_SECS).is_none());
+        pending.insert("once".into(), 10, None);
         let workers: Vec<_> = (0..8).map(|_| {
             let pending = pending.clone();
-            std::thread::spawn(move || pending.consume("once", 11) as usize)
+            std::thread::spawn(move || usize::from(pending.consume("once", 11).is_some()))
         }).collect();
         assert_eq!(workers.into_iter().map(|worker| worker.join().unwrap()).sum::<usize>(), 1);
-        for n in 0..10_000 { pending.insert(n.to_string(), 20); }
-        pending.insert("overflow".into(), 20);
-        assert!(pending.consume("overflow", 20));
-        assert!(!pending.consume("0", 20));
-        pending.insert("after-expiry".into(), 20 + TX_TTL_SECS);
-        assert!(!PendingTransactions::default().consume("after-expiry", 20 + TX_TTL_SECS));
+        for n in 0..10_000 { pending.insert(n.to_string(), 20, None); }
+        pending.insert("overflow".into(), 20, None);
+        assert!(pending.consume("overflow", 20).is_some());
+        assert!(pending.consume("0", 20).is_none());
+        pending.insert("after-expiry".into(), 20 + TX_TTL_SECS, None);
+        assert!(PendingTransactions::default().consume("after-expiry", 20 + TX_TTL_SECS).is_none());
     }
     #[test]
     fn q3r1_bound_evicts_oldest_without_rejecting_a_new_login() {
         let pending = PendingTransactions::default();
-        for n in 0..10_000 { pending.insert(n.to_string(), 20); }
-        pending.insert("new".into(), 20);
-        assert!(pending.consume("new", 21));
-        assert!(!pending.consume("0", 21));
-        assert!(pending.consume("1", 21));
+        for n in 0..10_000 { pending.insert(n.to_string(), 20, None); }
+        pending.insert("new".into(), 20, None);
+        assert!(pending.consume("new", 21).is_some());
+        assert!(pending.consume("0", 21).is_none());
+        assert!(pending.consume("1", 21).is_some());
     }
 
     #[test]
     fn expired_transactions_leave_room_before_a_live_oldest_request_is_evicted() {
         let pending = PendingTransactions::default();
-        pending.insert("expired".into(), 0);
-        for n in 1..10_000 { pending.insert(n.to_string(), 1); }
-        pending.insert("new".into(), TX_TTL_SECS);
-        assert!(!pending.consume("expired", TX_TTL_SECS));
-        assert!(pending.consume("1", TX_TTL_SECS));
-        assert!(pending.consume("new", TX_TTL_SECS));
+        pending.insert("expired".into(), 0, None);
+        for n in 1..10_000 { pending.insert(n.to_string(), 1, None); }
+        pending.insert("new".into(), TX_TTL_SECS, None);
+        assert!(pending.consume("expired", TX_TTL_SECS).is_none());
+        assert!(pending.consume("1", TX_TTL_SECS).is_some());
+        assert!(pending.consume("new", TX_TTL_SECS).is_some());
     }
 
 }

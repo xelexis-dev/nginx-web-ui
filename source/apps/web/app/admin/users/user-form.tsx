@@ -56,7 +56,7 @@ export function UserForm() {
       <FormStack>
         <Card
           id="admin-user-create"
-          title={<>새 사용자</>}
+          title={<>사용자</>}
           errorCount={
             Object.values({
               ...state.fieldErrors,
@@ -82,8 +82,9 @@ export function UserForm() {
             </Field>
 
             <Field
-              label="비밀번호 (8자 이상, 영문·숫자 포함)"
+              label="비밀번호"
               htmlFor="user-password"
+              hint="8자 이상, 영문·숫자 포함"
               error={state.fieldErrors?.password}
             >
               <TextInput
@@ -145,8 +146,8 @@ export function UserForm() {
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            {pending ? "생성 중..." : "생성"}
+          <Button type="submit" pending={pending} pendingLabel="저장 중…">
+            저장
           </Button>
         </FormBar>
       </FormStack>

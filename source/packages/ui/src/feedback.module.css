@@ -54,7 +54,7 @@
   margin: 0;
   color: var(--text-1);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .bannerText {
@@ -158,7 +158,7 @@
   margin: 0;
   line-height: var(--lh-md);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .paneDescription {
@@ -198,7 +198,7 @@
   margin: 0;
   padding: var(--sp-3) var(--pad-panel);
   color: var(--danger-text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 @media (min-width: 1024px) {
@@ -258,7 +258,7 @@
 }
 
 .banner[data-inline] :is(.bannerTitle, .bannerText) {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--text-1);
 }
 .pane[data-variant="secret"] .code {

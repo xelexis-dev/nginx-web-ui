@@ -1,5 +1,4 @@
 import layout from "@/components/page-layout.module.css";
-import { PageHeader } from "@repo/ui";
 import { MetricsView } from "@/components/metrics/metrics-view";
 import { readPageView } from "@/lib/api-page";
 import type { RangeKey } from "@/lib/metrics-view";
@@ -22,11 +21,7 @@ export default async function MetricsPage({
 
   return (
     <section className={layout.page}>
-      <PageHeader
-        title={<>접속 지표</>}
-      />
-
-      <MetricsView initialRange={initialRange} dataPath="/api/ui/v1/metrics" />
+      <MetricsView title="접속 지표" initialRange={initialRange} dataPath="/api/ui/v1/metrics" />
     </section>
   );
 }

@@ -20,14 +20,14 @@
   padding: 0 var(--ctl-x);
   line-height: var(--lh-md);
   background: var(--bg-input);
-  border: 1px solid var(--border-control);
+  border: var(--bw) solid var(--border-control);
   border-radius: var(--r-2);
   color: var(--text-1);
   font-size: var(--fs-md);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-2) var(--ease-out);
+  transition: var(--t-ctl);
 }
 
 .trigger:hover:not(:disabled) {
@@ -36,14 +36,14 @@
 
 .trigger:focus-visible {
   border-color: var(--focus);
-  outline: 1px solid var(--focus);
+  outline: var(--bw) solid var(--focus);
   outline-offset: 0;
 }
 
 /* Disabled reads as disabled without fading the text to near-invisible. */
 .trigger:disabled {
   background: var(--bg-disabled);
-  border-color: var(--line-strong);
+  border-color: var(--line);
   color: var(--text-disabled);
   cursor: not-allowed;
 }
@@ -98,11 +98,11 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  min-width: min(240px, 100%);
-  max-height: 320px;
+  min-width: min(var(--size-pop-min), 100%);
+  max-height: var(--size-pop-max-h);
   padding: var(--pad-popover);
   background: var(--bg-raised);
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-1);
 }
@@ -113,7 +113,7 @@
   min-height: var(--size-ctl-sm);
   padding: 0 var(--sp-3);
   background: var(--bg-input);
-  border: 1px solid var(--border-control);
+  border: var(--bw) solid var(--border-control);
   border-radius: var(--r-2);
   color: var(--text-1);
   font-size: var(--fs-md);
@@ -122,7 +122,7 @@
 
 .search:focus-visible {
   border-color: var(--focus);
-  outline: 1px solid var(--focus);
+  outline: var(--bw) solid var(--focus);
   outline-offset: 0;
 }
 
@@ -154,15 +154,14 @@
   cursor: pointer;
 }
 
-/* The keyboard/pointer position. --bg-hover is visible on the elevated popover in both
-   themes (--bg-canvas was nearly identical to it in light). */
-.optionActive,
-[aria-selected="true"] > .option {
+/* The keyboard/pointer position only; the selected option is the check and 500. --bg-hover is
+   visible on the elevated popover in both themes (--bg-canvas was nearly identical to it in light). */
+.optionActive {
   background: var(--bg-hover);
 }
 
 [aria-selected="true"] .optionLabel {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .optionLabel {
@@ -179,11 +178,14 @@
   font-size: var(--fs-sm);
 }
 
+/* No results sits in an option row: 6 x 8 inset, 13/20, 32 high. */
 .empty {
-  padding: var(--sp-3);
+  box-sizing: border-box;
+  min-height: var(--size-ctl);
+  padding: var(--sp-1-5) var(--sp-2);
   color: var(--text-2);
-  font-size: var(--fs-md);
-  text-align: center;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

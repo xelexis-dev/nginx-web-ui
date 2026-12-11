@@ -82,10 +82,12 @@ describe("account and settings SSR API boundary", () => {
       pending: {
         secret: "APISECRET",
         otpauthUri: "otpauth://totp/test?secret=APISECRET",
+        hasPassword: true,
       },
     });
     const { default: Page } = await import("../app/(app)/account/2fa/page");
     expect(renderToStaticMarkup(await Page())).toContain("Enroll APISECRET");
+    expect(read).toHaveBeenCalledExactlyOnceWith("/api/ui/v1/account/2fa");
     expect(qr).toHaveBeenCalledWith("otpauth://totp/test?secret=APISECRET", {
       margin: 1,
       width: 220,
@@ -101,7 +103,7 @@ describe("account and settings SSR API boundary", () => {
       .mockResolvedValueOnce({ hasPassword: true });
     const { default: Page } = await import("../app/(app)/account/2fa/page");
     const html = renderToStaticMarkup(await Page());
-    expect(html).toContain("2FA 관리");
+    expect(html).toContain("2단계 인증");
     expect(html).toContain('href="/account/2fa/disable"');
     expect(html).not.toContain("Disable form");
     expect(qr).not.toHaveBeenCalled();

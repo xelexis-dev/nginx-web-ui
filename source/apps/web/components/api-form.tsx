@@ -4,6 +4,7 @@ import { useActionState, type ComponentProps } from "react";
 import { Banner } from "@repo/ui";
 import type { ActionRef } from "@repo/contracts";
 import { useApiAction } from "@/lib/use-api-action";
+import styles from "./api-form.module.css";
 
 interface FormState {
   ok: boolean;
@@ -34,12 +35,9 @@ export function ApiForm({
     >
       {children}
       {state.error ? (
-        <Banner
-          tone="error"
-          role="alert"
-          title={state.error}
-          style={{ marginBlock: "var(--sp-2)" }}
-        />
+        <div className={styles.error}>
+          <Banner tone="error" role="alert" title={state.error} />
+        </div>
       ) : null}
     </form>
   );

@@ -6,14 +6,14 @@
 }
 .banner {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: flex-start;
   box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
-  padding: var(--sp-1) var(--page-x);
-  gap: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--warning-line);
+  min-height: var(--size-ctl-lg);
+  /* One row: the text shrinks and wraps; the icon, text and buttons align to the first line (28 high). */
+  padding: var(--sp-1-5) var(--page-x);
+  gap: var(--sp-3);
+  border-bottom: var(--bw) solid var(--warning-line);
   background: var(--warning-bg);
   color: var(--warning-text);
   font-size: var(--fs-sm);
@@ -21,33 +21,17 @@
 }
 .banner > svg {
   flex: none;
+  margin-block: calc((var(--size-ctl-sm) - var(--size-icon)) / 2);
   color: var(--warning);
 }
 .banner p {
   flex: 1;
-  min-width: min(100%, 200px);
-  margin: 0;
+  min-width: 0;
+  margin: calc((var(--size-ctl-sm) - var(--lh-sm)) / 2) 0;
   color: var(--text-2);
-}
-.review {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.review:focus-visible {
-  outline: var(--bw-2) solid var(--focus);
-  outline-offset: var(--sp-0-5);
-}
-
-.banner p {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.banner > button:last-child {
-  margin-left: auto;
+.banner > button {
+  flex: none;
 }

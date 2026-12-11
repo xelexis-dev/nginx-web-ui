@@ -11,8 +11,10 @@ import type { LocationInput } from "@/components/reverse-proxy/server-form-vm";
  */
 export interface ServerTemplate {
   id: string;
+  /** 목록 첫 줄. */
   name: string;
-  tags: string[];
+  /** 목록 둘째 줄(용도). */
+  summary: string;
   /** 미리보기 렌더용 대표 server_name placeholder. */
   previewServerName: string;
   defaults: {
@@ -53,8 +55,8 @@ const GITLAB_TIMEOUTS = { read: "3600s", send: "3600s", connect: "" };
 export const SERVER_TEMPLATES: ServerTemplate[] = [
   {
     id: "nexus",
-    name: "Nexus Repository (웹 UI + 저장소)",
-    tags: ["Nexus", "Maven/npm", "8081"],
+    name: "Nexus Repository",
+    summary: "웹 UI + 저장소",
     previewServerName: "nexus.example.com",
     defaults: {
       listen: 80,
@@ -65,8 +67,8 @@ export const SERVER_TEMPLATES: ServerTemplate[] = [
   },
   {
     id: "nexus-docker",
-    name: "Nexus Docker 레지스트리 (별도 도메인)",
-    tags: ["Nexus", "Docker", "8082"],
+    name: "Nexus Docker 레지스트리",
+    summary: "별도 도메인",
     previewServerName: "docker.example.com",
     defaults: {
       listen: 80,
@@ -77,8 +79,8 @@ export const SERVER_TEMPLATES: ServerTemplate[] = [
   },
   {
     id: "nexus-combined",
-    name: "Nexus 통합 (웹 + Docker, 한 도메인)",
-    tags: ["Nexus", "Docker", "location별"],
+    name: "Nexus 통합",
+    summary: "웹 + Docker, 한 도메인",
     previewServerName: "nexus.example.com",
     defaults: {
       listen: 80,
@@ -103,8 +105,8 @@ export const SERVER_TEMPLATES: ServerTemplate[] = [
   },
   {
     id: "gitlab",
-    name: "GitLab (웹 + Git over HTTP)",
-    tags: ["GitLab", "Git/LFS", "8181"],
+    name: "GitLab",
+    summary: "웹 + Git over HTTP",
     previewServerName: "gitlab.example.com",
     defaults: {
       listen: 80,
@@ -115,8 +117,8 @@ export const SERVER_TEMPLATES: ServerTemplate[] = [
   },
   {
     id: "gitlab-registry",
-    name: "GitLab Container Registry (별도 도메인)",
-    tags: ["GitLab", "Docker", "5050"],
+    name: "GitLab Container Registry",
+    summary: "별도 도메인",
     previewServerName: "registry.gitlab.example.com",
     defaults: {
       listen: 80,
@@ -129,4 +131,27 @@ export const SERVER_TEMPLATES: ServerTemplate[] = [
 
 export function getServerTemplate(id: string): ServerTemplate | undefined {
   return SERVER_TEMPLATES.find((t) => t.id === id);
+}
+
+export interface TemplateFact {
+  term: string;
+  lines: string[];
+}
+
+/** 미리보기 사실 칸. 라벨은 폼 필드 이름, 값은 폼에 들어갈 값 그대로; location별이면 줄마다 `경로 → 값`. */
+export function templateFacts(t: ServerTemplate): TemplateFact[] {
+  const d = t.defaults;
+  const perLocation = (pick: (l: LocationInput) => string) =>
+    (d.locations ?? []).flatMap((l) => (pick(l) ? [`${l.path} → ${pick(l)}`] : []));
+  const target = d.proxyPass ? [d.proxyPass] : perLocation((l) => l.proxyPass);
+  const http = d.locations
+    ? perLocation((l) => l.directives.httpVersion)
+    : d.locationDirectives?.httpVersion
+      ? [d.locationDirectives.httpVersion]
+      : [];
+  return [
+    { term: "proxy_pass 주소", lines: target },
+    { term: "client_max_body_size", lines: [d.serverDirectives.bodySize] },
+    ...(http.length ? [{ term: "proxy_http_version", lines: http }] : []),
+  ];
 }

@@ -137,7 +137,8 @@ export function nodeErrorPresentation({
 } | null {
   switch (failure.kind) {
     case "unreachable":
-      return { title: "노드에 연결할 수 없습니다", body: failure.message, link: retryHref, linkLabel: "다시 시도" };
+      // C-14: the title already says it; keep only the remedy (other unreachable messages stay whole).
+      return { title: "노드에 연결할 수 없습니다", body: failure.message.replace(/^노드에 연결할 수 없습니다\.\s*/, ""), link: retryHref, linkLabel: "다시 시도" };
     case "unauthorized":
       return { title: "이 노드가 연결을 끊었습니다",  link: `/nodes/${nodeId}/edit`, linkLabel: "다시 연결하기" };
     // Only this action is forbidden; its resource list can still be opened.
@@ -227,12 +228,10 @@ const STATUS_TONE: Record<NodeStatus, Tone> = {
 export interface NodeStatusBadgeProps {
   /** `nodes.lastStatus`. 아직 한 번도 확인되지 않은 새 노드는 null 이다. */
   status: NodeStatus | null;
-  /** `nodes.lastVersion`. 있으면 점 옆에 덧붙인다. */
-  version?: string | null;
 }
 
-/** 노드 목록의 상태 점(스펙 §7 목업의 `● 응답함 v1.15.0`). */
-export function NodeStatusBadge({ status, version }: NodeStatusBadgeProps) {
+/** 노드 상태 표시. 버전은 배지 밖(목록은 셀 한정어, 맥락 바는 facts)에 둔다. */
+export function NodeStatusBadge({ status }: NodeStatusBadgeProps) {
   const label = status ? STATUS_LABEL[status] : "확인 전";
   // 상태를 아직 모르면(null) 톤 클래스를 붙이지 않는다 — .dot 기본값(muted)이 그대로 남는다.
   const tone = status ? STATUS_TONE[status] : "neutral";
@@ -240,9 +239,6 @@ export function NodeStatusBadge({ status, version }: NodeStatusBadgeProps) {
   return (
     <StatusBadge tone={tone} size="sm">
       {label}
-      {version ? (
-        <span className={styles.badgeVersion}> · v{version}</span>
-      ) : null}
     </StatusBadge>
   );
 }

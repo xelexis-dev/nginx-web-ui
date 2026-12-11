@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatRelative } from "@repo/presentation/time";
 import { Time } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
@@ -20,29 +21,6 @@ import { ApiForm } from "@/components/api-form";
 import { NodeStatusBadge } from "@/components/node-error";
 import styles from "./nodes.module.css";
 
-const RELATIVE_UNITS: {
-  limitSec: number;
-  divisor: number;
-  unit: Intl.RelativeTimeFormatUnit;
-}[] = [
-  { limitSec: 60, divisor: 1, unit: "second" },
-  { limitSec: 3_600, divisor: 60, unit: "minute" },
-  { limitSec: 86_400, divisor: 3_600, unit: "hour" },
-  { limitSec: 2_592_000, divisor: 86_400, unit: "day" },
-  { limitSec: 31_536_000, divisor: 2_592_000, unit: "month" },
-];
-
-/** "3분 전" 류의 상대 시각. Node 배포판은 full-ICU 를 내장해 "ko" 로케일이 그대로 된다. */
-function formatRelative(date: Date): string {
-  const diffSec = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
-  const rtf = new Intl.RelativeTimeFormat("ko", { numeric: "auto" });
-  for (const { limitSec, divisor, unit } of RELATIVE_UNITS) {
-    if (diffSec < limitSec)
-      return rtf.format(-Math.round(diffSec / divisor), unit);
-  }
-  return rtf.format(-Math.round(diffSec / 31_536_000), "year");
-}
-
 /**
  * `lastSeenAt` 은 **성공했을 때만** 갱신된다(`recordProbe` 의 규칙) — 그래서
  * `lastStatus === null` (한 번도 관측되지 않음)과 `lastSeenAt === null` (관측은
@@ -52,11 +30,12 @@ function lastSeenLabel(node: {
   lastStatus: string | null;
   lastSeenAt: string | null;
 }): ReactNode {
-  if (node.lastStatus === null)
-    return "아직 확인되지 않았습니다.";
+  // C-21: never checked is a missing value (C11/C14), not a sentence.
+  if (node.lastStatus === null) return "—";
   if (node.lastSeenAt)
     // 상대 표기는 그대로 두고, 가리키면 정확한 시각(초·시간대)이 나온다.
-    return <><Time value={node.lastSeenAt} label="none">{formatRelative(new Date(node.lastSeenAt))}</Time> 응답함</>;
+    // One element, so the stacked 72 | 1fr row keeps it on one line in the value column.
+    return <span><Time value={node.lastSeenAt} label="none">{formatRelative(node.lastSeenAt, Date.now())}</Time> 응답함</span>;
   return "응답한 적 없음";
 }
 
@@ -137,10 +116,12 @@ export function NodeList({
                   {node.baseUrl}
                 </Td>
                 <Td cell="status" label="상태">
-                  <NodeStatusBadge
-                    status={node.lastStatus}
-                    version={node.lastVersion}
-                  />
+                  <span className={styles.cellValue}>
+                    <NodeStatusBadge status={node.lastStatus} />
+                    {node.lastVersion ? (
+                      <span className={styles.cellQualifier}>v{node.lastVersion}</span>
+                    ) : null}
+                  </span>
                 </Td>
                 <Td wrap label="마지막 확인">
                   {lastSeenLabel(node)}

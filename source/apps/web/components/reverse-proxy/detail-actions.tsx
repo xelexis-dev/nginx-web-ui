@@ -63,8 +63,7 @@ export function ServerDetailActions({
           <Button
             type="submit"
             variant="secondary"
-            disabled={togglePending}
-            aria-busy={togglePending || undefined}
+            pending={togglePending}
           >
             {enabled ? "비활성화" : "활성화"}
           </Button>
@@ -80,8 +79,7 @@ export function ServerDetailActions({
           <Button
             type="submit"
             variant="dangerOutline"
-            disabled={deletePending}
-            aria-busy={deletePending || undefined}
+            pending={deletePending}
           >
             삭제
           </Button>

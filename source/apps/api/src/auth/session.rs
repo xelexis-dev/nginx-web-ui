@@ -52,6 +52,9 @@ const KEY_LEN: usize = 64;
 
 /// An active browser must sign in again at least once every 30 days.
 pub const AUTH_MAX_AGE_SECS: i64 = 30 * 24 * 60 * 60;
+
+/// Only a completed sign-in can add this claim.
+pub(crate) const SIGNED_IN_AT_CLAIM: &str = "signedInAt";
 pub type Claims = Map<String, Value>;
 
 pub fn authentication_time(claims: &Claims) -> Option<i64> {

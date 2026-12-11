@@ -604,6 +604,7 @@ async fn views_expose_only_safe_certificate_fields_and_enforce_edit_roles() {
         totp_enabled: false,
         requires_2fa: false,
         mfa_verified: true,
+        signed_in_at: None,
         expires_at: i64::MAX,
     };
     let path = format!("/reverse-proxy/{}", server["id"].as_str().unwrap());

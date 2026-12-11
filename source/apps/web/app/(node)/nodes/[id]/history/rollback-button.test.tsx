@@ -14,7 +14,7 @@ vi.mock("react", async original => ({
 vi.mock("@/lib/use-api-action", () => ({ useApiAction: mock.action }));
 import { NodeRollbackButton } from "./rollback-button";
 
-const props = { nodeId: "n1", nodeName: "노드 A", snapshotId: "s2", label: "이전 설정",
+const props = { nodeId: "n1", nodeName: "노드 A", snapshotId: "s2",
   iso: "2026-09-28T04:20:00Z", retryHref: "/nodes/n1/history/s2", listHref: "/nodes/n1/history" };
 const render = () => renderToStaticMarkup(<NodeRollbackButton {...props} />);
 beforeEach(() => { mock.result = null; mock.pending = false; mock.action.mockClear(); });

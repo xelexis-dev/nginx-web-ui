@@ -17,7 +17,7 @@ const PASSWORD: &str = "Passw0rd-admin";
 fn actor(id: &str) -> SessionPrincipal {
     SessionPrincipal {
         user_id: id.into(), email: None, name: None, role: Role::Admin, session_version: 0,
-        totp_enabled: true, requires_2fa: false, mfa_verified: true, expires_at: 0,
+        totp_enabled: true, requires_2fa: false, mfa_verified: true, signed_in_at: None, expires_at: 0,
     }
 }
 

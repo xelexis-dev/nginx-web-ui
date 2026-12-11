@@ -173,8 +173,8 @@ export function DnsChallengePanel({
           <div className={styles.actionsRow}>
             <form action={formAction}>
               <input type="hidden" name="id" value={id} />
-              <Button type="submit" disabled={submitPending}>
-                {submitPending ? "확인 중..." : "전파 확인 후 계속"}
+              <Button type="submit" pending={submitPending} pendingLabel="확인 중…">
+                전파 확인 후 계속
               </Button>
             </form>
             {/* 초기 발급도 여기서 접을 수 있다 — 이전에는 삭제 말고는 빠져나갈 길이 없었다.

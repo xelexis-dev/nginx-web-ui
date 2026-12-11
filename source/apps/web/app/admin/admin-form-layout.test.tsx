@@ -15,7 +15,6 @@ describe("admin independent forms and error summary", () => {
       const html = renderToStaticMarkup(
         <EditUserForms
           id="user-id"
-          email="operator@example.test"
           currentRole="editor"
           hasPassword={hasPassword}
         />,
@@ -25,6 +24,8 @@ describe("admin independent forms and error summary", () => {
       expect(html).not.toContain("nwui-btn-primary");
       expect(html).not.toContain("formBar");
       expect(html).toContain('name="id" value="user-id"');
+      expect(html).not.toContain(">취소<");
+      expect(html.includes(">비밀번호 재설정</h2>")).toBe(hasPassword);
       expect(html.includes('name="password"')).toBe(hasPassword);
       expect(html.includes("OAuth 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다.")).toBe(
         !hasPassword,

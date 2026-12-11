@@ -125,8 +125,8 @@ export function CertificateDetailActions({
             {status === "failed" ? (
               <form action={retryFormAction} className={styles.actionsRow}>
                 <input type="hidden" name="id" value={id} />
-                <Button type="submit" disabled={retryPending}>
-                  {retryPending ? "요청 중..." : "다시 발급"}
+                <Button type="submit" pending={retryPending} pendingLabel="요청 중…">
+                  다시 발급
                 </Button>
                 {dnsCheckStopReason && challengeType === "http-01" ? (
                   <Button type="submit" name="skipDnsCheck" value="true" variant="secondary" disabled={retryPending}>
@@ -138,8 +138,8 @@ export function CertificateDetailActions({
             {status === "issued" && challengeType === "http-01" ? (
               <form action={renewFormAction} className={styles.actionsRow}>
                 <input type="hidden" name="id" value={id} />
-                <Button type="submit" disabled={renewPending}>
-                  {renewPending ? "갱신 중..." : "지금 갱신"}
+                <Button type="submit" pending={renewPending} pendingLabel="갱신 중…">
+                  지금 갱신
                 </Button>
                 {dnsCheckStopReason ? (
                   <Button type="submit" name="skipDnsCheck" value="true" variant="secondary" disabled={renewPending}>
@@ -153,13 +153,11 @@ export function CertificateDetailActions({
             !dnsOrderInFlight ? (
               <form action={dnsRenewFormAction}>
                 <input type="hidden" name="id" value={id} />
-                <Button type="submit" disabled={dnsRenewPending}>
-                  {dnsRenewPending
-                    ? "갱신 시작 중..."
-                    : dnsAutomated
-                      ? // 자동화면 사람이 TXT 를 넣을 일이 없으므로 문구에서 TXT 를 뺀다.
-                        "지금 갱신 (자동)"
-                      : "갱신 (새 TXT 발급)"}
+                <Button type="submit" pending={dnsRenewPending} pendingLabel="갱신 시작 중…">
+                  {dnsAutomated
+                    ? // 자동화면 사람이 TXT 를 넣을 일이 없으므로 문구에서 TXT 를 뺀다.
+                      "지금 갱신 (자동)"
+                    : "갱신 (새 TXT 발급)"}
                 </Button>
               </form>
             ) : null}
@@ -176,13 +174,14 @@ export function CertificateDetailActions({
             ) : null}
           </>
         ))}
-        {(!holdActions || status !== "issued") && <form
+        {/* A blocked delete is hidden; the detail's 「삭제」 fact says why (A-27). */}
+        {(!holdActions || status !== "issued") && linkedCount === 0 && <form
           ref={deleteForm}
           action={deleteFormAction}
           onSubmit={(e) => {
-            if (linkedCount > 0 || deletePending || approvedId.current !== id) {
+            if (deletePending || approvedId.current !== id) {
               e.preventDefault();
-              if (linkedCount === 0 && !deletePending) setConfirmId(id);
+              if (!deletePending) setConfirmId(id);
             }
             approvedId.current = null;
           }}
@@ -191,13 +190,10 @@ export function CertificateDetailActions({
           <Button
             type="submit"
             variant="dangerOutline"
-            disabled={deletePending || linkedCount > 0}
+            pending={deletePending}
+            pendingLabel="삭제 중…"
           >
-            {linkedCount > 0
-              ? "삭제 (연결 해제 필요)"
-              : deletePending
-                ? "삭제 중..."
-                : "삭제"}
+            삭제
           </Button>
         </form>}
         {/* 설정 수정은 ID를 유지하므로 연결된 서버가 끊기지 않는다. 발급 중에는
@@ -217,7 +213,8 @@ export function CertificateDetailActions({
         title="삭제"
         description="이 인증서를 삭제하시겠습니까?"
         target={targetName ?? id}
-        confirmLabel={deletePending ? "삭제 중..." : "삭제"}
+        confirmLabel="삭제"
+        pendingLabel="삭제 중…"
         pending={deletePending}
         onConfirm={() => {
           if (confirmId !== id || linkedCount > 0 || deletePending) return;

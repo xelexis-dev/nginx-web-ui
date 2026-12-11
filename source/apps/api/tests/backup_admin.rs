@@ -825,7 +825,7 @@ async fn proof_generation_follows_restore_epoch_and_credential_version() {
     let secret = pending["pending"]["secret"].as_str().unwrap();
     let code = totp::code_at(&totp::decode_secret(secret).unwrap(), now_unix_ms() as u64);
     let enrollment = session_request(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor",
-        renewed, &format!("secret={secret}&code={code}")).await;
+        renewed, &format!("secret={secret}&code={code}&currentPassword={PASSWORD}")).await;
     assert_eq!(enrollment.status(), StatusCode::OK);
     let reissued = issued_cookie(&enrollment);
     let (_, token) = reissued.split_once('=').unwrap();

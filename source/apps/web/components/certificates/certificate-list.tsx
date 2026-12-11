@@ -102,7 +102,7 @@ export function CertificateList({
                 </Link>
               ) : null}
               <Link href={write.newHref} className={buttonClassName()}>
-                <Icon name="plus" />새 인증서(발급)
+                <Icon name="plus" />새 인증서
               </Link>
             </>
           ) : null
@@ -128,7 +128,7 @@ export function CertificateList({
         ]}
       />
 
-      <Surface title="인증서" flush>
+      <Surface flush>
         <Table density="comfortable" narrow="stacked" label="인증서">
           <thead>
             <tr>

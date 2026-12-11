@@ -40,13 +40,13 @@ export function BaseUrlForm({ defaultValue }: { defaultValue: string }) {
         <Card
           footer={
             <CardFoot>
-              <Button type="submit" variant="secondary" disabled={pending}>
-                {pending ? "저장 중..." : "저장"}
+              <Button type="submit" variant="secondary" pending={pending} pendingLabel="저장 중…">
+                저장
               </Button>
             </CardFoot>
           }
           id="admin-base-url"
-          title={<>일반</>}
+          title={<>앱 주소</>}
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -54,8 +54,9 @@ export function BaseUrlForm({ defaultValue }: { defaultValue: string }) {
           <div className={adminStyles.body}>
             <div className={formFieldsClassName()}>
               <Field
-                label="앱 주소 (선택)"
+                label="주소"
                 htmlFor="public-base-url"
+                optional
                 error={state.fieldErrors?.publicBaseUrl}
                 wide
               >

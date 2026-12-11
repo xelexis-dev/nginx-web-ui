@@ -67,8 +67,8 @@ export function CancelIssuanceButton({
     <div className={styles.stack}>
       {/* danger(빨강)가 아니라 secondary다 — 바로 옆 "삭제"와 같은 빨간 버튼 두 개가
           나란히 서면 오클릭을 부른다. 중단은 되돌릴 수 있고(다시 발급) 삭제는 아니다. */}
-      <Button type="button" variant="secondary" onClick={cancel} disabled={busy || pending}>
-        {busy ? "중단 중..." : label}
+      <Button type="button" variant="secondary" onClick={cancel} disabled={busy || pending} pending={busy} pendingLabel="중단 중…">
+        {label}
       </Button>
       {error ? (
         <Banner tone="error" title={error} />

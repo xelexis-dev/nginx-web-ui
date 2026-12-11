@@ -65,7 +65,7 @@ export function RoutesView({
   return (
     <Card
       id="server-form-routes-card"
-      title="위치"
+      title="경로"
       errorCount={count}
       actions={
         <Button type="button" variant="secondary" size="sm" onClick={onAdd}>

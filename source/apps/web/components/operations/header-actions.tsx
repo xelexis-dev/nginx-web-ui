@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button, StatusDot } from "@repo/ui";
+import { Button, StatusBadge, StatusDot } from "@repo/ui";
 import { ThemeToggle } from "@/components/theme-sync";
 import styles from "./operations-shell.module.css";
 
@@ -52,19 +52,14 @@ export function HeaderActions({
           <span>{pendingCount}</span>
         </Button>
       ) : (
-        <span
-          className={styles.pendingState}
+        <StatusBadge
+          tone={pendingHasBaseline ? "success" : "warning"}
+          size="sm"
           role="status"
-          aria-label={
-            pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"
-          }
           title={pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"}
         >
-          <StatusDot tone={pendingHasBaseline ? "success" : "warning"} />
-          <span className={styles.pendingText}>
-            {pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"}
-          </span>
-        </span>
+          {pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"}
+        </StatusBadge>
       )}
       {canApply ? (
         <Button

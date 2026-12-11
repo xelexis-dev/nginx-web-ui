@@ -17,7 +17,7 @@
 .totalLabel {
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -32,6 +32,7 @@
 
 .pageStatus {
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-2);
   white-space: nowrap;
 }

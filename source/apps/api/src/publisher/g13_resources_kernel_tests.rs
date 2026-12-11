@@ -35,7 +35,7 @@
     #[ignore="real DB: NWUI_TEST_DATABASE_URL"]
     async fn sr_sa_on_off_on_node_edit_pending_snapshot_and_rollback_preserve_true_only(){
         let(state,client,_temp)=database().await;let actor=Actor{via: None,id:Some("sr-user".into()),label:None,ip:None};let up=mutate(&state,Resource::Upstream,Mutation::Create,None,json!({"name":"backend","servers":["127.0.0.1:9000"]}),&actor).await.unwrap();let uid=up["id"].as_str().unwrap();
-        let session=crate::auth::principal::SessionPrincipal{user_id:"sr-user".into(),email:None,name:None,role:crate::contracts::Role::Admin,session_version:1,totp_enabled:false,requires_2fa:false,mfa_verified:false,expires_at:i64::MAX};
+        let session=crate::auth::principal::SessionPrincipal{user_id:"sr-user".into(),email:None,name:None,role:crate::contracts::Role::Admin,session_version:1,totp_enabled:false,requires_2fa:false,mfa_verified:false,signed_in_at:None,expires_at:i64::MAX};
         for kind in 0..3{
             let body=|flag:Option<Value>|{let mut body=form_body(Resource::Server,&form(flag,if kind==2{"upstream"}else{"direct"})).unwrap();body["locations"][0]["upstreamId"]=json!(uid);if kind==1{body["locations"][0]["proxyPass"]=json!("http://app.test:9000/path/");body["locations"][0]["resolveAtRuntime"]=json!(true);}body};
             let row=mutate(&state,Resource::Server,Mutation::Create,None,body(Some(json!(true))),&actor).await.unwrap();let id=row["id"].as_str().unwrap().to_owned();let path=format!("/api/v1/servers/{id}");let mut off=None;

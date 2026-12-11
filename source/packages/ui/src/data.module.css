@@ -11,7 +11,7 @@
   max-width: 100%;
   color: var(--text-1);
   font-size: var(--fs-md);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   line-height: var(--lh-sm);
   overflow-wrap: anywhere;
 }
@@ -49,7 +49,7 @@
   color: var(--tone);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .badge[data-tag][data-variant="outline"] {
   background: transparent;
@@ -137,7 +137,7 @@
   gap: var(--sp-2);
   color: var(--text-2);
   font-size: var(--fs-sm);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   line-height: var(--lh-sm);
   overflow-wrap: anywhere;
 }
@@ -150,7 +150,7 @@
   margin: var(--sp-1) 0 0;
   color: var(--text-1);
   font-size: var(--fs-2xl);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   line-height: var(--lh-2xl);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -167,19 +167,25 @@
 .kpi[data-tone="info"] dd {
   color: var(--info-text);
 }
+/* A block keeps the dd's 32 line at every step; a value never wraps. */
 .kpiValue {
-  font-size: clamp(
-    var(--fs-md),
-    calc(100cqi / (var(--value-chars, 1) * 0.6)),
-    var(--fs-2xl)
-  );
+  display: block;
   white-space: nowrap;
 }
+/* Step 24 → 20 → 16 when the bucket's longest value (0.6em a character) stops fitting. */
+@container (width < 100.8px) { .kpiValue[data-len="s"] { font-size: var(--fs-xl); } }
+@container (width < 84px) { .kpiValue[data-len="s"] { font-size: var(--fs-lg); } }
+@container (width < 158.4px) { .kpiValue[data-len="m"] { font-size: var(--fs-xl); } }
+@container (width < 132px) { .kpiValue[data-len="m"] { font-size: var(--fs-lg); } }
+@container (width < 216px) { .kpiValue[data-len="l"] { font-size: var(--fs-xl); } }
+@container (width < 180px) { .kpiValue[data-len="l"] { font-size: var(--fs-lg); } }
+@container (width < 288px) { .kpiValue[data-len="xl"] { font-size: var(--fs-xl); } }
+@container (width < 240px) { .kpiValue[data-len="xl"] { font-size: var(--fs-lg); } }
 .kpiNote {
   margin: var(--sp-1) 0 0;
   color: var(--text-3);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   line-height: var(--lh-xs);
 }
 .facts {
@@ -208,7 +214,7 @@
   color: var(--text-3);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   overflow-wrap: anywhere;
 }
 .fact dd {
@@ -217,7 +223,7 @@
   color: var(--text-1);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -350,7 +356,7 @@
 .settingLabel {
   grid-column: 1;
   color: var(--text-1);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .settingStatus {
   grid-column: 2;

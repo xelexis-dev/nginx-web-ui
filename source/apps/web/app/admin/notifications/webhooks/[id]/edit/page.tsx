@@ -21,7 +21,7 @@ export default async function EditWebhookPage({
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>webhook 수정</>} description={<>{target.name}</>} />
+      <PageHeader title={<>Webhook 수정</>} description={<>{target.name}</>} />
 
       {target.openError ? (
         <Banner

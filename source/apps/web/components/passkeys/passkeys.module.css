@@ -16,7 +16,7 @@
 .hint {
   color: var(--text-2);
   font-size: var(--fs-xs);
-  line-height: var(--lh-sm);
+  line-height: var(--lh-xs);
 }
 .sectionBody {
   display: grid;

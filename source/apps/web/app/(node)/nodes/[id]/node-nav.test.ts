@@ -10,7 +10,7 @@ import { nodeNavCategories } from "./node-nav";
  *
  * 여기서 붙드는 것은 둘이다:
  *
- * 1. **프록시 항목 넷이 로컬과 같은 라벨·같은 순서**여야 한다. 순서가 갈리면
+ * 1. **프록시 항목이 로컬과 같은 라벨·같은 순서**여야 한다. 순서가 갈리면
  *    같은 제품의 두 화면이 다른 메뉴로 보인다.
  * 2. **경로가 전부 이 노드 아래**여야 한다. 하나라도 로컬 주소가 새면 노드를
  *    보다가 게이트웨이 자신의 설정으로 넘어가는데, 링크는 멀쩡히 눌린다.
@@ -27,16 +27,17 @@ function itemsOf(categoryId: string) {
   return category.items;
 }
 
+// Upstreams is not a node tab: like the gateway side menu, it is reached
+// through the reverse proxy's own 서버 | Upstreams row (design review C-09).
 function localItemsOf(categoryId: string) {
   expect(categoryId).toBe("proxy");
-  return PROXY_RESOURCES;
+  return PROXY_RESOURCES.filter((i) => i.href !== "/reverse-proxy/upstreams");
 }
 
-describe("노드 섹션 내비게이션 — 프록시 계열 넷", () => {
-  it("Reverse Proxy → Upstreams → Stream → Certificates 를 이 노드 아래로 그린다", () => {
+describe("노드 섹션 내비게이션 — 프록시 계열 셋", () => {
+  it("Reverse Proxy → Stream → Certificates 를 이 노드 아래로 그린다", () => {
     expect(itemsOf("proxy")).toEqual([
       { href: `/nodes/${NODE_ID}/reverse-proxy`, label: "리버스 프록시" },
-      { href: `/nodes/${NODE_ID}/reverse-proxy/upstreams`, label: "Upstreams" },
       { href: `/nodes/${NODE_ID}/stream`, label: "Stream" },
       { href: `/nodes/${NODE_ID}/certificates`, label: "인증서" },
     ]);

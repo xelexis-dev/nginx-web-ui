@@ -54,7 +54,7 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
             >
               <TextInput
                 name="name"
-                placeholder="예: 업무용 노트북"
+                placeholder="업무용 노트북"
                 maxLength={64}
                 required
                 disabled={waiting || disabled}

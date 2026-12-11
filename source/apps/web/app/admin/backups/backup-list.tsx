@@ -100,8 +100,8 @@ export function BackupList({ initial, requestId, restore = null }: { initial: Li
       <PageHeader title="백업"
         actions={<>
           <Link className={buttonClassName({ variant: "secondary" })} href={`${BACKUPS}/restore`}>복원 방법</Link>
-          {blocked ? <Button type="button" disabled aria-busy={activeRun || undefined}>
-            {activeRun ? <><Icon name="loaderCircle" />백업 중…</> : !data.storage.code && pending.length ? "백업 대기 중" : "지금 백업"}
+          {blocked ? <Button type="button" disabled pending={activeRun} pendingLabel="백업 중…">
+            {!data.storage.code && pending.length ? "백업 대기 중" : "지금 백업"}
           </Button>
             : <Link className={buttonClassName({ variant: "primary" })} href={`${BACKUPS}/new`}>지금 백업</Link>}
         </>} />

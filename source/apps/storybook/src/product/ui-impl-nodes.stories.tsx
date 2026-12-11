@@ -11,6 +11,8 @@ import { NodeNewView } from "@/app/(app)/nodes/node-new-view";
 import { NodeOverview, type NodeOverviewView } from "@/app/(node)/nodes/[id]/node-overview";
 import { NodeEditView } from "@/app/(node)/nodes/[id]/edit/node-edit-view";
 import { NodeErrorCard } from "@/components/node-error";
+import { installationTimeZone } from "@/lib/time-zone";
+import { formatTimeWithZone } from "@repo/presentation/time";
 import { ProductFrame } from "./frame";
 import layout from "@/components/page-layout.module.css";
 
@@ -79,6 +81,8 @@ async function cancelConfirmation(canvasElement: HTMLElement, label: string, tar
     canvasElement.dataset.confirmTested = "true";
   } finally { window.__NWUI_PREVIEW_ACTION__ = old; }
 }
-export const LocalRollbackConfirm: Story = { args: { kind: "historyDetail" }, play: ({ canvasElement }) => cancelConfirmation(canvasElement, "이 스냅샷으로 롤백", "운영 리버스 프록시 설정 적용") };
-export const NodeRollbackConfirm: Story = { args: { kind: "nodeHistoryDetail" }, play: ({ canvasElement }) => cancelConfirmation(canvasElement, "이 스냅샷으로 롤백", node.name) };
+// A snapshot is named by its time in the zone the detail renders with (DESIGN.md §1.3 «Snapshot names»), never by its label.
+const snapshotTime = () => formatTimeWithZone(historyDetail.iso, installationTimeZone());
+export const LocalRollbackConfirm: Story = { args: { kind: "historyDetail" }, play: ({ canvasElement }) => cancelConfirmation(canvasElement, "이 스냅샷으로 롤백", snapshotTime()) };
+export const NodeRollbackConfirm: Story = { args: { kind: "nodeHistoryDetail" }, play: ({ canvasElement }) => cancelConfirmation(canvasElement, "이 스냅샷으로 롤백", `${node.name} · ${snapshotTime()}`) };
 export const UnpairConfirm: Story = { args: { kind: "nodeEdit" }, play: ({ canvasElement }) => cancelConfirmation(canvasElement, "연결 해제", node.name) };

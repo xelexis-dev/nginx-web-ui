@@ -358,3 +358,11 @@ it.each([
   const html = renderToStaticMarkup(<NodeErrorCard {...REFS} failure={failure} />);
   expect(html.match(/role="(?:alert|status)"/g)).toEqual([`role="${role}"`]);
 });
+
+it("drops the repeated title sentence from an unreachable body and keeps other messages whole (C-14)", () => {
+  const body = (message: string) => renderToStaticMarkup(<NodeErrorCard {...REFS} failure={{ kind: "unreachable", message }} />);
+  const full = body("노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요.");
+  expect(full).toContain(">주소와 인증서 신뢰 설정을 확인하세요.</p>");
+  expect(full.match(/노드에 연결할 수 없습니다/g)).toHaveLength(1);
+  expect(body("노드 요청 시간이 초과되었습니다.")).toContain(">노드 요청 시간이 초과되었습니다.</p>");
+});

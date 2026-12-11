@@ -12,7 +12,7 @@ import {
 import type { RetentionCleanup } from "@repo/contracts";
 import Link from "next/link";
 import { Time, ZoneLabel } from "@/components/time/time";
-import { NodeHistoryLink } from "./history-time";
+import { SnapshotLabel } from "./snapshot-label";
 import styles from "./history.module.css";
 
 export interface HistoryRowVM {
@@ -57,8 +57,8 @@ export function HistoryList({
         <Table density="comfortable" label="설정 적용 이력">
           <thead>
             <Tr>
-              <Th>라벨</Th>
               <Th>시간<ZoneLabel values={times} /></Th>
+              <Th>라벨</Th>
               {showDetails ? (
                 <>
                   <Th>사용자</Th>
@@ -82,27 +82,21 @@ export function HistoryList({
                 <Td cell="primary" wrap>
                   <div className={styles.label}>
                     {basePath ? (
-                      showDetails ? (
-                        <Link href={`${basePath}/${encodeURIComponent(row.id)}`}>{row.label ?? "—"}</Link>
-                      ) : (
-                        <NodeHistoryLink href={`${basePath}/${encodeURIComponent(row.id)}`} label={row.label} iso={row.iso} />
-                      )
+                      <Link href={`${basePath}/${encodeURIComponent(row.id)}`}>
+                        <Time value={row.iso} column={times} />
+                      </Link>
                     ) : (
-                      <span>{row.label ?? "—"}</span>
+                      <Time value={row.iso} column={times} />
                     )}
                     {index === 0 ? (
-                      <StatusBadge
-                        tone="info"
-                        dot={false}
-                        className={styles.current}
-                      >
+                      <StatusBadge tone="info" dot={false}>
                         현재
                       </StatusBadge>
                     ) : null}
                   </div>
                 </Td>
-                <Td cell="meta" label="시간">
-                  <Time value={row.iso} column={times} />
+                <Td cell="meta" label="라벨" wrap>
+                  <SnapshotLabel label={row.label} />
                 </Td>
                 {showDetails ? (
                   <>

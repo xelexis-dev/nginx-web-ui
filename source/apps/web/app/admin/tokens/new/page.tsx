@@ -1,4 +1,5 @@
 import layout from "@/components/page-layout.module.css";
+import type { AccountView } from "@repo/contracts";
 import { PageHeader } from "@repo/ui";
 import { readPageApi } from "@/lib/api-page";
 import type { TokenApiList } from "@/lib/token-api";
@@ -30,6 +31,7 @@ export default async function NewServerTokenPage() {
   const { issuableScopes: scopes } = await readPageApi<TokenApiList>(
     "/api/ui/v1/admin/tokens",
   );
+  const { hasPassword } = await readPageApi<AccountView>("/api/ui/v1/account");
 
   return (
     <section className={layout.page}>
@@ -43,6 +45,7 @@ export default async function NewServerTokenPage() {
        * 것은 이름 예시뿐이고, 그게 맞다.
        */}
       <TokenForm
+        hasPassword={hasPassword}
         kind="server"
         scopes={scopes}
         action={{ id: "admin.tokens.issue", args: [] }}

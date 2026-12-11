@@ -1,6 +1,5 @@
 "use client";
-import { Card, CardFoot, FormStack, SettingRows, SettingRow } from "@repo/ui";
-import adminStyles from "@/app/admin/admin-pages.module.css";
+import { Card, CardFoot, FormStack } from "@repo/ui";
 import resourceStyles from "@/components/resource-layout.module.css";
 import { FormErrors } from "@/components/form-errors";
 import { useActionState, useState } from "react";
@@ -42,73 +41,50 @@ export function SecurityForm({
         <Card
           footer={
             <CardFoot>
-              <Button type="submit" variant="secondary" disabled={pending}>
-                {pending ? "저장 중..." : "정책 저장"}
+              <Button type="submit" variant="secondary" pending={pending} pendingLabel="저장 중…">
+                정책 저장
               </Button>
             </CardFoot>
           }
           id="admin-security"
-          title={<>2FA 강제</>}
+          title={<>2단계 인증 강제</>}
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
         >
-          <div className={adminStyles.body}>
-            <input type="hidden" name="require2faAdmin" value={String(admin)} />
-            <input type="hidden" name="require2faUser" value={String(user)} />
-            <input type="hidden" name="require2faOauth" value={String(oauth)} />
-
-            <SettingRows>
-              <SettingRow
-                label="관리자 계정 2FA"
-                action={
-                  <Switch
-                    checked={admin}
-                    onCheckedChange={setAdmin}
-                    label="관리자 계정 2FA 강제"
-                    visibleLabel="강제"
-                  />
-                }
+          <input type="hidden" name="require2faAdmin" value={String(admin)} />
+          <input type="hidden" name="require2faUser" value={String(user)} />
+          <input type="hidden" name="require2faOauth" value={String(oauth)} />
+          {(
+            [
+              ["관리자 계정", admin, setAdmin],
+              ["일반 계정", user, setUser],
+              ["OAuth 로그인", oauth, setOauth],
+            ] as const
+          ).map(([target, checked, set]) => (
+            <div key={target} data-span="4">
+              <Switch
+                checked={checked}
+                onCheckedChange={set}
+                label={`${target} 2단계 인증 강제`}
+                visibleLabel={target}
               />
-              <SettingRow
-                label="일반 계정 2FA"
-                action={
-                  <Switch
-                    checked={user}
-                    onCheckedChange={setUser}
-                    label="일반 계정 2FA 강제"
-                    visibleLabel="강제"
-                  />
-                }
-              />
-              <SettingRow
-                label="OAuth 로그인 2FA"
-                action={
-                  <Switch
-                    checked={oauth}
-                    onCheckedChange={setOauth}
-                    label="OAuth 로그인 2FA 강제"
-                    visibleLabel="강제"
-                  />
-                }
-              />
-            </SettingRows>
-
-            {state.ok ? (
-              <Banner
-                tone={"success"}
-                title={<>정책이 저장되었습니다.</>}
-                role="status"
-              >
-                <p>
-                  정책이 변경된 사용자는 다시 로그인해야 합니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.
-                </p>
-              </Banner>
-            ) : null}
-            {state.error ? (
-              <Banner tone="error" role="alert" title={state.error} data-wide />
-            ) : null}
-          </div>
+            </div>
+          ))}
+          {state.ok ? (
+            <Banner
+              tone={"success"}
+              title={<>정책이 저장되었습니다.</>}
+              role="status"
+            >
+              <p>
+                정책이 변경된 사용자는 다시 로그인해야 합니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.
+              </p>
+            </Banner>
+          ) : null}
+          {state.error ? (
+            <Banner tone="error" role="alert" title={state.error} data-wide />
+          ) : null}
         </Card>
       </FormStack>
     </form>

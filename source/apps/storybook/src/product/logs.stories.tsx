@@ -118,6 +118,7 @@ export const Raw: Story = {
     await userEvent.click(await canvas.findByRole("button", { name: "Raw" }));
     await expect(canvas.findByText(samples.access[0]!, { exact: true })).resolves.toBeVisible();
     await expect(canvasElement.querySelector('[data-log-view="raw"]')).not.toBeNull();
+    await expect(canvas.getByText(/^원문 [\d,]+줄$/)).toBeVisible();
   },
 };
 

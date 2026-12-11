@@ -24,7 +24,7 @@ export default async function TwoFactorPage() {
     return <TwoFactorManagement hasPassword={account.hasPassword} />;
   }
 
-  const { secret, otpauthUri } = view.pending;
+  const { secret, otpauthUri, hasPassword } = view.pending;
   const qrDataUrl = await QRCode.toDataURL(otpauthUri, {
     margin: 1,
     width: 220,
@@ -32,8 +32,8 @@ export default async function TwoFactorPage() {
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>2단계 인증 (2FA) 설정</>} />
-      <TwoFactorEnroll secret={secret} qrDataUrl={qrDataUrl} />
+      <PageHeader title="2단계 인증" />
+      <TwoFactorEnroll secret={secret} qrDataUrl={qrDataUrl} hasPassword={hasPassword} />
     </section>
   );
 }

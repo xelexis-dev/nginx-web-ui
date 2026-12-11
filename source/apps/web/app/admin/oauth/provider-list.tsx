@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
-  Facts,
   StatusBadge,
   EmptyState,
   Surface,
@@ -42,25 +41,14 @@ export function ProviderListView({
                 className={buttonClassName({ variant: "primary" })}
               >
                 <Icon name="plus" />
-                공급자 추가
+                새 공급자
               </Link>
             </div>{" "}
           </>
         }
       />
 
-      <Facts
-        layout="strip"
-        items={[
-          { term: "공급자", value: providers.length },
-          {
-            term: "사용",
-            value: providers.filter((item) => item.enabled).length,
-          },
-        ]}
-      />
-
-      <Surface title={<>공급자</>} as="section" flush>
+      <Surface flush>
         <Table label="OAuth 공급자" density="comfortable" narrow="stacked">
           <thead>
             <Tr>

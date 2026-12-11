@@ -73,6 +73,54 @@ fn claims_of(set_cookie: &str) -> serde_json::Map<String, Value> {
 
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn sensitive_actions_require_current_password_and_limit_failed_proofs() {
+    let actions = [
+        ("account.tokens.issue", "name=ci&scopes=config%3Aread&expiry=30d".to_owned(), true),
+        ("admin.tokens.issue", "name=ci&scopes=node%3Apair&expiry=30d".to_owned(), true),
+        ("account.enableTwoFactor", String::new(), false),
+    ];
+    for (action, fields, enrolled) in actions {
+        let db = test_db().await;
+        let hash = password::hash_password(PASSWORD).unwrap();
+        insert_user(&db.client, UserRow { role: "admin", totp_enabled: enrolled, ..Default::default() }, Some(&hash)).await;
+        let api = nwui_api::auth::router().merge(nwui_api::admin::router());
+        let app = nwui_api::app::with_request_context(api.with_state(db.state.clone()), None);
+        let claims = json!({"id": "u1", "sv": 3, "requires2fa": true, "mfaVerified": enrolled});
+        let now = principal::now_unix_ms() / 1000;
+        let token = session::encode(claims.as_object().unwrap(), auth_support::SECRET, session::COOKIE_NAME_PLAIN, now, 3600).unwrap();
+        let session = format!("{}={token}", session::COOKIE_NAME_PLAIN);
+        let path = format!("/api/ui/v1/forms/{action}");
+        let fields = if enrolled { fields } else {
+            let secret = totp::generate_secret();
+            let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), principal::now_unix_ms() as u64);
+            format!("secret={secret}&code={code}")
+        };
+        let missing = call(&app, "POST", &path, &session, Some(&fields)).await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST, "{action}");
+        assert_eq!(missing.body["error"]["fieldErrors"]["currentPassword"], "현재 비밀번호를 입력하세요.");
+        // The next rejected proof consumes the last available attempt.
+        let throttle = &db.state.runtime.login_throttle;
+        for _ in 0..9 {
+            throttle.begin_account("reauth:user:u1", principal::now_unix_ms()).unwrap().keep();
+        }
+        let wrong = call(&app, "POST", &path, &session, Some(&format!("{fields}&currentPassword=wrong"))).await;
+        assert_eq!(wrong.status, StatusCode::BAD_REQUEST, "{action}");
+        assert_eq!(wrong.body["error"]["fieldErrors"]["currentPassword"], "현재 비밀번호가 올바르지 않습니다.");
+        let correct = format!("{fields}&currentPassword={PASSWORD}");
+        let blocked = call(&app, "POST", &path, &session, Some(&correct)).await;
+        assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS, "{action}");
+        assert!(audit_rows(&db.client, "token:issue").await.is_empty());
+        assert!(audit_rows(&db.client, "user:2fa-enable").await.is_empty());
+
+        throttle.clear_account("reauth:user:u1");
+        let accepted = call(&app, "POST", &path, &session, Some(&correct)).await;
+        assert_eq!(accepted.status, StatusCode::OK, "{action}: {}", accepted.body);
+        assert_eq!(accepted.body["result"]["ok"], true);
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn account_view_lists_enabled_providers_with_my_links() {
     let db = test_db().await;
     let app = app(&db);
@@ -91,6 +139,22 @@ async fn account_view_lists_enabled_providers_with_my_links() {
     // Required-but-unenrolled users are confined to enrollment.
     let reply = call(&app, "GET", "/api/ui/v1/account", &cookie("u1", 3, true), None).await;
     assert_eq!((reply.status, reply.body["error"]["code"].as_str()), (StatusCode::FORBIDDEN, Some("two_factor_required")));
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn two_factor_pending_view_reports_password_presence() {
+    let db = test_db().await;
+    let app = app(&db);
+    let hash = password::hash_password(PASSWORD).unwrap();
+    insert_user(&db.client, UserRow::default(), Some(&hash)).await;
+    insert_user(&db.client, UserRow { id: "u2", email: "u2@example.test", ..Default::default() }, None).await;
+    for (id, expected) in [("u1", true), ("u2", false)] {
+        let reply = call(&app, "GET", "/api/ui/v1/account/2fa", &cookie(id, 3, true), None).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.body["enabled"], false);
+        assert_eq!(reply.body["pending"]["hasPassword"], expected);
+    }
 }
 
 #[tokio::test]
@@ -124,7 +188,7 @@ async fn two_factor_enrollment_round_trip() {
 
     let now = principal::now_unix_ms();
     let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), now as u64);
-    let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &session, Some(&format!("secret={secret}&code={code}"))).await;
+    let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &session, Some(&format!("secret={secret}&code={code}&currentPassword={PASSWORD}"))).await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
     assert_eq!(reply.body["result"]["ok"], true, "TwoFactorState.ok");
     let codes: Vec<String> = serde_json::from_value(reply.body["result"]["backupCodes"].clone()).unwrap();
@@ -173,7 +237,7 @@ async fn two_factor_enrollment_round_trip() {
     let setup=call(&app,"GET","/api/ui/v1/account/2fa",disabled_cookie,None).await;
     let secret=setup.body["pending"]["secret"].as_str().unwrap();
     let code=totp::code_at(&totp::decode_secret(secret).unwrap(),principal::now_unix_ms() as u64);
-    assert_eq!(call(&app,"POST","/api/ui/v1/forms/account.enableTwoFactor",disabled_cookie,Some(&format!("secret={secret}&code={code}"))).await.status,StatusCode::OK);
+    assert_eq!(call(&app,"POST","/api/ui/v1/forms/account.enableTwoFactor",disabled_cookie,Some(&format!("secret={secret}&code={code}&currentPassword={PASSWORD}"))).await.status,StatusCode::OK);
     assert!(token_revoked(&db).await,"re-enrollment never revives a token");
 }
 
@@ -209,6 +273,58 @@ async fn changing_the_own_password_ends_every_session() {
     assert_eq!(audit_rows(&db.client, "user:change-own-password").await.len(), 1);
     // The old cookie no longer works.
     assert_eq!(call(&app, "GET", "/api/ui/v1/account", &session, None).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn changing_the_own_password_requires_proof_of_an_enrolled_second_factor() {
+    let db = test_db().await;
+    let app = app(&db);
+    let hash = password::hash_password(PASSWORD).unwrap();
+    insert_user(&db.client, UserRow { totp_enabled: true, ..UserRow::default() }, Some(&hash)).await;
+    let secret = totp::generate_secret();
+    let sealed = db.state.secrets.seal(&secret).unwrap();
+    db.client.execute("UPDATE users SET totp_secret=$1 WHERE id='u1'", &[&sealed]).await.unwrap();
+    db.client.batch_execute("UPDATE app_settings SET require_2fa_admin=false, require_2fa_user=false").await.unwrap();
+    let session = cookie("u1", 3, false);
+    let path = "/api/ui/v1/forms/account.changePassword";
+    let form = format!("currentPassword={PASSWORD}&newPassword=New-passw0rd&confirmPassword=New-passw0rd");
+
+    let refused = call(&app, "POST", path, &session, Some(&form)).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.body["error"]["message"], "다시 로그인한 뒤 비밀번호를 바꾸세요.");
+    assert!(refused.set_cookies.is_empty());
+    assert_eq!(me(&db).await.4, 3);
+    assert!(audit_rows(&db.client, "user:change-own-password").await.is_empty());
+
+    let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), principal::now_unix_ms() as u64);
+    let verified = call(&app, "POST", "/api/ui/v1/forms/account.verifyTwoFactor", &session, Some(&format!("code={code}"))).await;
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.body);
+    let verified_session = verified.set_cookies[0].split(';').next().unwrap();
+    let changed = call(&app, "POST", path, verified_session, Some(&form)).await;
+    assert_eq!((changed.status, changed.body), (StatusCode::OK, json!({"redirectTo": "/login"})));
+    assert_eq!(me(&db).await.4, 4);
+    assert_eq!(audit_rows(&db.client, "user:change-own-password").await.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn own_password_change_rolls_back_when_audit_cannot_be_written() {
+    let db = test_db().await;
+    let hash = password::hash_password(PASSWORD).unwrap();
+    insert_user(&db.client, UserRow::default(), Some(&hash)).await;
+    db.client.batch_execute(
+        "ALTER TABLE audit_logs ADD CONSTRAINT reject_password_change CHECK (action <> 'user:change-own-password')",
+    ).await.unwrap();
+
+    let form = format!("currentPassword={PASSWORD}&newPassword=New-passw0rd&confirmPassword=New-passw0rd");
+    let reply = call(&app(&db), "POST", "/api/ui/v1/forms/account.changePassword", &cookie("u1", 3, false), Some(&form)).await;
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(reply.set_cookies.is_empty());
+    let row = db.client.query_one("SELECT password_hash, session_version FROM users WHERE id='u1'", &[]).await.unwrap();
+    assert_eq!(row.get::<_, String>(0), hash);
+    assert_eq!(row.get::<_, i32>(1), 3);
+    assert!(audit_rows(&db.client, "user:change-own-password").await.is_empty());
 }
 
 #[tokio::test]
@@ -337,7 +453,7 @@ async fn q3_w7_factor_changes_end_other_sessions_and_reissue_this_one() {
     let old = cookie("u1", 3, false);
     let secret = totp::generate_secret();
     let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), principal::now_unix_ms() as u64);
-    let enabled = call(&app,"POST","/api/ui/v1/forms/account.enableTwoFactor",&old,Some(&format!("secret={secret}&code={code}"))).await;
+    let enabled = call(&app,"POST","/api/ui/v1/forms/account.enableTwoFactor",&old,Some(&format!("secret={secret}&code={code}&currentPassword={PASSWORD}"))).await;
     assert_eq!(enabled.status, StatusCode::OK);
     assert_eq!(me(&db).await.4, 4);
     assert_eq!(claims_of(&enabled.set_cookies[0])["sv"], 4);
@@ -355,7 +471,7 @@ async fn q3_w7_factor_changes_end_other_sessions_and_reissue_this_one() {
 #[ignore = "real DB"]
 async fn optional_policy_still_offers_local_factor_proof_before_token_issue() {
     let db=test_db().await;
-    insert_user(&db.client,UserRow{totp_enabled:true,..Default::default()},None).await;
+    insert_user(&db.client,UserRow{totp_enabled:true,..Default::default()},Some(&password::hash_password(PASSWORD).unwrap())).await;
     let secret=totp::generate_secret();
     db.client.execute("UPDATE users SET totp_secret=$1 WHERE id='u1'",&[&db.state.secrets.seal(&secret).unwrap()]).await.unwrap();
     let app=app(&db); let unverified=cookie("u1",3,false);
@@ -363,7 +479,7 @@ async fn optional_policy_still_offers_local_factor_proof_before_token_issue() {
     let view=call(&app,"GET","/api/ui/v1/account/2fa",&unverified,None).await;
     assert_eq!(view.body["verificationRequired"],true);
     let issue="/api/ui/v1/forms/account.tokens.issue";
-    let form="name=automation&scopes=config%3Aread&expiry=never";
+    let form=&format!("name=automation&scopes=config%3Aread&expiry=never&currentPassword={PASSWORD}");
     assert_eq!(call(&app,"POST",issue,&unverified,Some(form)).await.status,StatusCode::FORBIDDEN);
     let code=totp::code_at(&totp::decode_secret(&secret).unwrap(),principal::now_unix_ms() as u64);
     let proved=call(&app,"POST","/api/ui/v1/forms/account.verifyTwoFactor",&unverified,Some(&format!("code={code}"))).await;

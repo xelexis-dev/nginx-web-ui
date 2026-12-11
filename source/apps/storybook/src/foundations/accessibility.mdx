@@ -5,11 +5,11 @@ import { ContrastTable } from "./components";
 <Title>접근성</Title>
 <Subtitle>글자 4.5:1, 상태 표시와 독립적인 UI 경계 3:1.</Subtitle>
 
-라이트·다크 토큰의 실제 값으로 계산한다. 입력 경계는 라벨과 배경을 함께 쓰므로 제외하고, 체크박스·라디오는 `--line-strong`을 쓴다.
+라이트·다크 토큰의 실제 값으로 계산한다. 입력 경계(`--border-control`)는 라벨·배경과 함께 알아보므로 제외하고, 경계만으로 알아보는 체크박스·라디오는 `--border-strong`을 쓴다. `--line-strong`은 구획선이라 경계 대비 대상이 아니다.
 
 export const pairs = [
   ...["--text-1", "--text-2", "--text-3", "--accent-text", "--success-text", "--warning-text", "--danger-text", "--info-text"].map((name) => [name, name, "--bg-canvas", 4.5]),
-  ...["--success", "--warning", "--danger", "--info", "--line-strong", "--focus"].map((name) => [name, name, "--bg-canvas", 3]),
+  ...["--success", "--warning", "--danger", "--info", "--border-strong", "--focus"].map((name) => [name, name, "--bg-canvas", 3]),
   ...["--accent", "--danger-solid"].map((name) => [name, "--on-accent", name, 4.5]),
   ...[1, 2, 3, 4, 5, 6].map((n) => [`차트 ${n}`, `--chart-${n}`, "--bg-canvas", 4.5]),
 ];

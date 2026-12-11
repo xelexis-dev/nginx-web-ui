@@ -56,7 +56,6 @@ const props = (over: Partial<ServerListProps> = {}): ServerListProps => ({
   },
   write: {
     newHref: "/nodes/n1/reverse-proxy/new",
-    templatesHref: null,
     toggleAction: { id: "node.toggleNodeServer", args: ["n1"] },
   },
   ...over,
@@ -65,6 +64,8 @@ const props = (over: Partial<ServerListProps> = {}): ServerListProps => ({
 it("with write permission: a switch per row in its real state, 수정 and 새 서버", () => {
   const html = renderToStaticMarkup(<ServerList {...props()} />);
   expect(html.match(/role="switch"/g)).toHaveLength(2);
+  // Status is the column right after the server name.
+  expect([...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]).slice(0, 3)).toEqual(["서버", "상태", "포트"]);
   expect(html).toContain(
     'aria-checked="true" aria-label="api.example.test 활성"',
   );
@@ -73,7 +74,7 @@ it("with write permission: a switch per row in its real state, 수정 and 새 �
   );
   expect(html).toContain('aria-label="api.example.test 수정"');
   expect(html).toContain('href="/nodes/n1/reverse-proxy/new"');
-  // 템플릿은 노드에 없다.
+  // 템플릿은 「템플릿」 탭으로만 간다(머리 버튼 없음).
   expect(html).not.toContain("템플릿으로 생성");
 });
 

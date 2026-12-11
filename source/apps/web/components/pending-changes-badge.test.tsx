@@ -58,7 +58,8 @@ it("pending banner is presentational and exposes review/dismiss actions", () => 
   const html = renderToStaticMarkup(tree);
   expect(html).toContain('role="status"');
   expect(html).toContain("3건");
-  expect(html).toContain("변경 내용 보기");
+  // A-05a: the review action is the shared Button (mocked here), not an underlined raw button.
+  expect(html).toContain("<button>변경 내용 보기</button>");
   expect(html).toContain('aria-label="미적용 변경 알림 닫기"');
   expect(html).not.toContain("href=");
   expect(PendingBanner({ count: 0, onReview, onDismiss })).toBeNull();

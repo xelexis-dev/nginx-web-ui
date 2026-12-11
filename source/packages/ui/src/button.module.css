@@ -24,7 +24,7 @@
   transition: var(--t-ctl);
 }
 :where(.sm) { min-height: var(--size-ctl-sm); padding-inline: var(--ctl-x-sm); font-size: var(--fs-sm); }
-:where(.lg) { min-height: var(--size-ctl-lg); padding-inline: var(--sp-4); }
+:where(.lg) { min-height: var(--size-ctl-lg); }
 :where(.xs) { min-height: var(--size-ctl-xs); padding-inline: var(--ctl-x-sm); font-size: var(--fs-xs); line-height: var(--lh-xs); }
 :where(.icon) { flex: none; width: var(--size-ctl); height: var(--size-ctl); padding: 0; }
 :where(.icon.sm) { width: var(--size-ctl-sm); height: var(--size-ctl-sm); padding: 0; }
@@ -53,5 +53,9 @@
 :where(.ghost:disabled, .dangerQuiet:disabled) { background: transparent; border-color: transparent; }
 :where(.button[aria-busy="true"]) { cursor: progress; }
 :where(.button[aria-busy="true"] > svg:first-child) { animation: spin var(--dur-spin) linear infinite; }
+:where(.stack) { display: inline-grid; min-width: 0; }
+:where(.layer) { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline-icon); min-width: 0; }
+:where(.stack[data-pending] > .layer:first-child, .stack:not([data-pending]) > .layer:last-child) { visibility: hidden; }
+:where(.stack > .layer:last-child > svg:first-child) { animation: spin var(--dur-spin) linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { :where(.button) { transition: none; } :where(.button[aria-busy="true"] > svg:first-child) { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :where(.button) { transition: none; } :where(.button[aria-busy="true"] > svg:first-child, .stack > .layer:last-child > svg:first-child) { animation: none; } }

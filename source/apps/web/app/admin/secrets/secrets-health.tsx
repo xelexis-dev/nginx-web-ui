@@ -61,21 +61,15 @@ export function SecretsHealthView({
       />
 
       {broken.length > 0 ? (
-        <Banner
-          tone={"error"}
-          title={
-            <>
-              <strong>{broken.length}개 값을 열 수 없습니다.</strong> 각 항목의 「되살리는 법」대로 값을 다시 입력하세요.
-            </>
-          }
-          role="alert"
-        ></Banner>
+        <Banner tone="error" title={`${broken.length}개 값을 열 수 없습니다.`}>
+          각 항목의 「되살리는 법」대로 값을 다시 입력하세요.
+        </Banner>
       ) : null}
 
       {plaintext.length > 0 ? (
-        <p className={styles.pageNote}>
-          <strong>{plaintext.length}개 값이 아직 평문입니다.</strong> 데이터베이스 사본만으로 읽힐 수 있습니다.
-        </p>
+        <Banner tone="warning" title={`${plaintext.length}개 값이 아직 평문입니다.`}>
+          데이터베이스 사본만으로 읽힐 수 있습니다.
+        </Banner>
       ) : null}
 
       <Surface as="section" flush>

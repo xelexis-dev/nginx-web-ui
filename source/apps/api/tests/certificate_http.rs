@@ -218,6 +218,7 @@ fn principal(role: nwui_api::contracts::Role) -> nwui_api::auth::principal::Sess
         totp_enabled: false,
         requires_2fa: false,
         mfa_verified: true,
+        signed_in_at: None,
         expires_at: i64::MAX,
     }
 }

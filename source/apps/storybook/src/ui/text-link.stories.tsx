@@ -12,7 +12,7 @@ const meta = {
         component: [
           "`TextLink`는 네이티브 `<a>`다. `href` 등 링크 속성을 그대로 넘긴다. 라우터 링크(웹은 `next/link`)에는 같은 모양의 `linkClassName()`을 입힌다.",
           "",
-          "- **variant**: `inline`(기본, 항상 밑줄과 주변 크기·굵기를 유지하는 accent-text 링크) · `back`(제목 위의 돌아가기 링크: --fs-sm/500, hover 밑줄).",
+          "- **variant**: `inline`(기본, 항상 밑줄과 주변 크기·굵기를 유지하는 accent-text 링크) · `back`(제목 위의 돌아가기 링크: --fs-sm/500, hover 밑줄) · `ink`(메타·바닥 줄의 이동 링크: 13/20 --text-1, hover 밑줄).",
           "- inline은 문단뿐 아니라 Banner·CodePane 같은 설명 안에서도 항상 밑줄과 주변 크기·굵기를 유지한다. back은 마우스를 올리면 밑줄이 생긴다. 키보드로 오면 2px 포커스 링이 2px 떨어져 보인다.",
           "- 다른 화면으로 가는 **버튼 모양**의 동작은 `buttonClassName`을 쓴다(UI/Button의 「링크」).",
         ].join("\n"),
@@ -23,10 +23,10 @@ const meta = {
   argTypes: {
     variant: {
       control: "inline-radio",
-      options: ["inline", "back"],
-      description: "모양. inline은 문장 안, back은 제목 위의 돌아가기",
+      options: ["inline", "back", "ink"],
+      description: "모양. inline은 문장 안, back은 제목 위의 돌아가기, ink는 메타·바닥 줄",
       table: {
-        type: { summary: '"inline" | "back"' },
+        type: { summary: '"inline" | "back" | "ink"' },
         defaultValue: { summary: '"inline"' },
       },
     },
@@ -67,6 +67,12 @@ export const Inline: Story = {
     await expect(link).toHaveFocus();
     await expect(link).toHaveAttribute("href", "#metrics");
   },
+};
+
+/** 카드 바닥 줄의 이동 링크(개요 「구성」 카드). */
+export const Ink: Story = {
+  name: "바닥 줄",
+  args: { variant: "ink", href: "#audit", children: "감사(24시간) 24" },
 };
 
 /** 제목 위의 돌아가기 링크. 아이콘은 장식이라 이름은 문구다. */

@@ -1,7 +1,7 @@
 binary	arch	version	source	sourceVersion	origin
 adduser	all	3.152	adduser	3.152	base
 apt	arm64	3.0.4	apt	3.0.4	base
-base-files	arm64	13.8+deb13u7	base-files	13.8+deb13u7	base
+base-files	arm64	13.8+deb13u8	base-files	13.8+deb13u8	base
 base-passwd	arm64	3.6.7	base-passwd	3.6.7	base
 bash	arm64	5.2.37-2+b10	bash	5.2.37-2	base
 bsdutils	arm64	1:2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
@@ -37,8 +37,8 @@ libblkid1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
 libbrotli1	arm64	1.1.0-2+deb13u1	brotli	1.1.0-2+deb13u1	debian
 libbsd0	arm64	0.12.2-2	libbsd	0.12.2-2	base
 libbz2-1.0	arm64	1.0.8-6	bzip2	1.0.8-6	base
-libc-bin	arm64	2.41-12+deb13u5	glibc	2.41-12+deb13u5	debian
-libc6	arm64	2.41-12+deb13u5	glibc	2.41-12+deb13u5	debian
+libc-bin	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	debian-security
+libc6	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	debian-security
 libcap-ng0	arm64	0.8.5-4+b1	libcap-ng	0.8.5-4	base
 libcap2	arm64	1:2.75-10+deb13u1+b3	libcap2	1:2.75-10+deb13u1	base
 libcom-err2	arm64	1.47.2-3+b12	e2fsprogs	1.47.2-3	debian
@@ -90,7 +90,7 @@ libsepol2	arm64	3.8.1-1	libsepol	3.8.1-1	base
 libsmartcols1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
 libsqlite3-0	arm64	3.46.1-7+deb13u2	sqlite3	3.46.1-7+deb13u2	base
 libssh2-1t64	arm64	1.11.1-1+deb13u2	libssh2	1.11.1-1+deb13u2	debian
-libssl3t64	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	base
+libssl3t64	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	base
 libstdc++6	arm64	14.2.0-19	gcc-14	14.2.0-19	base
 libsystemd0	arm64	257.13-1~deb13u1	systemd	257.13-1~deb13u1	base
 libtasn1-6	arm64	4.20.0-2+deb13u1	libtasn1-6	4.20.0-2+deb13u1	debian
@@ -106,8 +106,8 @@ mawk	arm64	1.3.4.20250131-1	mawk	1.3.4.20250131-1	base
 mount	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
 ncurses-base	all	6.5+20250216-2	ncurses	6.5+20250216-2	base
 ncurses-bin	arm64	6.5+20250216-2	ncurses	6.5+20250216-2	base
-openssl	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	debian-security
-openssl-provider-legacy	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	base
+openssl	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
+openssl-provider-legacy	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	base
 passwd	arm64	1:4.17.4-2+deb13u1	shadow	1:4.17.4-2+deb13u1	debian-security
 perl-base	arm64	5.40.1-6+deb13u1	perl	5.40.1-6+deb13u1	base
 pinentry-curses	arm64	1.3.1-2	pinentry	1.3.1-2	debian
@@ -118,4 +118,4 @@ sysvinit-utils	arm64	3.14-4	sysvinit	3.14-4	base
 tar	arm64	1.35+dfsg-3.1	tar	1.35+dfsg-3.1	base
 tzdata	all	2026f-0+deb13u1	tzdata	2026f-0+deb13u1	base
 util-linux	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
-zlib1g	arm64	1:1.3.dfsg+really1.3.1-1+b1	zlib	1:1.3.dfsg+really1.3.1-1	base
+zlib1g	arm64	1:1.3.dfsg+really1.3.1-1+deb13u1	zlib	1:1.3.dfsg+really1.3.1-1+deb13u1	base

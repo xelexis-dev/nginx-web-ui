@@ -451,6 +451,7 @@ import { MailRecipientForm } from "@/app/admin/notifications/mail/recipient-form
 import { RecipientListView } from "@/app/admin/notifications/mail/recipient-list";
 import { WebhookForm } from "@/app/admin/notifications/webhooks/webhook-form";
 import { ProviderForm } from "@/app/admin/oauth/provider-form";
+import { UserForm } from "@/app/admin/users/user-form";
 import { TwoFactorEnroll } from "@/app/(app)/account/2fa/two-factor-forms";
 import EditOAuthProviderPage from "@/app/admin/oauth/[id]/edit/page";
 const smtpDefaults = {
@@ -532,9 +533,26 @@ it.each([false, true])(
         type: "hidden",
         value: String(enabled),
       });
-    expect(policy.match(/>강제<\/span>/g)).toHaveLength(3);
+    for (const target of ["관리자 계정", "일반 계정", "OAuth 로그인"])
+      expect(policy).toContain(`aria-label="${target} 2단계 인증 강제"`);
+    expect(policy).not.toContain(">강제</span>");
   },
 );
+it("OAuth puts its 「사용」 switch in the card head and keeps the body when off", () => {
+  const html = renderToStaticMarkup(
+    <ProviderForm
+      mode="edit"
+      defaults={{ id: "sso", name: "SSO", issuer: "https://id.example.test", clientId: "client", scope: "openid", enabled: false, sortOrder: 0 }}
+    />,
+  );
+  const head = html.match(/class="[^"]*cardActions[^"]*">(.*?)<\/div>/)?.[1] ?? "";
+  expect(head).toContain('role="switch"');
+  expect(head).toContain('aria-checked="false"');
+  expect(head).toMatch(/<span[^>]*>사용<\/span>/);
+  expect(html.match(/role="switch"/g)).toHaveLength(1);
+  expect(html).not.toMatch(/<label[^>]*>사용<\/label>/);
+  expect(html).toContain('name="issuer"');
+});
 it("SMTP has only secondary CardFoot submits in Save then Test order", () => {
   const html = renderToStaticMarkup(
     <SmtpForm defaults={smtpDefaults} hasStoredPassword />,
@@ -542,16 +560,39 @@ it("SMTP has only secondary CardFoot submits in Save then Test order", () => {
   expect(html).not.toContain("nwui-btn-primary");
   expect(html).not.toMatch(/class="[^"]*formBar/);
   expect(html).toMatch(
-    /cardFoot[^]*>저장<\/button>[^]*>연결 확인 \/ 테스트 발송<\/button>/,
+    /cardFoot[^]*>저장<\/span>[^]*>연결 확인 \/ 테스트 발송<\/span>/,
   );
+});
+it("create submits that only store the record say 「저장」", () => {
+  for (const html of [
+    renderToStaticMarkup(<UserForm />),
+    renderToStaticMarkup(<ProviderForm mode="create" />),
+  ]) {
+    const submits = html.match(/<button[^>]*type="submit"[^]*?<\/button>/g) ?? [];
+    expect(submits).toHaveLength(1);
+    expect(submits[0]).toMatch(/>저장</);
+    expect(submits[0]).not.toMatch(/생성|공급자 추가/);
+  }
+});
+it("2FA enrolment takes the code in the six-cell OTP input", () => {
+  const html = renderToStaticMarkup(
+    <TwoFactorEnroll hasPassword secret="fixture" qrDataUrl="data:image/png;base64," />,
+  );
+  const input = html.match(/<input[^>]*name="code"[^>]*>/)?.[0] ?? "";
+  expect(input).toContain('id="totp-code"');
+  expect(input).toContain('pattern="[0-9]{6}"');
+  expect(input).toContain('autoComplete="one-time-code"');
+  expect(input).not.toContain("placeholder");
+  expect(html).toMatch(/<label[^>]*for="totp-code"[^>]*>인증 앱의 6자리 코드/);
+  expect(html).toMatch(/aria-hidden="true"[^>]*>(<span[^>]*><\/span>){6}<\/span>/);
 });
 it("form exits use approved destinations and OAuth edit has no header action", async () => {
   const enroll = renderToStaticMarkup(
-    <TwoFactorEnroll secret="fixture" qrDataUrl="data:image/png;base64," />,
+    <TwoFactorEnroll hasPassword secret="fixture" qrDataUrl="data:image/png;base64," />,
   );
   expect(enroll).toMatch(/href="\/account"[^>]*>취소<\/a>/);
   expect(enroll.indexOf(">취소</a>")).toBeLessThan(
-    enroll.indexOf("2FA 활성화</button>"),
+    enroll.indexOf("2단계 인증 활성화</span>"),
   );
   const provider = renderToStaticMarkup(
     <ProviderForm

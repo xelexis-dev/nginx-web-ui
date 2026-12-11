@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatTime, formatTimeWithZone, resolveTimeZone, sharedZoneLabel, zoneLabel } from "./time";
+import { formatRelative, formatTime, formatTimeWithZone, resolveTimeZone, sharedZoneLabel, zoneLabel } from "./time";
 
 const AT = "2026-12-02T02:04:23Z";
 
@@ -83,5 +83,56 @@ describe("resolveTimeZone", () => {
     const zone = resolveTimeZone("UTC+9", -540);
     expect(zone).toBe("UTC-9");
     expect(formatTimeWithZone(AT, zone)).toBe("2026-12-01 17:04:23 UTC-9");
+  });
+});
+
+describe("formatRelative", () => {
+  const now = Date.parse(AT);
+  const ago = (sec: number) => formatRelative(now - sec * 1000, now);
+  it("writes the former Intl wording at each boundary: rounded units and the auto words", () => {
+    expect(ago(0)).toBe("지금");
+    expect(ago(0.4)).toBe("지금");
+    expect(ago(0.5)).toBe("1초 전");
+    expect(ago(59)).toBe("59초 전");
+    expect(ago(59.6)).toBe("1분 전");
+    expect(ago(89)).toBe("1분 전");
+    expect(ago(90)).toBe("2분 전");
+    expect(ago(3_599)).toBe("60분 전");
+    expect(ago(3_600)).toBe("1시간 전");
+    expect(ago(86_399)).toBe("24시간 전");
+    expect(ago(86_400)).toBe("어제");
+    expect(ago(129_599)).toBe("어제");
+    expect(ago(129_600)).toBe("그저께");
+    expect(ago(216_000)).toBe("3일 전");
+    expect(ago(2_591_999)).toBe("30일 전");
+    expect(ago(2_592_000)).toBe("지난달");
+    expect(ago(3_888_000)).toBe("2개월 전");
+    expect(ago(31_535_999)).toBe("12개월 전");
+    expect(ago(31_536_000)).toBe("작년");
+    expect(ago(47_304_000)).toBe("2년 전");
+  });
+  it("equals the former node-list Intl output over a sweep of offsets", () => {
+    // The node list's former formatter (Intl.RelativeTimeFormat "ko", numeric "auto"), with now passed in.
+    const units: [number, number, Intl.RelativeTimeFormatUnit][] = [[60, 1, "second"], [3_600, 60, "minute"], [86_400, 3_600, "hour"], [2_592_000, 86_400, "day"], [31_536_000, 2_592_000, "month"]];
+    const rtf = new Intl.RelativeTimeFormat("ko", { numeric: "auto" });
+    const former = (ms: number) => {
+      const diffSec = Math.max(0, Math.round((now - ms) / 1000));
+      for (const [limitSec, divisor, unit] of units) if (diffSec < limitSec) return rtf.format(-Math.round(diffSec / divisor), unit);
+      return rtf.format(-Math.round(diffSec / 31_536_000), "year");
+    };
+    const offsets: number[] = [];
+    for (let ms = -5_000; ms <= 4_000_000; ms += 250) offsets.push(ms);
+    for (let s = 4_000; s <= 400_000; s += 61) offsets.push(s * 1000, s * 1000 + 499, s * 1000 + 500);
+    for (let s = 400_000; s <= 40_000_000; s += 3_593) offsets.push(s * 1000);
+    for (let s = 40_000_000; s <= 400_000_000; s += 86_399) offsets.push(s * 1000);
+    for (const [limit, divisor] of units) for (const s of [limit - 1, limit, limit + 1, divisor * 1.5 - 1, divisor * 1.5, divisor * 2.5]) offsets.push(s * 1000);
+    const differ = offsets.filter((o) => formatRelative(now - o, now) !== former(now - o)).map((o) => `${o}: ${formatRelative(now - o, now)} ≠ ${former(now - o)}`);
+    expect(offsets.length).toBeGreaterThan(30_000);
+    expect(differ).toEqual([]);
+  });
+  it("reads a future value as now and an unreadable one as —", () => {
+    expect(ago(-30)).toBe("지금");
+    expect(formatRelative("not a time", now)).toBe("—");
+    expect(formatRelative(AT, AT)).toBe("지금");
   });
 });

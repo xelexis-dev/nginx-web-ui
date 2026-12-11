@@ -35,12 +35,13 @@ it.each(["upstream", "stream"])("keeps %s save/cancel outside the category card 
   expect(html.match(/nwui-btn-primary/g)).toHaveLength(1);
 });
 
-it("keeps repeated template creation secondary and hides it from viewers", () => {
-  const items = ["a", "b"].map(id => ({ id, name: id, description: id, tags: [] }));
+it("gives the template screen one primary, the selected template's create link, and none to viewers", () => {
+  const items = ["a", "b"].map(id => ({ id, name: id, summary: id, facts: [], preview: { config: id, error: null } }));
   const editor = renderToStaticMarkup(<ServerTemplates items={items} canWrite />);
-  expect(editor).not.toContain("nwui-btn-primary");
-  expect(editor.match(/이 템플릿으로 생성/g)).toHaveLength(2);
+  expect(editor.match(/nwui-btn-primary/g)).toHaveLength(1);
+  expect(editor.match(/이 템플릿으로 생성/g)).toHaveLength(1);
   const viewer = renderToStaticMarkup(<ServerTemplates items={items} canWrite={false} />);
+  expect(viewer).not.toContain("nwui-btn-primary");
   expect(viewer).not.toContain("이 템플릿으로 생성");
   expect(viewer).not.toContain("빈 폼으로 생성");
 });
@@ -91,7 +92,7 @@ it.each(["server", "upstream"])("renders only real proxy tabs on the node %s lis
   expect(html).toContain('href="/nodes/n1/reverse-proxy"');
   expect(html).toContain('href="/nodes/n1/reverse-proxy/upstreams"');
   expect(html).not.toContain('/nodes/n1/reverse-proxy/templates');
-  expect(html).not.toContain('Upstreams 관리');
+  expect(html).not.toContain('Upstream 관리');
 });
 
 it.each(["upstream", "stream"])("keeps the %s category card without unapplied guidance", kind => {

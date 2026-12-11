@@ -58,12 +58,20 @@ form.pfForm {
   gap: var(--gap-field);
   min-width: 0;
 }
+/* C7 subgroup title: 14/20 600, 12 to its content (the margin trims the container gap to 12). */
 .directiveGroupTitle,
 .directiveSectionTitle {
+  margin: 0;
   color: var(--text-1);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   font-weight: var(--fw-semibold);
+}
+.directiveGroupTitle {
+  margin-bottom: calc(var(--sp-3) - var(--gap-field));
+}
+.directiveSectionTitle {
+  margin-bottom: calc(var(--sp-3) - var(--gap-field-inner));
 }
 .directiveGroupNote {
   margin: 0;
@@ -409,7 +417,6 @@ form.pfForm {
     gap: var(--gap-actions);
     min-height: var(--size-formbar);
     padding: var(--sp-3) var(--page-x);
-    border-top: var(--bw) solid var(--line-strong);
     background: var(--bg-canvas);
   }
   .pfSaveBar > .pfSaveActions {
@@ -473,4 +480,12 @@ form.pfForm {
 
 .recentClientsLoading span:nth-of-type(3) {
   width: 35%;
+}
+
+/* A switch's condition line: C7 help, 12/16 --text-3, 8 below. */
+.switchHint {
+  margin: var(--sp-2) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }

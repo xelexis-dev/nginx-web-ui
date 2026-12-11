@@ -20,7 +20,11 @@ export default async function ReplaceCertificatePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  await readPageView(`/certificates/${id}/replace`);
+  // The second read names the certificate in the crumb (cached for the request).
+  await Promise.all([
+    readPageView(`/certificates/${id}/replace`),
+    readPageView(`/certificates/${id}`),
+  ]);
   return (
     <section className={layout.page}>
       <PageHeader

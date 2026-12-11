@@ -56,7 +56,7 @@ it("keeps the existing disable form only on the explicitly named disable page", 
     .mockResolvedValueOnce({ enabled: true, verificationRequired: false })
     .mockResolvedValueOnce({ hasPassword: true });
   const html = renderToStaticMarkup(await DisablePage());
-  expect(html).toMatch(/<h1[^>]*>2FA 해제<\/h1>/);
+  expect(html).toMatch(/<h1[^>]*>2단계 인증 해제<\/h1>/);
   expect(html).toContain("data-disable");
 });
 it("does not show an unusable password-only disable form to OAuth-only users", async () => {
@@ -84,7 +84,7 @@ it("warns on the disable page that every registered passkey is removed", async (
 it("styles the 2FA disable link as a small outlined danger action", async () => {
   const { TwoFactorManagement } = await import("./two-factor-management");
   const html = renderToStaticMarkup(<TwoFactorManagement hasPassword />);
-  const link = html.match(/<a[^>]*>2FA 해제<\/a>/)?.[0];
+  const link = html.match(/<a[^>]*>2단계 인증 해제<\/a>/)?.[0];
   expect(link).toContain('href="/account/2fa/disable"');
   expect(link).toContain(`class="${buttonClassName({ variant: "dangerOutline", size: "sm" })}"`);
 });
@@ -97,5 +97,12 @@ it("uses shared setting rows for management and preserves passwordless restricti
   expect(html.match(/data-wide=""/g)).toHaveLength(1);
   expect(html).toContain('href="/account/2fa/backup-codes/new"');
   expect(html).not.toContain('href="/account/2fa/disable"');
-  expect(html).toContain("관리자에게 2FA 초기화를 요청하세요.");
+  expect(html).toContain("관리자에게 2단계 인증 초기화를 요청하세요.");
+});
+
+it("puts the 2FA rows in an untitled Surface under the page title (B-14)", async () => {
+  const { TwoFactorManagement } = await import("./two-factor-management");
+  const html = renderToStaticMarkup(<TwoFactorManagement hasPassword />);
+  expect(html).toMatch(/<\/header><section class="[^"]*surface[^"]*"><div class="[^"]*surfaceBody[^"]*"><ul/);
+  expect(html).not.toMatch(/<h2/);
 });

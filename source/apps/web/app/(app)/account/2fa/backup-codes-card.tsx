@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Surface, CodePane, Button, buttonClassName, Banner } from "@repo/ui";
+import { Surface, CodePane, Button, buttonClassName, Banner, Icon } from "@repo/ui";
 import { ApiForm } from "@/components/api-form";
 import styles from "./two-factor.module.css";
 
@@ -96,31 +96,36 @@ export function BackupCodesCard({
   context = "enrollment",
 }: BackupCodesCardProps) {
   const [saved, setSaved] = useState<"idle" | "started" | "failed">("idle");
-  const title = context === "enrollment" ? "2FA가 활성화되었습니다" : "백업 코드를 새로 발급했습니다";
+  const title = context === "enrollment" ? "2단계 인증이 활성화되었습니다" : "백업 코드를 새로 발급했습니다";
   return (
     <Surface id="two-factor-backup-codes" title={title}>
       <div className={styles.backupCard}>
-        <p className={styles.warn}>안전한 곳에 보관하세요. 이 화면을 벗어나면 다시 볼 수 없습니다.</p>
-        <CodePane title="백업 코드" variant="secret" code={codes.join("\n")} />
-
-        {/* Outside every form and type=button: saving never finishes the setup or sends anything. */}
-        <div className={styles.saveRow}>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              setSaved(saveBackupCodesFile(codes) ? "started" : "failed")
-            }
-          >
-            백업 코드 TXT 저장
-          </Button>
-          {/* Always present so the change is announced; it says the download started, not that a file was kept. */}
-          <p className={styles.saveNote} role="status">
-            {saved === "started"
-              ? `${BACKUP_CODES_FILENAME} 내려받기를 시작했습니다. 브라우저의 다운로드에서 확인하세요.`
-              : ""}
-          </p>
-        </div>
+        <Banner tone="warning" title="안전한 곳에 보관하세요. 이 화면을 벗어나면 다시 볼 수 없습니다." />
+        <CodePane
+          title="백업 코드"
+          variant="secret"
+          code={codes.join("\n")}
+          actions={
+            // Outside every form and type=button: saving never finishes the setup or sends anything.
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setSaved(saveBackupCodesFile(codes) ? "started" : "failed")
+              }
+            >
+              <Icon name="download" />
+              파일로 받기
+            </Button>
+          }
+        />
+        {/* Always present so the change is announced; it says the download started, not that a file was kept. */}
+        <p className={styles.saveNote} role="status">
+          {saved === "started"
+            ? `${BACKUP_CODES_FILENAME} 내려받기를 시작했습니다. 브라우저의 다운로드에서 확인하세요.`
+            : ""}
+        </p>
         {saved === "failed" ? (
           <Banner tone="error" role="alert" title="파일을 만들지 못했습니다.">
             위 코드를 직접 옮겨 적어 보관하세요.
@@ -130,7 +135,7 @@ export function BackupCodesCard({
         {context === "enrollment" ? (
           <ApiForm action={{ id: "account.finishTwoFactorSetup", args: [] }}>
             <Button type="submit" className={styles.doneAction}>
-              저장했습니다 — 계정으로
+              완료
             </Button>
           </ApiForm>
         ) : (
@@ -138,7 +143,7 @@ export function BackupCodesCard({
             href="/account/2fa"
             className={buttonClassName({ className: styles.doneAction })}
           >
-            저장했습니다 — 2FA 관리로
+            완료
           </Link>
         )}
       </div>

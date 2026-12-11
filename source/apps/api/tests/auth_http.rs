@@ -219,7 +219,7 @@ fn cookie_of(id: &str, sv: i64, mfa_verified: bool) -> String {
 async fn account_tokens_issue_once_list_own_and_revoke() {
     let db = test_db().await;
     let app = app(&db);
-    insert_user(&db.client, UserRow { id: "vi", email: "vi@example.test", role: "viewer", totp_enabled: true, ..Default::default() }, None).await;
+    user_with_password(&db, UserRow { id: "vi", email: "vi@example.test", role: "viewer", totp_enabled: true, ..Default::default() }).await;
     let vi = cookie_of("vi", 3, true);
 
     let reply = send(&app, request("GET", "/api/ui/v1/account/tokens").header("cookie", &vi).body(Body::empty()).unwrap()).await;
@@ -228,10 +228,10 @@ async fn account_tokens_issue_once_list_own_and_revoke() {
     let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", "name=&expiry=never", Some(&vi)).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     assert_eq!(reply.body["error"]["fieldErrors"]["scopes"], "권한을 하나 이상 선택하세요.");
-    let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", "name=x&scopes=config%3Awrite&expiry=never", Some(&vi)).await;
+    let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", &format!("name=x&scopes=config%3Awrite&expiry=never&currentPassword={PASSWORD}"), Some(&vi)).await;
     assert_eq!((reply.status, reply.body["error"]["fieldErrors"]["scopes"].as_str()), (StatusCode::BAD_REQUEST, Some("이 토큰에 줄 수 없는 권한입니다: config:write")));
 
-    let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", "name=CI&scopes=config%3Aread&expiry=30d", Some(&vi)).await;
+    let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", &format!("name=CI&scopes=config%3Aread&expiry=30d&currentPassword={PASSWORD}"), Some(&vi)).await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
     assert_eq!(reply.body["result"]["ok"], true, "IssueTokenState.ok");
     let token = reply.body["result"]["token"].as_str().unwrap().to_owned();
@@ -583,6 +583,7 @@ async fn q3r1_legacy_session_starts_its_age_at_first_refresh_not_old_iat() {
     assert!((claims["authTime"].as_i64().unwrap()-now).abs()<=2);
     assert_eq!(claims["sessionId"], "legacy-jti");
     assert_ne!(claims["jti"], "legacy-jti");
+    assert!(claims.get("signedInAt").is_none());
     assert!(auth_support::last_seen(&db, "u1").await.is_some());
 }
 
@@ -591,8 +592,8 @@ async fn q3r1_legacy_session_starts_its_age_at_first_refresh_not_old_iat() {
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn account_token_issue_requires_enrolled_totp() {
     let db = test_db().await;
-    insert_user(&db.client, UserRow::default(), None).await;
-    let reply = post_form(&app(&db), "/api/ui/v1/forms/account.tokens.issue", "name=CI&scopes=config%3Aread&expiry=never", Some(&cookie_of("u1", 3, false))).await;
+    user_with_password(&db, UserRow::default()).await;
+    let reply = post_form(&app(&db), "/api/ui/v1/forms/account.tokens.issue", &format!("name=CI&scopes=config%3Aread&expiry=never&currentPassword={PASSWORD}"), Some(&cookie_of("u1", 3, false))).await;
     assert_eq!((reply.status, reply.body["error"]["code"].as_str()), (StatusCode::FORBIDDEN, Some("two_factor_required")));
     assert_eq!(db.client.query_one("SELECT count(*) FROM access_tokens", &[]).await.unwrap().get::<_, i64>(0), 0);
     assert!(audit_rows(&db.client, "token:issue").await.is_empty());

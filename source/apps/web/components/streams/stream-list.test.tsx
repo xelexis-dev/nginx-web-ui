@@ -13,6 +13,9 @@ describe.each(["/stream", "/nodes/node-1/stream"])("StreamList %s", (basePath) =
     expect(html).toContain("database:5432");
     expect(html).not.toContain("설정 적용");
     expect(html).not.toContain("<form");
+    // Korean heads, status right after the port; protocol shown in capitals.
+    expect([...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1])).toEqual(["포트", "상태", "프로토콜", "대상"]);
+    expect(html).toMatch(/data-label="프로토콜"[^>]*>TCP</);
   });
   it("keeps the empty state read-only for viewers", () => {
     const html = renderToStaticMarkup(<StreamList basePath={basePath} data={{ canWrite: false, items: [] }} />);

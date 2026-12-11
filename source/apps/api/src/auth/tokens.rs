@@ -97,6 +97,7 @@ pub enum TokenError {
     TwoFactorRequired,
     TwoFactorVerificationRequired,
     SessionChanged,
+    UnverifiedServerSession,
     Unavailable,
 }
 
@@ -112,13 +113,16 @@ pub fn issue_error(error: TokenError) -> ApiError {
         TokenError::TwoFactorRequired => super::principal::two_factor_required(),
         TokenError::TwoFactorVerificationRequired => super::principal::two_factor_verification_required(),
         TokenError::SessionChanged => ApiError::session_required(),
+        TokenError::UnverifiedServerSession => ApiError::new(
+            StatusCode::CONFLICT, "conflict", "인증 정보가 바뀌었거나 요청이 만료되었습니다. 다시 시작하세요.",
+        ),
         TokenError::Unavailable => super::principal::db_unavailable(),
     }
 }
 
 pub fn revoke_error(error: TokenError) -> ApiError {
     match error {
-        error @ (TokenError::TwoFactorRequired | TokenError::TwoFactorVerificationRequired | TokenError::SessionChanged) => issue_error(error),
+        error @ (TokenError::TwoFactorRequired | TokenError::TwoFactorVerificationRequired | TokenError::SessionChanged | TokenError::UnverifiedServerSession) => issue_error(error),
         TokenError::NothingToRevoke => ApiError::new(StatusCode::CONFLICT, "conflict", "해지할 항목이 없습니다 — 이미 해지되었거나 없는 토큰입니다."),
         TokenError::Rejected(message) => ApiError::new(StatusCode::FORBIDDEN, "forbidden", message),
         TokenError::Invalid(fields) => validation(fields),
@@ -160,7 +164,8 @@ pub async fn detail_view(state: &AppState, actor: &SessionPrincipal, scope: &Tok
 pub async fn issue_from_form(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, kind: TokenKind, form: &FormInput) -> Result<FormResult, ApiError> {
     let value = parse_issue_form(form, super::principal::now_unix_ms()).map_err(|fields| issue_error(TokenError::Invalid(fields)))?;
     let name = value.name.clone();
-    let issued = issue(state, actor, ctx, kind, value).await.map_err(issue_error)?;
+    let proved_hash = super::account::prove_sensitive_action(state, actor, form.get("currentPassword")).await?;
+    let issued = issue(state, actor, ctx, kind, proved_hash.as_deref(), value).await.map_err(issue_error)?;
     // The TS `IssueTokenState` shape.
     Ok(FormResult { result: Some(json!({"ok": true, "token": issued.token, "id": issued.id, "name": name})), ..FormResult::default() })
 }
@@ -300,7 +305,7 @@ fn unavailable<E>(_: E) -> TokenError {
     TokenError::Unavailable
 }
 
-pub async fn issue(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, kind: TokenKind, value: IssueFormValue) -> Result<IssuedToken, TokenError> {
+pub async fn issue(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, kind: TokenKind, proved_hash: Option<&str>, value: IssueFormValue) -> Result<IssuedToken, TokenError> {
     // Who may issue: server tokens (they carry `node:pair`) are admin-only, checked here.
     if kind == TokenKind::Server && actor.role != Role::Admin {
         return Err(TokenError::Rejected("서버 토큰은 관리자만 발급할 수 있습니다.".into()));
@@ -322,23 +327,32 @@ pub async fn issue(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCont
 
     let mut client = state.db.get().await.map_err(unavailable)?;
     let tx = client.transaction().await.map_err(unavailable)?;
-    if kind == TokenKind::User {
-        let row = tx.query_opt(
-            "SELECT enabled, approved, role::text AS role, session_version, totp_enabled FROM users WHERE id = $1 FOR UPDATE",
-            &[&actor.user_id],
-        ).await.map_err(unavailable)?.ok_or(TokenError::SessionChanged)?;
-        let role = parse_role(row.get::<_, &str>("role")).ok_or(TokenError::SessionChanged)?;
-        if !row.get::<_, bool>("enabled") || !row.get::<_, bool>("approved")
-            || row.get::<_, i32>("session_version") != actor.session_version || role != actor.role {
-            return Err(TokenError::SessionChanged);
+    let row = tx.query_opt(
+        "SELECT enabled, approved, role::text AS role, session_version, totp_enabled, password_hash FROM users WHERE id = $1 FOR UPDATE",
+        &[&actor.user_id],
+    ).await.map_err(unavailable)?.ok_or(TokenError::SessionChanged)?;
+    let role = parse_role(row.get::<_, &str>("role")).ok_or(TokenError::SessionChanged)?;
+    if !row.get::<_, bool>("enabled") || !row.get::<_, bool>("approved")
+        || row.get::<_, i32>("session_version") != actor.session_version || role != actor.role
+        || row.get::<_, Option<String>>("password_hash").as_deref() != proved_hash
+    {
+        return Err(TokenError::SessionChanged);
+    }
+    let totp_enabled: bool = row.get("totp_enabled");
+    match kind {
+        TokenKind::User => {
+            if !totp_enabled {
+                return Err(TokenError::TwoFactorRequired);
+            }
+            if !actor.mfa_verified {
+                return Err(TokenError::TwoFactorVerificationRequired);
+            }
+            validate_scopes(kind, role, &value.scopes)?;
         }
-        if !row.get::<_, bool>("totp_enabled") {
-            return Err(TokenError::TwoFactorRequired);
+        TokenKind::Server if totp_enabled && !actor.mfa_verified => {
+            return Err(TokenError::UnverifiedServerSession);
         }
-        if !actor.mfa_verified {
-            return Err(TokenError::TwoFactorVerificationRequired);
-        }
-        validate_scopes(kind, role, &value.scopes)?;
+        TokenKind::Server => {}
     }
     let inserted = tx
         .execute(

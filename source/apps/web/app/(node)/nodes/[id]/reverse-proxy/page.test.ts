@@ -275,7 +275,7 @@ describe("노드 리버스 프록시 목록 — 쓰기와 적용", () => {
     const props = await renderList("editor");
 
     // 행 스위치는 상세의 토글과 같은 명령을 **이 노드**로 묶는다 — 다른 노드 id 나 로컬 명령이면 남의 서버를 바꾼다.
-    expect(props.write).toEqual({ newHref: `${BASE}/new`, templatesHref: null, toggleAction: { id: "node.toggleNodeServer", args: ["node-1"] } });
+    expect(props.write).toEqual({ newHref: `${BASE}/new`, toggleAction: { id: "node.toggleNodeServer", args: ["node-1"] } });
   });
 
   /**
@@ -284,10 +284,13 @@ describe("노드 리버스 프록시 목록 — 쓰기와 적용", () => {
    * (`/reverse-proxy/templates`)를 넣으면 노드를 보다가 **게이트웨이 자신의**
    * 화면으로 새어 나간다. 둘 다 화면은 멀쩡히 뜨고 타입도 통과한다.
    */
-  it("템플릿 버튼은 노드에서 사라진다 — 로컬 주소로도, 노드 주소로도 걸지 않는다", async () => {
+  it("템플릿으로 가는 길은 노드에 없다 — 로컬 주소로도, 노드 주소로도 걸지 않는다", async () => {
     const props = await renderList("admin");
 
-    expect(props.write?.templatesHref).toBeNull();
+    // 탭(navigation)과 쓰기 목적지(write) 어디에도 템플릿 주소가 없다.
+    const json = JSON.stringify(props);
+    expect(json).toContain(`${BASE}/upstreams`); // 탭이 직렬화에 들어 있다
+    expect(json).not.toContain("/templates");
   });
 
   it("쓰기 등급이 없으면 write 는 null 이고, 적용 바 판정은 그와 별개다", async () => {

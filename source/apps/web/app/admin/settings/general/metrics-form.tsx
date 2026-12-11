@@ -41,8 +41,8 @@ export function MetricsForm({
         <Card
           footer={
             <CardFoot>
-              <Button type="submit" variant="secondary" disabled={pending}>
-                {pending ? "저장 중..." : "저장"}
+              <Button type="submit" variant="secondary" pending={pending} pendingLabel="저장 중…">
+                저장
               </Button>
             </CardFoot>
           }
@@ -71,7 +71,7 @@ export function MetricsForm({
               <Field
                 label="집계 제외 도메인"
                 htmlFor="metrics-excluded-hosts"
-                hint="한 줄에 하나씩"
+                hint="한 줄에 하나"
                 error={state.fieldErrors?.metricsExcludedHosts}
               >
                 <TextArea

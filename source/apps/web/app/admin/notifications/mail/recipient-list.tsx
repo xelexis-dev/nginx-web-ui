@@ -2,7 +2,6 @@ import { Time, ZoneLabel } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
-  Facts,
   StatusBadge,
   Banner,
   EmptyState,
@@ -64,19 +63,8 @@ export function RecipientListView({
         />
       ) : null}
 
-      <Facts
-        layout="strip"
-        items={[
-          { term: "수신처", value: recipients.length },
-          {
-            term: "사용",
-            value: recipients.filter((item) => item.enabled).length,
-          },
-        ]}
-      />
-
-      <Surface title={<>수신처</>} as="section" flush>
-        <Table label="메일 수신처">
+      <Surface flush>
+        <Table label="메일 수신처" density="comfortable" narrow="stacked">
           <thead>
             <Tr>
               <Th>수신 주소</Th>
@@ -121,7 +109,7 @@ export function RecipientListView({
                   >
                     {events.length}건
                   </Td>
-                  <Td cell="status">
+                  <Td cell="status" label="상태">
                     <StatusBadge
                       tone={recipient.enabled ? "success" : "neutral"}
                       size="sm"

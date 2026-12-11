@@ -13,7 +13,7 @@ export default async function NewWebhookPage() {
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>새 webhook</>} />
+      <PageHeader title={<>새 Webhook</>} />
 
       <WebhookForm
         mode="create"

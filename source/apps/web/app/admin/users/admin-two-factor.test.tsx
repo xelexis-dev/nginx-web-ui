@@ -65,30 +65,30 @@ beforeEach(() => {
 it("offers reset only for another enrolled account and preserves all non-action states", () => {
   const props = { user, isSelf: false, canReset: true, passkeyCount: 2 };
   const enabled = renderToStaticMarkup(<AdminTwoFactor {...props} />);
-  const reset = enabled.match(/<button[^>]*>2FA 초기화<\/button>/)?.[0];
+  const reset = enabled.match(/<button[^>]*>2단계 인증 초기화<\/button>/)?.[0];
   expect(reset).toContain(`class="${buttonClassName({ variant: "dangerOutline", size: "sm" })}"`);
   const off = renderToStaticMarkup(
     <AdminTwoFactor {...props} user={{ ...user, totpEnabled: false }} />,
   );
   expect(off).toContain("미설정");
-  expect(off).not.toContain("2FA 초기화</button>");
+  expect(off).not.toContain("2단계 인증 초기화</button>");
   const self = renderToStaticMarkup(<AdminTwoFactor {...props} isSelf />);
   expect(self).toContain('href="/account/2fa"');
   expect(self).toContain(">계정 화면에서 관리</a>");
-  expect(self).not.toContain("2FA 초기화</button>");
+  expect(self).not.toContain("2단계 인증 초기화</button>");
   const oidc = renderToStaticMarkup(
     <AdminTwoFactor {...props} canReset={false} />,
   );
   expect(oidc).toContain(
-    "외부 로그인 전용 관리자 계정은 2FA를 초기화할 수 없습니다.",
+    "외부 로그인 전용 관리자 계정은 2단계 인증을 초기화할 수 없습니다.",
   );
-  expect(oidc).not.toContain("2FA 초기화</button>");
+  expect(oidc).not.toContain("2단계 인증 초기화</button>");
   expect(
     renderToStaticMarkup(
-      <AdminUserResultNotice message="2FA를 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다." />,
+      <AdminUserResultNotice message="2단계 인증을 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다." />,
     ),
   ).toContain(
-    "2FA를 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다.",
+    "2단계 인증을 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다.",
   );
 });
 it.each([0, 2])(
@@ -97,7 +97,7 @@ it.each([0, 2])(
     const html = renderToStaticMarkup(
       <ResetDialog user={user} passkeyCount={count} onClose={vi.fn()} />,
     );
-    expect(html).toContain("owner@example.test의 2FA를 초기화하시겠습니까?");
+    expect(html).toContain("owner@example.test의 2단계 인증을 초기화하시겠습니까?");
     expect(html).toContain('name="id" value="u1"');
     expect(html).toContain('name="currentPassword"');
     expect(html).toContain(
@@ -157,11 +157,13 @@ it("locks close, cancel and submit while resetting", () => {
 
 import { EditUserForms } from "./[id]/edit/edit-user-forms";
 import { UserDetailView } from "./user-detail";
-it("warns before password reset and account disable revoke the user's tokens", () => {
-  expect(renderToStaticMarkup(<EditUserForms id="u1" email="owner@example.test" currentRole="editor" hasPassword />)).toContain("비밀번호를 재설정하면 이 사용자의 API 토큰도 모두 폐기됩니다.");
-  const warning = "비활성화하면 이 사용자의 API 토큰도 모두 폐기됩니다.";
-  const active = renderToStaticMarkup(<UserDetailView user={user} isSelf={false} detailActions={null} />);
-  expect(active.split("</header>")[1]).toContain(warning);
-  expect(renderToStaticMarkup(<UserDetailView user={{ ...user, enabled: false }} isSelf={false} detailActions={null} />)).not.toContain(warning);
-  expect(renderToStaticMarkup(<UserDetailView user={user} isSelf detailActions={null} />)).not.toContain(warning);
+it("warns before password reset; the disable consequence lives only in its confirmation", () => {
+  expect(renderToStaticMarkup(<EditUserForms id="u1" currentRole="editor" hasPassword />)).toContain("비밀번호를 재설정하면 이 사용자의 API 토큰도 모두 폐기됩니다.");
+  for (const html of [
+    renderToStaticMarkup(<UserDetailView user={user} isSelf={false} detailActions={null} />),
+    renderToStaticMarkup(<UserDetailView user={{ ...user, enabled: false }} isSelf={false} detailActions={null} />),
+    renderToStaticMarkup(<UserDetailView user={user} isSelf detailActions={null} />),
+  ]) {
+    expect(html).not.toContain("비활성화하면");
+  }
 });

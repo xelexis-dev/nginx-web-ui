@@ -58,7 +58,7 @@ it("server list binds the row switch to the local toggle command only with write
   const { ServerList } = await import("@/components/reverse-proxy/server-list");
   mocks.read.mockResolvedValue({ ...view, canWrite: true, canApply: false });
   const props = element<ServerListProps>(await Page(), ServerList).props;
-  expect(props.write).toEqual({ newHref: "/reverse-proxy/new", templatesHref: "/reverse-proxy/templates", toggleAction: { id: "reverse-proxy.toggleServer", args: [] } });
+  expect(props.write).toEqual({ newHref: "/reverse-proxy/new/choose", toggleAction: { id: "reverse-proxy.toggleServer", args: [] } });
 });
 
 it("server detail uses safe certificate readiness and the API self-proxy decision", async () => {
@@ -96,6 +96,15 @@ it("server creation retains template defaults without reading the database", asy
   expect(props.action).toEqual({ id: "reverse-proxy.createServer", args: [] });
   expect(props.defaultValues.listen).toBe(template.defaults.listen);
   expect(props.upstreams).toEqual([{ id: "u1", name: "api-pool" }]);
+});
+
+it("new-server chooser checks the form's view and links to the template list and the blank form", async () => {
+  const Page = (await import("./new/choose/page")).default;
+  const { ChoiceCards, ChoiceCard } = await import("@repo/ui");
+  const cards = element<{ children: ReactElement<{ href: string; title: string }>[] }>(await Page(), ChoiceCards).props.children;
+  expect(mocks.read).toHaveBeenCalledWith("/reverse-proxy/new");
+  expect(cards.map(card => card.type)).toEqual([ChoiceCard, ChoiceCard]);
+  expect(cards.map(card => [card.props.title, card.props.href])).toEqual([["템플릿 선택", "/reverse-proxy/templates"], ["직접 입력", "/reverse-proxy/new"]]);
 });
 
 it("upstream list/detail preserve read-only permissions and API data", async () => {

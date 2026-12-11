@@ -110,7 +110,7 @@ function FormTemplate({
           <Card
             id={id("targets")}
             title="대상 서버"
-            description="한 줄에 하나씩 host:port"
+            description="한 줄에 하나, host:port"
           >
             <div className={formFieldsClassName({ columns: 2 })}>
               <Field

@@ -103,40 +103,6 @@
 /* Auto-fit field grid (timeouts, body size, proxy behavior) — fills width. */
 
 
-/* ---- Server templates gallery ---- */
-
-.templateTags {
-  display: flex;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.templateDesc {
-  margin: 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--text-2);
-  flex: 1;
-}
-
-.templatePreview {
-  border-top: var(--bw) solid var(--line);
-}
-
-.templatePreviewSummary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  font-weight: 500;
-  color: var(--text-1);
-  cursor: pointer;
-  list-style: none;
-}
-
 @media (max-width: 768px) {
   .kvRow {
     grid-template-columns: 1fr 1fr auto;
@@ -155,7 +121,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-3);
+  gap: var(--sp-2);
   padding: 0;
 }
 
@@ -203,7 +169,7 @@
 
 .opsTargetPath {
   color: var(--text-2);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 @media (max-width: 768px) {
@@ -302,6 +268,3 @@
   flex: 1;
 }
 
-.templatePreviewSummary::-webkit-details-marker { display: none; }
-.templateChevron { flex: none; color: var(--text-3); }
-.templatePreview[open] .templateChevron { transform: rotate(180deg); }

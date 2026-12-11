@@ -28,7 +28,7 @@ function OverviewTemplate({ degraded = false }: { degraded?: boolean }) {
           columns={2}
           items={[
             { label: "서버", value: "12", note: "10개 활성" },
-            { label: "Upstreams", value: "4", note: "3개 사용 중" },
+            { label: "Upstream", value: "4", note: "3개 사용 중" },
           ]}
         />
         <KpiRow

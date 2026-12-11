@@ -79,7 +79,7 @@ function mediaBlock(css: string, condition: string): string {
 // tokens, so the numbers come from tokens.css (with its narrow-screen block) and the rest from the module.
 const shell = file("/packages/ui/src/app-shell.module.css");
 const narrowQuery = "(max-width: 768px)";
-const drawerQuery = "(max-width: 960px)";
+const drawerQuery = narrowQuery; // the sidebar turns into the drawer at the same width (app-shell.module.css)
 const padding = (tokens: Record<string, string>) => `${tokens["--page-top"]} ${tokens["--page-x"]}`;
 
 /** The app shell's layout values: AppShell's module and the tokens it reads. */
@@ -91,7 +91,8 @@ export const shellLayout = {
   drawerQuery,
   sidebarWidth: light["--size-nav"]!,
   topbarHeight: light["--size-topbar"]!,
-  drawerWidth: declaration(mediaBlock(shell, drawerQuery), ".sidebar", "width", declaration(shell, ".sidebar", "width"))
+  // .sidebar is var(--shell-nav-width) wide; the drawer block sets that module variable on .shell.
+  drawerWidth: declaration(mediaBlock(shell, drawerQuery), ".shell", "--shell-nav-width")
     .replace(/var\(\s*(--[\w-]+)\s*\)/g, (_, name: string) => resolveToken(name, light)),
 };
 

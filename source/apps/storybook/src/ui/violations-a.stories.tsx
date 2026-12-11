@@ -125,7 +125,7 @@ function SharedViolations() {
           <strong>한 번만</strong>
         </section>
         <section data-check="V-06">
-          <Card id="shared-card" title="공급자 수정">
+          <Card id="shared-card" title="공급자">
             <div data-check="V-09">
               <CodePane
                 title="콜백 주소"

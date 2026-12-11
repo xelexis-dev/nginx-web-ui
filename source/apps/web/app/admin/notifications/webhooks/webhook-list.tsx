@@ -3,7 +3,6 @@ import { Time, ZoneLabel } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
-  Facts,
   StatusBadge,
   EmptyState,
   Surface,
@@ -55,26 +54,15 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
                 href="/admin/notifications/webhooks/new"
                 className={buttonClassName({ variant: "primary" })}
               >
-                <Icon name="plus" />새 webhook
+                <Icon name="plus" />새 Webhook
               </Link>
             </div>{" "}
           </>
         }
       />
 
-      <Facts
-        layout="strip"
-        items={[
-          { term: "수신처", value: targets.length },
-          {
-            term: "사용",
-            value: targets.filter((item) => item.enabled).length,
-          },
-        ]}
-      />
-
-      <Surface title={<>수신처</>} as="section" flush>
-        <Table label="Webhook 수신처">
+      <Surface flush>
+        <Table label="Webhook 수신처" density="comfortable" narrow="stacked">
           <thead>
             <Tr>
               <Th>이름</Th>
@@ -93,7 +81,7 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
                     description={
                       <>
                         {" "}
-                        등록된 webhook이 없습니다.{" "}
+                        등록된 Webhook이 없습니다.{" "}
                       </>
                     }
                   />
@@ -122,7 +110,7 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
                   >
                     {events.length}건
                   </Td>
-                  <Td cell="status">
+                  <Td cell="status" label="상태">
                     <StatusBadge
                       tone={target.enabled ? "success" : "neutral"}
                       size="sm"

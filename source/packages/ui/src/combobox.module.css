@@ -23,12 +23,12 @@
   padding: 0 var(--sp-8) 0 var(--ctl-x);
   line-height: var(--lh-md); /* right pad clears the chevron */
   background: var(--bg-input);
-  border: 1px solid var(--border-control);
+  border: var(--bw) solid var(--border-control);
   border-radius: var(--r-2);
   color: var(--text-1);
   font-size: var(--fs-md);
   font-family: inherit;
-  transition: border-color var(--dur-2) var(--ease-out);
+  transition: var(--t-ctl);
 }
 
 .input:hover:not(:disabled) {
@@ -41,13 +41,13 @@
 
 .input:focus-visible {
   border-color: var(--focus);
-  outline: 1px solid var(--focus);
+  outline: var(--bw) solid var(--focus);
   outline-offset: 0;
 }
 
 .input:disabled {
   background: var(--bg-disabled);
-  border-color: var(--line-strong);
+  border-color: var(--line);
   color: var(--text-disabled);
   cursor: not-allowed;
 }
@@ -104,11 +104,11 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  min-width: min(240px, 100%);
-  max-height: 320px;
+  min-width: min(var(--size-pop-min), 100%);
+  max-height: var(--size-pop-max-h);
   padding: var(--pad-popover);
   background: var(--bg-raised);
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-1);
 }
@@ -179,5 +179,5 @@
 }
 
 .option[aria-selected="true"] .optionName {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }

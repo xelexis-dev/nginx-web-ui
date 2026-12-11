@@ -43,8 +43,7 @@ export default async function ReverseProxyPage() {
       write={
         view.canWrite
           ? {
-              newHref: "/reverse-proxy/new",
-              templatesHref: "/reverse-proxy/templates",
+              newHref: "/reverse-proxy/new/choose",
               toggleAction: { id: "reverse-proxy.toggleServer", args: [] },
             }
           : null

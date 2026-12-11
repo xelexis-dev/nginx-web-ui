@@ -1,17 +1,19 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import Link from "next/link";
 import { Button, ConfirmDialog, buttonClassName } from "@repo/ui";
 import { ServerDetailActions } from "./reverse-proxy/detail-actions";
 import { UpstreamDetailActions } from "./upstreams/detail-actions";
 import { StreamDetailActions } from "./streams/detail-actions";
-import { UserDetailActions } from "@/app/admin/users/[id]/detail-actions";
+import { DeactivateUserForm, UserDetailActions } from "@/app/admin/users/[id]/detail-actions";
 import { MailRecipientDetailActions } from "@/app/admin/notifications/mail/[id]/detail-actions";
 import { WebhookDetailActions } from "@/app/admin/notifications/webhooks/[id]/detail-actions";
 import { UnpairButton } from "@/app/(node)/nodes/[id]/edit/unpair-button";
 import { ProviderDetailActions } from "@/app/admin/oauth/provider-detail-actions";
 import { SecurityForm } from "@/app/admin/security/security-form";
 import { DisconnectGateway } from "@/app/admin/security/disconnect-gateway";
+import { LinkedLoginRow } from "@/app/(app)/account/linked-logins";
 const h = vi.hoisted(() => ({ state: null as string | null, refs: [] as { current: unknown }[], cursor: 0, pending: false, policySaved: false, submit: vi.fn() }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -25,7 +27,7 @@ const action = { id: "delete", args: [] };
 const cases = [
   ["server", (id: string) => ServerDetailActions({ id, editHref: "/edit", serverName: "api.example.test", enabled: true, toggleAction: action, deleteAction: action })],
   ["upstream", (id: string) => UpstreamDetailActions({ id, targetName: "api-pool", editHref: "/edit", action })],
-  ["stream", (id: string) => StreamDetailActions({ id, targetName: "listen 5432 · TCP", editHref: "/edit", enabled: true, toggleAction: action, deleteAction: action })],
+  ["stream", (id: string) => StreamDetailActions({ id, targetName: "5432/TCP", editHref: "/edit", enabled: true, toggleAction: action, deleteAction: action })],
   ["user", (id: string) => UserDetailActions({ id, targetName: "member@example.test", isSelf: false, enabled: true })],
   ["mail", (id: string) => MailRecipientDetailActions({ id, address: "ops@example.test" })],
   ["webhook", (id: string) => WebhookDetailActions({ id, targetName: "Operations", format: "generic", bodyTemplate: null })],
@@ -101,12 +103,41 @@ it("disconnects the selected gateway only after confirmation", () => {
 });
 it("renders the outlined node unpair submit button", () => {
   const html = renderToStaticMarkup(<UnpairButton id="node-1" name="노드" />);
-  const opener = html.match(/<button[^>]*type="submit"[^>]*>연결 해제<\/button>/)?.[0];
+  const opener = html.match(/<button[^>]*type="submit"[^>]*><span[^>]*><span[^>]*>연결 해제<\/span>/)?.[0];
   expect(opener).toContain(`class="${buttonClassName({ variant: "dangerOutline" })}"`);
   expect(render((id) => UnpairButton({ id, name: "노드" })).dialog.props).toMatchObject({
     target: "노드",
     description: "게이트웨이에서 이 노드를 다시 등록할 때까지 관리할 수 없습니다.",
   });
+});
+
+it("user deactivation confirms once with the token consequence; activation does not ask", () => {
+  const build = (id: string) => DeactivateUserForm({ id, targetName: "member@example.test", action: h.submit, pending: h.pending });
+  let view = render(build);
+  expect(submit(view.form)).toHaveBeenCalledOnce(); view = render(build);
+  expect(view.dialog.props).toMatchObject({
+    open: true, title: "비활성화", confirmLabel: "비활성화", target: "member@example.test",
+    description: "비활성화하면 이 사용자의 API 토큰이 모두 폐기됩니다.",
+  });
+  (view.dialog.props.onClose as () => void)(); expect(render(build).dialog.props.open).toBe(false);
+  expect(h.submit).not.toHaveBeenCalled();
+  submit(render(build).form); view = render(build);
+  const requestSubmit = vi.fn(() => submit(render(build).form));
+  (view.form.props.ref as { current: unknown }).current = { requestSubmit };
+  (view.dialog.props.onConfirm as () => void)();
+  expect(requestSubmit).toHaveBeenCalledOnce(); expect(h.submit).toHaveBeenCalledOnce();
+  expect(submit(render(build).form)).toHaveBeenCalledOnce(); expect(h.submit).toHaveBeenCalledOnce();
+  const row = (enabled: boolean) => { h.cursor = 0; return elements(UserDetailActions({ id: "u1", isSelf: false, enabled })); };
+  expect(row(true).filter((node) => node.type === DeactivateUserForm)).toHaveLength(1);
+  const inactive = row(false);
+  expect(inactive.filter((node) => node.type === DeactivateUserForm)).toHaveLength(0);
+  expect(inactive.find((node) => node.type === Button && node.props.children === "활성화")?.props.type).toBe("submit");
+});
+it("oauth delete names the linked-user consequence only when users are linked", () => {
+  expect(render((id) => ProviderDetailActions({ id, targetName: "SSO", linkedUsers: 2 })).dialog.props.description)
+    .toBe("삭제하면 이 공급자로만 로그인하던 사람은 로그인할 수 없습니다.");
+  expect(render((id) => ProviderDetailActions({ id, targetName: "SSO", linkedUsers: 0 })).dialog.props.description)
+    .toBe("이 공급자를 삭제하시겠습니까?");
 });
 
 it("keeps self-delete disabled", () => {
@@ -134,7 +165,7 @@ it("shows the 2FA status and preserves the self link and external-login guidance
   const self = renderToStaticMarkup(<AdminTwoFactor {...props} isSelf />);
   expect(self).toMatch(/<\/dl><a[^>]*href="\/account\/2fa"[^>]*>계정 화면에서 관리<\/a>/);
   const external = renderToStaticMarkup(<AdminTwoFactor {...props} canReset={false} />);
-  expect(external).toContain("외부 로그인 전용 관리자 계정은 2FA를 초기화할 수 없습니다.");
+  expect(external).toContain("외부 로그인 전용 관리자 계정은 2단계 인증을 초기화할 수 없습니다.");
   expect(external).not.toContain('data-align="center"');
 });
 
@@ -146,6 +177,15 @@ it("centres the pending table empty state", () => {
 it("centres the empty issuance log under its section title", () => {
   const html = renderToStaticMarkup(<IssueLogPanel entries={[]} live={false} />);
   expect(html).toMatch(/<h2[^>]*>발급 진행 로그<\/h2>.*data-align="center"><p[^>]*>아직 로그가 없습니다\.<\/p>/);
+});
+
+it("shows the unread count as plain text after the bell, 99+ above 99 (A-26)", () => {
+  for (const [unread, shown] of [[3, "3"], [120, "99+"]] as const) {
+    const html = renderToStaticMarkup(<NotificationBellView items={[]} unread={unread} onOpen={vi.fn()} onNavigate={vi.fn()} />);
+    expect(html).toContain(`aria-label="알림 ${unread}건"`);
+    expect(html).toContain(`<span aria-hidden="true">${shown}</span>`);
+    expect(html).not.toContain("data-tag");
+  }
 });
 
 it("centres the empty notifications inside the open menu", () => {
@@ -183,4 +223,53 @@ it("states the sign-in effects after changing the 2FA policy", () => {
   const html = renderToStaticMarkup(<SecurityForm requireAdmin requireUser requireOauth />);
   expect(html).toContain("정책이 변경된 사용자는 다시 로그인해야 합니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.");
   expect(html).not.toContain("로그인 후 등록 화면으로");
+});
+
+it("asks before unlinking an external login and sends one unlink only on confirm", () => {
+  const row = { providerId: "oidc", name: "회사 SSO", linkedAt: new Date("2026-11-01T00:00:00Z") };
+  // The row's controls sit in the SettingRow `action` slot.
+  const read = () => render(() => (LinkedLoginRow({ row, isLastMethod: false }) as ReactElement<{ action: ReactNode }>).props.action);
+  let view = read();
+  const button = () => elements(view.form.props.children as ReactNode).find((node) => node.type === Button)!;
+  expect(button().props).toMatchObject({ type: "submit", variant: "dangerOutline", size: "sm", pendingLabel: "해제 중…" });
+  expect(elements(view.form.props.children as ReactNode).find((node) => node.type === "input")?.props).toMatchObject({ name: "providerId", value: "oidc" });
+  expect(view.dialog.props.open).toBeFalsy();
+  expect(submit(view.form)).toHaveBeenCalledOnce();
+  view = read();
+  expect(view.dialog.props).toMatchObject({
+    open: true,
+    title: "연결 해제",
+    description: "다시 연결할 때까지 이 외부 로그인으로 로그인할 수 없습니다.",
+    target: "회사 SSO",
+    confirmLabel: "연결 해제",
+    pendingLabel: "해제 중…",
+  });
+  (view.dialog.props.onClose as () => void)();
+  expect(read().dialog.props.open).toBe(false);
+  expect(h.submit).not.toHaveBeenCalled();
+  submit(read().form);
+  view = read();
+  const form = { id: "unlink-form" };
+  (view.form.props.ref as { current: unknown }).current = form;
+  vi.stubGlobal("FormData", class { constructor(readonly source: unknown) {} });
+  try {
+    h.pending = true;
+    (read().dialog.props.onConfirm as () => void)();
+    expect(h.submit).not.toHaveBeenCalled();
+    h.pending = false;
+    (read().dialog.props.onConfirm as () => void)();
+    expect(h.submit).toHaveBeenCalledOnce();
+    expect((h.submit.mock.calls[0]![0] as { source: unknown }).source).toBe(form);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it("opens the link form with the secondary row link and without a confirmation", () => {
+  const view = render(() => (LinkedLoginRow({ row: { providerId: "oidc", name: "회사 SSO", linkedAt: null }, isLastMethod: false }) as ReactElement<{ action: ReactNode }>).props.action);
+  expect(view.tree.find((node) => node.type === "form")).toBeUndefined();
+  expect(view.dialog).toBeUndefined();
+  expect(view.tree.find((node) => node.type === Link)?.props).toMatchObject({
+    href: "/account/linked-logins/new?provider=oidc",
+    className: buttonClassName({ variant: "secondary", size: "sm" }),
+  });
 });

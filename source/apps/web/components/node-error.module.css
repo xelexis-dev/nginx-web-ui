@@ -20,7 +20,7 @@
   margin: 0;
   font-size: var(--fs-lg);
   line-height: var(--lh-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-1);
 }
 .body {
@@ -33,7 +33,4 @@
   display: flex;
   gap: var(--sp-2);
   flex-wrap: wrap;
-}
-.badgeVersion {
-  color: var(--text-2);
 }

@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { PageHeader } from "@repo/ui";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import { Banner, PageHeader } from "@repo/ui";
 import { ProductFrame, productViewports } from "./frame";
 import layout from "@/components/page-layout.module.css";
 import { AccountOverview } from "@/app/(app)/account/account-overview";
 import { ChangePasswordForm } from "@/app/(app)/account/change-password-form";
+import { LinkedLogins } from "@/app/(app)/account/linked-logins";
+import { LinkLoginForm } from "@/app/(app)/account/linked-logins/new/link-login-form";
 import {
   TwoFactorEnroll,
   TwoFactorVerify,
@@ -45,13 +48,18 @@ const scenes = {
   account: ["/account", "계정"],
   oauth: ["/account", "계정"],
   password: ["/account/password", "비밀번호 변경"],
-  enroll: ["/account/2fa", "2단계 인증 (2FA) 설정"],
+  enroll: ["/account/2fa", "2단계 인증"],
+  "enroll-passwordless": ["/account/2fa", "2단계 인증"],
+  "linked-logins": ["/account/linked-logins", "연결된 로그인"],
+  "linked-after": ["/account/linked-logins", "연결된 로그인"],
+  "link-new": ["/account/linked-logins/new", "로그인 연결"],
+  "link-passwordless": ["/account/linked-logins/new", "로그인 연결"],
   verify: ["/account/2fa", "2단계 인증 확인"],
-  management: ["/account/2fa", "2FA 관리"],
-  "management-oauth": ["/account/2fa", "2FA 관리"],
+  management: ["/account/2fa", "2단계 인증"],
+  "management-oauth": ["/account/2fa", "2단계 인증"],
   regenerate: ["/account/2fa/backup-codes/new", "백업 코드 재발급"],
   "regenerate-oauth": ["/account/2fa/backup-codes/new", "백업 코드 재발급"],
-  disable: ["/account/2fa/disable", "2FA 해제"],
+  disable: ["/account/2fa/disable", "2단계 인증 해제"],
   "passkey-detail": ["/account/passkeys/fixture-key", "개인 노트북"],
   "passkey-new-off": ["/account/passkeys/new", "패스키 등록"],
   "passkey-new-limit": ["/account/passkeys/new", "패스키 등록"],
@@ -64,8 +72,10 @@ const scenes = {
   "passkey-unavailable": ["/account/passkeys", "패스키"],
   "passkey-limit": ["/account/passkeys", "패스키"],
   "passkey-oauth": ["/account/passkeys", "패스키"],
-  "backup-codes": ["/account/2fa", "2단계 인증 (2FA) 설정"],
+  "backup-codes": ["/account/2fa", "2단계 인증"],
 } as const;
+const providerOptions = [{ label: "Google", value: "google" }, { label: "Keycloak", value: "keycloak" }];
+const linkedAt = new Date("2026-11-02T00:00:00Z");
 type Kind = keyof typeof scenes;
 function AccountPage({ kind }: { kind: Kind }) {
   if (kind === "passkey-detail")
@@ -149,8 +159,20 @@ function AccountPage({ kind }: { kind: Kind }) {
   const content =
     kind === "password" ? (
       <ChangePasswordForm />
-    ) : kind === "enroll" ? (
-      <TwoFactorEnroll secret="FIXTURE-NOT-A-REAL-SECRET" qrDataUrl={qr} />
+    ) : kind === "enroll" || kind === "enroll-passwordless" ? (
+      <TwoFactorEnroll hasPassword={kind === "enroll"} secret="FIXTURE-NOT-A-REAL-SECRET" qrDataUrl={qr} />
+    ) : kind === "linked-logins" || kind === "linked-after" ? (
+      <>
+        {kind === "linked-after" && <Banner tone="success" title="외부 로그인을 연결했습니다." />}
+        <LinkedLogins hasPassword rows={[
+          { providerId: "github", name: "GitHub", linkedAt },
+          ...providerOptions.map(({ label, value }) => ({
+            providerId: value, name: label, linkedAt: kind === "linked-after" ? linkedAt : null,
+          })),
+        ]} />
+      </>
+    ) : kind === "link-new" || kind === "link-passwordless" ? (
+      <LinkLoginForm hasPassword={kind === "link-new"} options={providerOptions} defaultProvider="google" />
     ) : kind === "verify" ? (
       <TwoFactorVerify />
     ) : kind === "disable" ? (
@@ -225,6 +247,55 @@ export const Account: Story = {};
 export const OAuth: Story = { args: { kind: "oauth" } };
 export const Password: Story = { args: { kind: "password" } };
 export const Enroll: Story = { args: { kind: "enroll" } };
+export const LinkedLoginRows: Story = { args: { kind: "linked-logins" } };
+export const LinkedLoginResult: Story = { args: { kind: "linked-after" } };
+export const LinkLogin: Story = { args: { kind: "link-new" } };
+export const LinkLoginPasswordless: Story = { args: { kind: "link-passwordless" } };
+
+function accountProofFailure(kind: "link-new" | "link-passwordless" | "enroll-passwordless", message: string, fieldError = false): Story {
+  return {
+    args: { kind },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const enrolling = kind === "enroll-passwordless";
+      const password = canvas.queryByLabelText("현재 비밀번호");
+      const prior = window.__NWUI_PREVIEW_ACTION__;
+      window.__NWUI_PREVIEW_ACTION__ = async (action, _, form) => {
+        await expect(action?.id).toBe(enrolling ? "account.enableTwoFactor" : "account.startLink");
+        await expect(form.get("currentPassword")).toBe(password ? "fixture" : null);
+        if (enrolling) await expect(form.get("code")).toBe("123456");
+        else await expect(form.get("providerId")).toBe("keycloak");
+        return fieldError
+          ? { ok: false, error: "입력값이 올바르지 않습니다.", fieldErrors: { currentPassword: message } }
+          : { ok: false, error: message };
+      };
+      try {
+        if (password) await userEvent.type(password, "fixture");
+        if (enrolling) {
+          await userEvent.type(canvas.getByLabelText("인증 앱의 6자리 코드"), "123456");
+        } else {
+          const provider = canvas.getByLabelText("공급자");
+          await userEvent.click(provider);
+          within(canvas.getByRole("option", { name: "Keycloak" })).getByRole("button").click();
+          await waitFor(() => expect(provider).toHaveTextContent("Keycloak"));
+        }
+        await userEvent.click(canvas.getByRole("button", { name: enrolling ? "2단계 인증 활성화" : "연결" }));
+        await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
+        if (password) await expect(password).toHaveValue("");
+        if (enrolling) await expect(canvas.getByLabelText("인증 앱의 6자리 코드")).toHaveValue("123456");
+        else await expect(canvas.getByLabelText("공급자")).toHaveTextContent("Keycloak");
+      } finally {
+        window.__NWUI_PREVIEW_ACTION__ = prior;
+      }
+    },
+  };
+}
+
+const expiredProof = "본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요.";
+export const LinkLoginWrongPassword: Story = accountProofFailure("link-new", "현재 비밀번호가 올바르지 않습니다.", true);
+export const LinkLoginBlocked: Story = accountProofFailure("link-new", "실패가 잦아 잠시 차단되었습니다. 15분 뒤에 다시 시도하세요.");
+export const LinkLoginPasswordlessExpired: Story = accountProofFailure("link-passwordless", expiredProof);
+export const EnrollPasswordlessExpired: Story = accountProofFailure("enroll-passwordless", expiredProof);
 export const Verify: Story = { args: { kind: "verify" } };
 export const Management: Story = { args: { kind: "management" } };
 export const ManagementOAuth: Story = { args: { kind: "management-oauth" } };

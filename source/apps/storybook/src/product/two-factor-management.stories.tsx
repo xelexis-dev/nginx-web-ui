@@ -8,7 +8,7 @@ const meta = {
   component: TwoFactorManagement,
   tags: ["!autodocs"],
   parameters: { layout: "fullscreen", viewport: { options: productViewports } },
-  decorators: [productFrame(() => ({ path: "/account/2fa", label: "2FA 관리", role: "editor" }))],
+  decorators: [productFrame(() => ({ path: "/account/2fa", label: "2단계 인증", role: "editor" }))],
   args: { hasPassword: true },
 } satisfies Meta<typeof TwoFactorManagement>;
 export default meta;

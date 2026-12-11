@@ -1,5 +1,5 @@
 //! Pairing and node registry. Credentials are deliberately absent from NodeView.
-use super::client::{DEFAULT_TIMEOUT, FailureKind, NodeResult, NodeTarget, PROBE_TIMEOUT};
+use super::client::{DEFAULT_TIMEOUT, FailureKind, NodeResult, NodeTarget};
 use crate::{
     auth::{
         audit::{self, AuditEntry},
@@ -439,35 +439,11 @@ pub async fn update_node(
 ) -> Result<(), ApiError> {
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
-    let before = tx.query_opt("SELECT base_url,instance_id,gateway_token_id,last_version,token_enc FROM nodes WHERE id=$1 FOR UPDATE", &[&id]).await.map_err(|_| db_unavailable())?.ok_or_else(ApiError::not_found)?;
+    let before = tx.query_opt("SELECT base_url FROM nodes WHERE id=$1 FOR UPDATE", &[&id]).await.map_err(|_| db_unavailable())?.ok_or_else(ApiError::not_found)?;
     let old_origin = reqwest::Url::parse(before.get::<_, &str>(0)).map(|url| url.origin());
     let new_origin = reqwest::Url::parse(&input.base_url).map(|url| url.origin());
     if !matches!((old_origin, new_origin), (Ok(old), Ok(new)) if old == new) {
-        let instance: String = before.get("instance_id");
-        let gateway_token_id: Option<String> = before.get("gateway_token_id");
-        let version: Option<String> = before.get("last_version");
-        if version.as_deref().and_then(crate::auth::node_version::parse_semver)
-            .is_some_and(|v| (v.major, v.minor) == (1, 19)) {
-            return Err(super::identity::refused());
-        }
-        let Some(gateway_token_id) = gateway_token_id.filter(|v| !v.is_empty() && !instance.is_empty()) else {
-            let mut error = super::identity::refused();
-            let message = "같은 노드인지 확인할 정보가 없습니다. 기존 주소에서 상태를 새로고침한 뒤 다시 시도하세요.";
-            error.message = message.into();
-            error.field_errors = Some(BTreeMap::from([("baseUrl".into(), message.into())]));
-            return Err(error);
-        };
-        let mut nonce = [0u8; 32];
-        getrandom::fill(&mut nonce).map_err(|_| ApiError::internal())?;
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-        let target = NodeTarget {base_url:input.base_url.clone(),node_version:version,token_enc:None,allow_insecure_tls:input.allow_insecure_tls};
-        let result = state.node_http.call(&state.secrets,&target,Method::POST,"/api/v1/identity-challenge",
-            Some(&json!({"gatewayTokenId":gateway_token_id,"nonce":URL_SAFE_NO_PAD.encode(nonce)})),PROBE_TIMEOUT).await;
-        let sealed: String = before.get("token_enc");
-        let raw = state.secrets.open(Some(&sealed)).filter(|v| !v.is_empty()).ok_or_else(super::identity::refused)?;
-        if !matches!(result, NodeResult::Success {ref value,..} if super::identity::verify(&crate::auth::token_digest(&raw),&nonce,&instance,value)) {
-            return Err(super::identity::refused());
-        }
+        return Err(super::identity::refused());
     }
     let row=tx.query_opt(&format!("UPDATE nodes SET name=$2,base_url=$3,allow_insecure_tls=$4 WHERE id=$1 RETURNING {}",SELECT.trim_start_matches("SELECT ")),&[&id,&input.name,&input.base_url,&input.allow_insecure_tls]).await.map_err(|_|db_unavailable())?.ok_or_else(ApiError::not_found)?;
     audit::write(

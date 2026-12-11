@@ -18,7 +18,6 @@ import type { RealIpHeader } from "@repo/presentation/nginx";
 import type { CertificateOption, LocationInput } from "../server-form-vm";
 import { RecentClientsPanel, type RecentClientsProps } from "../recent-clients";
 import { FormDisclosure } from "../directive-editor";
-import layout from "@/components/page-layout.module.css";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
 /**
  * Every piece of TLS state the section edits. Bundled into one object because
@@ -183,20 +182,12 @@ function TlsFields({
                 aria-label="ssl_ciphers"
               />
             </Field>
-            <FieldGroup
-              id="tls-prefer-server"
-              legend="ssl_prefer_server_ciphers"
-            >
-              <SegmentedControl
-                label="prefer server ciphers"
-                value={tls.preferServer ? "on" : "off"}
-                onChange={(v) => tls.setPreferServer(v === "on")}
-                options={[
-                  { value: "off", label: "off (권장)" },
-                  { value: "on", label: "on" },
-                ]}
-              />
-            </FieldGroup>
+            <Switch
+              checked={tls.preferServer}
+              onCheckedChange={tls.setPreferServer}
+              label="ssl_prefer_server_ciphers"
+              visibleLabel="ssl_prefer_server_ciphers"
+            />
           </FormDisclosure>
           <FormDisclosure
             group={group}
@@ -208,17 +199,12 @@ function TlsFields({
             }
           >
             {" "}
-            <FieldGroup id="tls-hsts" legend="HSTS">
-              <SegmentedControl
-                label="HSTS"
-                value={tls.hstsEnabled ? "on" : "off"}
-                onChange={(v) => tls.setHstsEnabled(v === "on")}
-                options={[
-                  { value: "off", label: "off" },
-                  { value: "on", label: "on" },
-                ]}
-              />
-            </FieldGroup>
+            <Switch
+              checked={tls.hstsEnabled}
+              onCheckedChange={tls.setHstsEnabled}
+              label="HSTS"
+              visibleLabel="HSTS"
+            />
             {tls.hstsEnabled ? (
               <>
                 <Field label="HSTS max-age (초)" htmlFor="hsts-maxage">
@@ -229,36 +215,26 @@ function TlsFields({
                     onChange={(e) => tls.setHstsMaxAge(e.target.value)}
                   />
                 </Field>
-                <FieldGroup id="tls-hsts-sub" legend="includeSubDomains">
-                  <SegmentedControl
-                    label="includeSubDomains"
-                    value={tls.hstsSub ? "on" : "off"}
-                    onChange={(v) => tls.setHstsSub(v === "on")}
-                    options={[
-                      { value: "off", label: "off" },
-                      { value: "on", label: "on" },
-                    ]}
-                  />
-                </FieldGroup>
-                <FieldGroup
-                  id="tls-hsts-preload"
-                  legend="preload"
-                  error={
-                    preloadAllowed
-                      ? undefined
-                      : `max-age ≥ ${preloadMinMaxAge}와 includeSubDomains가 있어야 켤 수 있습니다.`
-                  }
-                >
-                  <SegmentedControl
+                <Switch
+                  checked={tls.hstsSub}
+                  onCheckedChange={tls.setHstsSub}
+                  label="includeSubDomains"
+                  visibleLabel="includeSubDomains"
+                />
+                <div>
+                  <Switch
+                    checked={tls.hstsPreload && preloadAllowed}
+                    onCheckedChange={tls.setHstsPreload}
                     label="preload"
-                    value={tls.hstsPreload && preloadAllowed ? "on" : "off"}
-                    onChange={(v) => tls.setHstsPreload(v === "on")}
-                    options={[
-                      { value: "off", label: "off" },
-                      { value: "on", label: "on" },
-                    ]}
+                    visibleLabel="preload"
+                    aria-describedby={preloadAllowed ? undefined : "tls-hsts-preload-hint"}
                   />
-                </FieldGroup>
+                  {preloadAllowed ? null : (
+                    <p id="tls-hsts-preload-hint" className={formStyles.switchHint}>
+                      {`max-age ≥ ${preloadMinMaxAge}와 includeSubDomains가 있어야 켤 수 있습니다.`}
+                    </p>
+                  )}
+                </div>
               </>
             ) : null}
           </FormDisclosure>
@@ -334,9 +310,7 @@ function AccessFields({
   return (
     <>
       <div className={formStyles.directiveGroup}>
-        <div className={layout.sectionHead}>
-          <span className={formStyles.directiveGroupTitle}>IP 접근 제어</span>
-        </div>
+        <h3 className={formStyles.directiveGroupTitle}>IP 접근 제어</h3>
         <Field label="모드" htmlFor="ip-mode">
           <Select
             value={access.ipMode}
@@ -356,8 +330,9 @@ function AccessFields({
         </Field>
         {access.ipMode ? (
           <Field
-            label="IP / CIDR (한 줄에 하나)"
+            label="IP / CIDR"
             htmlFor="ip-entries"
+            hint="한 줄에 하나"
             error={
               [
                 whitelistEmpty
@@ -384,11 +359,9 @@ function AccessFields({
       </div>
 
       <div className={formStyles.directiveGroup}>
-        <div className={layout.sectionHead}>
-          <span className={formStyles.directiveGroupTitle}>
-            엣지 / 프록시 뒤 배치 (실 IP 복원)
-          </span>
-        </div>
+        <h3 className={formStyles.directiveGroupTitle}>
+          엣지 / 프록시 뒤 배치 (실 IP 복원)
+        </h3>
         <Field label="엣지 모드" htmlFor="realip-mode">
           <Select
             value={access.realIpMode}
@@ -409,8 +382,9 @@ function AccessFields({
         {access.realIpMode === "custom" ? (
           <>
             <Field
-              label="신뢰 프록시 IP / CIDR (한 줄에 하나)"
+              label="신뢰 프록시 IP / CIDR"
               htmlFor="realip-ranges"
+              hint="한 줄에 하나"
               error={
                 customRangesEmpty
                   ? "직접 입력 모드는 신뢰 대역이 최소 1개 필요합니다."
@@ -432,17 +406,12 @@ function AccessFields({
                 aria-label="실 IP 헤더"
               />
             </Field>
-            <FieldGroup id="realip-recursive" legend="real_ip_recursive">
-              <SegmentedControl
-                label="real_ip_recursive"
-                value={access.realIpRecursive ? "on" : "off"}
-                onChange={(v) => access.setRealIpRecursive(v === "on")}
-                options={[
-                  { value: "off", label: "off (권장)" },
-                  { value: "on", label: "on" },
-                ]}
-              />
-            </FieldGroup>
+            <Switch
+              checked={access.realIpRecursive}
+              onCheckedChange={access.setRealIpRecursive}
+              label="real_ip_recursive"
+              visibleLabel="real_ip_recursive"
+            />
           </>
         ) : null}
         {fieldErrors?.realIp ? (

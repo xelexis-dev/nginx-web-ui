@@ -15,6 +15,8 @@ import styles from "./chart.module.css";
 // 필터로 계열을 하나 빼도 남은 계열의 색이 바뀌면 안 된다.
 
 export const CHART_SLOTS = 6;
+/** Default plot height; the metrics loading skeleton keeps the same height. */
+export const CHART_HEIGHT = 192;
 
 /** 계열 색. 슬롯을 넘으면 호출부가 "기타"로 접어야 한다(색을 만들어 쓰지 않는다). */
 export function chartColor(slot: number): string {
@@ -97,7 +99,7 @@ function defaultFormat(v: number): string {
 export function TimeSeriesChart({
   times,
   series,
-  height = 192,
+  height = CHART_HEIGHT,
   format = defaultFormat,
   area = false,
   zeroBased = true,

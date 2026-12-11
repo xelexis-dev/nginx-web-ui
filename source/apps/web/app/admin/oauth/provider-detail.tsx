@@ -58,19 +58,6 @@ export function ProviderDetailView({
               ),
             },
             { term: <>scope</>, value: <>{provider.scope}</> },
-            {
-              term: <>상태</>,
-              value: (
-                <>
-                  <StatusBadge
-                    tone={provider.enabled ? "success" : "neutral"}
-                    size="sm"
-                  >
-                    {provider.enabled ? "사용" : "사용 안 함"}
-                  </StatusBadge>
-                </>
-              ),
-            },
             { term: <>연동된 사용자</>, value: <>{provider.linkedUsers}명</> },
           ]}
         />
@@ -85,12 +72,6 @@ export function ProviderDetailView({
             : "공개 주소가 없어 경로만 보입니다. 「사이트 설정 › 일반」에서 공개 주소를 채우세요."}
         />
       </Surface>
-
-      {provider.linkedUsers > 0 && (
-        <Surface title="삭제" as="section">
-          <p className={styles.pageNote}>삭제하면 이 공급자로만 로그인하던 사람은 로그인할 수 없습니다.</p>
-        </Surface>
-      )}
     </section>
   );
 }

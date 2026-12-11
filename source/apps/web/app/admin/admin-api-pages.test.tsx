@@ -62,12 +62,10 @@ it("renders safe user metadata and passes the API hasPassword flag to edit", asy
     )[0],
   ).toMatchObject({ id: "u1", isSelf: false, enabled: true });
   mocks.read.mockResolvedValueOnce(user);
-  expect(
-    propsOf(
-      await UserEdit({ params: Promise.resolve({ id: "u1" }) }),
-      "EditUserForms",
-    )[0],
-  ).toMatchObject({ hasPassword: false, currentRole: "editor" });
+  const edit = await UserEdit({ params: Promise.resolve({ id: "u1" }) });
+  expect(propsOf(edit, "EditUserForms")[0]).toMatchObject({ hasPassword: false, currentRole: "editor" });
+  // B-23: the edit page names its target in the PageHeader description.
+  expect(propsOf(edit, "PageHeader")[0]).toMatchObject({ description: "user@example.test" });
 });
 it.each([false, true])("passes actor identity to admin passkeys (isSelf=%s)", async (isSelf) => {
   mocks.session.mockResolvedValue({ user: { id: isSelf ? "u1" : "admin1", role: "admin" } });
@@ -139,7 +137,7 @@ it("combines both redirect outcomes in one page result and keeps sections quiet"
   const page = await UserDetail({ params: Promise.resolve({ id: "u1" }), searchParams: Promise.resolve({ twoFactorReset: "1", passkeysRemoved: "1" }) });
   const results = propsOf(page, "AdminUserResultNotice");
   expect(results).toHaveLength(1);
-  expect(results[0]?.message).toContain("2FA를 초기화했습니다.");
+  expect(results[0]?.message).toContain("2단계 인증을 초기화했습니다.");
   expect(results[0]?.message).toContain("패스키를 삭제하고 사용자의 로그인을 종료했습니다.");
   expect(propsOf(page, "AdminPasskeys")[0]).not.toHaveProperty("removed");
 });

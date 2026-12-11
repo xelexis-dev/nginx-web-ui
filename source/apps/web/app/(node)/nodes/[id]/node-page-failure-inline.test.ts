@@ -140,7 +140,7 @@ it("summary preserves a failed remote response and management link", async () =>
   mock.read.mockResolvedValue({ ok: false, node, canManage: true, nodeError });
   const result = await Summary({ params });
   expect(elements(result, NodeErrorCard)[0]!.props).toEqual(nodeError);
-  expect(text(result)).toContain("수정");
+  expect(text(result)).toContain("연결 설정");
   expect(text(result)).not.toContain("미적용 변경");
 });
 it("summary uses API status and gateway management permission independently of node token role", async () => {
@@ -159,7 +159,7 @@ it("summary uses API status and gateway management permission independently of n
   const result = await Summary({ params });
   expect(elements(result, NodeErrorCard)).toHaveLength(0);
   expect(text(result)).toContain("v1.18.0");
-  expect(text(result)).toContain("수정");
+  expect(text(result)).toContain("연결 설정");
 });
 it("logs uses the node SSE relay after API authorization", async () => {
   mock.read.mockResolvedValue({

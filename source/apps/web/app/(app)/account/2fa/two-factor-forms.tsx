@@ -15,8 +15,10 @@ import {
   formFieldsClassName,
 } from "@repo/ui";
 import { useApiAction } from "@/lib/use-api-action";
+import { SixDigitCodeInput } from "@/components/auth/six-digit-code-input";
 import { BackupCodesCard } from "./backup-codes-card";
 import type { AccountState, TwoFactorState } from "../form-types";
+import { IdentityCheck } from "../identity-check";
 import { FormErrors } from "@/components/form-errors";
 import styles from "./two-factor.module.css";
 
@@ -63,8 +65,8 @@ export function TwoFactorVerify() {
           </div>
         </Card>
         <FormBar>
-          <Button type="submit" disabled={pending}>
-            {pending ? "확인 중..." : "인증 확인"}
+          <Button type="submit" pending={pending} pendingLabel="확인 중…">
+            인증 확인
           </Button>
         </FormBar>
       </FormStack>
@@ -79,9 +81,11 @@ export function TwoFactorVerify() {
 export function TwoFactorEnroll({
   secret,
   qrDataUrl,
+  hasPassword,
 }: {
   secret: string;
   qrDataUrl: string;
+  hasPassword: boolean;
 }) {
   const [state, formAction, pending] = useActionState(
     useApiAction<TwoFactorState>({ id: "account.enableTwoFactor", args: [] }),
@@ -95,8 +99,8 @@ export function TwoFactorEnroll({
   return (
     <form action={formAction} className={styles.form}>
       <FormErrors
-        errors={state.error ? { code: state.error } : undefined}
-        targets={{ code: "totp-code" }}
+        errors={state.fieldErrors}
+        targets={{ currentPassword: "enroll-current-password" }}
       />
       <FormStack>
         <Card id="two-factor-qr" title="1 · QR 스캔">
@@ -105,7 +109,7 @@ export function TwoFactorEnroll({
               {/* next/image 를 쓰지 않는다: data: URI 라 최적화할 원본이 없다(원격 요청도 없다). */}
               <img
                 src={qrDataUrl}
-                alt="2FA QR 코드"
+                alt="2단계 인증 QR 코드"
                 width={220}
                 height={220}
                 className={styles.qr}
@@ -121,37 +125,24 @@ export function TwoFactorEnroll({
           </div>
         </Card>
 
-        <Card
-          id="two-factor-confirm"
-          title="2 · 코드 확인"
-          errorCount={state.error ? 1 : 0}
-        >
+        <Card id="two-factor-confirm" title="2 · 코드 확인">
           <div className={formFieldsClassName({ columns: 1 })}>
             <input type="hidden" name="secret" value={secret} />
-            <Field
-              label="인증 앱의 6자리 코드"
-              htmlFor="totp-code"
-              error={state.error}
-            >
-              <TextInput
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder="000000"
-                required
-              />
+            <Field label="인증 앱의 6자리 코드" htmlFor="totp-code">
+              <SixDigitCodeInput name="code" autoComplete="one-time-code" required />
             </Field>
           </div>
         </Card>
-        <FormBar>
+        <IdentityCheck inputId="enroll-current-password" hasPassword={hasPassword} state={state} />
+        <FormBar note={hasPassword ? undefined : "로그인 후 10분 안에만 활성화할 수 있습니다."}>
           <Link
             href="/account"
             className={buttonClassName({ variant: "secondary" })}
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            {pending ? "확인 중..." : "2FA 활성화"}
+          <Button type="submit" pending={pending} pendingLabel="확인 중…">
+            2단계 인증 활성화
           </Button>
         </FormBar>
       </FormStack>
@@ -176,7 +167,7 @@ export function TwoFactorDisable() {
         />
         <Card
           id="two-factor-disable"
-          title="2FA 해제"
+          title="본인 확인"
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -210,9 +201,10 @@ export function TwoFactorDisable() {
             type="submit"
             variant="danger"
             className="nwui-btn-primary"
-            disabled={pending}
+            pending={pending}
+            pendingLabel="해제 중…"
           >
-            {pending ? "해제 중..." : "2FA 해제"}
+            2단계 인증 해제
           </Button>
         </FormBar>
       </FormStack>

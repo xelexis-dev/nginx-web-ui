@@ -690,8 +690,13 @@ mod dns_restart_tests {
         ]);
         let stream_group="nwui_resolve_stream_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let stream=BTreeMap::from([("stream-live.conf".into(),format!("{}server {{listen 19000;proxy_pass {stream_group};}}",dynamic(stream_group)).into_bytes())]);
-        let poison=|_:&str,_:u16|vec!["127.0.0.1".parse().unwrap()];
-        assert!(scan(&c,&conf,&stream,&poison).is_empty(),"already-filtered groups must not be quarantined because a name is absent or blocked");
+        let no_lookup = |_: &str, _: u16| panic!("runtime groups must not enter NSS");
+        assert!(scan(&c, &conf, &stream, &no_lookup).is_empty());
+        let mut conf = conf;
+        conf.insert("server-static.conf".into(), b"server { location / { proxy_pass http://blocked.example:3001; } }".to_vec());
+        let scan = scan(&c, &conf, &stream, &|_, _| Vec::new());
+        assert_eq!(scan.conf, BTreeSet::from(["server-static.conf".into()]));
+        assert!(scan.stream.is_empty());
     }
     #[test]
     fn token_only_resolve_wrong_resolver_and_stale_descriptor_isolate_only_affected_files() {

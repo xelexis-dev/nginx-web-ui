@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it("aborts a running poll when the range changes, so it cannot publish a stale result", async () => {
-  MetricsView({ initialRange: RANGES[0]!.key });
+  MetricsView({ title: "접속 지표", initialRange: RANGES[0]!.key });
   await vi.advanceTimersByTimeAsync(30_000);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   const poll = fetchMock.mock.calls[1]![1].signal!;

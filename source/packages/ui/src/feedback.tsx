@@ -97,6 +97,8 @@ export function Banner({
 export interface CodePaneProps {
   info?: ReactNode;
   title: ReactNode;
+  /** A short label after the title, outside the heading (e.g. the time zone of the rows). */
+  tag?: ReactNode;
   description?: ReactNode;
   code?: string;
   /** Custom code rows, e.g. a unified diff. */
@@ -118,6 +120,7 @@ export interface CodePaneProps {
 export function CodePane({
   info,
   title,
+  tag,
   description,
   code,
   body,
@@ -187,6 +190,7 @@ export function CodePane({
         <div className={styles.paneHeading}>
           <div className={styles.paneTitleRow}>
             <Heading className={styles.paneTitle} id={bounded ? titleId : undefined}>{title}</Heading>
+            {tag}
             {info ? (
               <InfoTip
                 label={typeof title === "string" ? `${title} 설명` : "설명"}

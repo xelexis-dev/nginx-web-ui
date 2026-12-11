@@ -81,7 +81,15 @@ export function ProviderForm({
       <FormStack>
         <Card
           id="admin-provider"
-          title={isEdit ? "공급자 수정" : "공급자 추가"}
+          title="공급자"
+          actions={
+            <Switch
+              checked={values.enabled === "true"}
+              onCheckedChange={(checked) => change("enabled", String(checked))}
+              label="사용 여부"
+              visibleLabel="사용"
+            />
+          }
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -90,6 +98,7 @@ export function ProviderForm({
             {isEdit ? (
               <input type="hidden" name="id" value={defaults?.id ?? ""} />
             ) : null}
+            <input type="hidden" name="enabled" value={values.enabled} />
 
             <div className={formFieldsClassName()}>
               <Field
@@ -194,29 +203,6 @@ export function ProviderForm({
                 />
               </Field>
 
-              <Field
-                label="사용"
-                htmlFor="provider-enabled"
-              >
-                {(control) => (
-                  <>
-                    <input
-                      type="hidden"
-                      name="enabled"
-                      value={values.enabled}
-                    />
-                    <Switch
-                      {...control}
-                      label="사용"
-                      checked={values.enabled === "true"}
-                      onCheckedChange={(checked) =>
-                        change("enabled", String(checked))
-                      }
-                    />
-                  </>
-                )}
-              </Field>
-
               {callbackUrl ? (
                 <div data-wide>
                   <CodePane
@@ -239,8 +225,8 @@ export function ProviderForm({
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            {pending ? "저장 중..." : isEdit ? "저장" : "공급자 추가"}
+          <Button type="submit" pending={pending} pendingLabel="저장 중…">
+            저장
           </Button>
         </FormBar>
       </FormStack>

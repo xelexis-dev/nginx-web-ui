@@ -187,7 +187,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
           id="admin-retention"
           title="기록 보관"
           errorCount={Object.keys(feedback.fields ?? {}).length}
-          footer={<CardFoot><Button type="submit" variant="secondary" disabled={pending}>{pending ? "저장 중..." : "저장"}</Button></CardFoot>}
+          footer={<CardFoot><Button type="submit" variant="secondary" pending={pending} pendingLabel="저장 중…">저장</Button></CardFoot>}
         >
           <div className={adminStyles.body}>
             <div className={formFieldsClassName({ className: styles.groups })}>
@@ -244,7 +244,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
         footer={(
           <>
             <Button type="button" variant="secondary" disabled={pending} onClick={() => setConfirmation(null)}>취소</Button>
-            <Button type="button" variant="danger" disabled={pending} aria-busy={pending || undefined}
+            <Button type="button" variant="danger" pending={pending}
               onClick={() => confirmation && void save(confirmation.body)}>저장하고 정리 시작</Button>
           </>
         )}

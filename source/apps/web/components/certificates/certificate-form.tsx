@@ -45,7 +45,7 @@ const ERROR_FIELDS: Record<string, string> = {
 const MAX_ALIAS_LENGTH = 100;
 
 /**
- * 발급 요청 폼: 별칭(선택) + 도메인(줄당 1개) + ACME 계정 이메일 + 운영/스테이징 토글.
+ * 발급 요청 폼: 별칭(선택) + 도메인(한 줄에 하나) + ACME 계정 이메일 + 운영/스테이징 토글.
  * 제출하면 백그라운드 발급이 시작되고 상세 페이지로 이동한다(상세가 폴링).
  *
  * **로컬(`(app)/certificates/new`)과 노드(`(node)/nodes/[id]/certificates/new`)가
@@ -208,8 +208,9 @@ export function CertificateForm({
             />
             <input type="hidden" name="dnsToken" value={dnsToken} />
             <Field
-              label="별칭 (선택)"
+              label="별칭"
               htmlFor="cert-alias"
+              optional
               error={state.fieldErrors?.alias}
             >
               <TextInput
@@ -219,12 +220,13 @@ export function CertificateForm({
                 type="text"
                 maxLength={MAX_ALIAS_LENGTH}
                 autoComplete="off"
-                placeholder="예: 운영 API"
+                placeholder="운영 API"
               />
             </Field>
             <Field
-              label="도메인 (줄당 1개)"
+              label="도메인"
               htmlFor="cert-domains"
+              hint="한 줄에 하나"
               error={state.fieldErrors?.domains}
               wide
             >
@@ -277,8 +279,8 @@ export function CertificateForm({
         >
           취소
         </Link>
-        <Button type="submit" disabled={pending}>
-          {pending ? "발급 시작 중..." : "발급 시작"}
+        <Button type="submit" pending={pending} pendingLabel="발급 시작 중…">
+          발급 시작
         </Button>
       </FormBar>
     </form>

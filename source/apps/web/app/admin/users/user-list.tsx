@@ -1,7 +1,6 @@
 import layout from "@/components/page-layout.module.css";
 import {
   Icon,
-  Facts,
   StatusBadge,
   EmptyState,
   Surface,
@@ -61,18 +60,6 @@ export function UserList({
         }
       />
 
-      <Facts
-        layout="strip"
-        items={[
-          { term: "사용자", value: items.length, mono: true },
-          {
-            term: "활성",
-            value: items.filter((item) => item.enabled && item.approved).length,
-            mono: true,
-          },
-        ]}
-      />
-
       <Surface flush>
         <Table label="사용자" density="comfortable" narrow="stacked">
           <thead>
@@ -112,7 +99,10 @@ export function UserList({
                       {user.displayName ?? user.email ?? "(이름 없음)"}
                     </Link>
                     {isSelf ? (
-                      <span className={styles.youTag}>(나)</span>
+                      <>
+                        {" "}
+                        <StatusBadge tone="neutral" size="sm" dot={false}>나</StatusBadge>
+                      </>
                     ) : null}
                   </Td>
                   <Td

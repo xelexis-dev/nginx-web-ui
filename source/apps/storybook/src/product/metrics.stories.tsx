@@ -42,8 +42,7 @@ function MetricsPreview({ empty = false, domains = 2, sampleAgeMs = 30_000, long
     return () => { if (window.fetch === fixtureFetch) window.fetch = original; };
   }, [empty, domains, longHosts]);
   return <section className={layout.page}>
-    <PageHeader title="접속 지표" info="nginx 연결·요청 추이와 도메인별 요청 수입니다. 1분마다 수집합니다." />
-    {offline ? <NodeErrorCard nodeId="preview" failure={{ kind: "unreachable", message: "노드에 연결할 수 없습니다." }} retryHref="/nodes/preview/metrics" listHref="/nodes/preview/metrics" /> : ready ? <MetricsView initialRange="1h" dataPath={fixturePath} now={() => END + sampleAgeMs} /> : null}
+    {offline ? <><PageHeader title="접속 지표" /><NodeErrorCard nodeId="preview" failure={{ kind: "unreachable", message: "노드에 연결할 수 없습니다." }} retryHref="/nodes/preview/metrics" listHref="/nodes/preview/metrics" /></> : ready ? <MetricsView title="접속 지표" initialRange="1h" dataPath={fixturePath} now={() => END + sampleAgeMs} /> : <PageHeader title="접속 지표" />}
   </section>;
 }
 const meta = {
@@ -67,7 +66,7 @@ export const Narrow: Story = { name: "접속 지표 · 390", globals: { viewport
 export const Stale: Story = {
   name: "수집 지연",
   args: { sampleAgeMs: 10 * 60_000 },
-  play: async ({ canvasElement }) => { await expect(within(canvasElement).findByText(/^수집 지연 · 마지막 표본/)).resolves.toBeVisible(); },
+  play: async ({ canvasElement }) => { await expect(within(canvasElement).findByText("수집 지연", { exact: true })).resolves.toBeVisible(); await expect(within(canvasElement).findByText(/^마지막 표본/)).resolves.toBeVisible(); },
 };
 /** 도메인 6개: 4–6번째 계열은 선 무늬로도 구분되고, 범례 표식이 같은 무늬다. 차트 오른쪽 끝에는 글자가 없다. */
 export const SixDomains: Story = {
@@ -77,7 +76,7 @@ export const SixDomains: Story = {
     const chart = await within(canvasElement).findByRole("img", { name: "도메인별 요청 수 추이" });
     await waitFor(() => expect(chart.querySelectorAll("path[stroke-dasharray]")).toHaveLength(3));
     const table = await within(canvasElement).findByRole("table", { name: "도메인별 요청 수" });
-    await expect(within(table).getByText("(기타 요청)")).toHaveAttribute("title", "등록한 서버 이름에 맞지 않는 요청(관리 화면 접속 포함)과 도메인 수 상한을 넘은 요청을 합산합니다.");
+    await expect(within(table).getByText("(기타 요청)")).toHaveAttribute("title", "(기타 요청)");
     // Only axis ticks remain as text: none starts in the 16px right padding.
     await expect(chart.getBoundingClientRect().height).toBe(192);
     const plotRight = chart.getBoundingClientRect().width - 16;

@@ -181,11 +181,11 @@ describe("sign-in providers (OIDC)", () => {
     const html = await render();
     expect(html).toMatch(/>또는</);
     expect(html).toMatch(/<input[^>]*type="hidden"[^>]*name="providerId"[^>]*value="kc"|<input[^>]*name="providerId"[^>]*type="hidden"[^>]*value="kc"|<input[^>]*type="hidden"[^>]*value="kc"[^>]*name="providerId"/);
-    expect(html).toContain("Keycloak 로 로그인");
-    expect(html).toContain("사내 SSO 로 로그인");
+    expect(html).toContain("Keycloak 로그인");
+    expect(html).toContain("사내 SSO 로그인");
     // Reading and Tab order start with the credentials submit.
     expect(html.indexOf(">로그인<")).toBeGreaterThan(-1);
-    expect(html.indexOf(">로그인<")).toBeLessThan(html.indexOf("Keycloak 로 로그인"));
+    expect(html.indexOf(">로그인<")).toBeLessThan(html.indexOf("Keycloak 로그인"));
     expect(mocks.actions).toHaveLength(3);
     const form = new FormData();
     form.set("providerId", "kc");

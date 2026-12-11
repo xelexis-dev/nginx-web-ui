@@ -17,6 +17,7 @@
 .mono {
   font-family: var(--font);
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-1);
 }
 
@@ -63,12 +64,14 @@
 .scopeItemName {
   font-family: var(--font);
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-1);
 }
 
 .hintWarning {
   margin: 0;
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--warning-text);
 }
 
@@ -78,12 +81,6 @@
   margin-top: var(--sp-1);
   flex-wrap: wrap;
   max-width: 100%;
-}
-
-.secretMeta {
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--text-2);
 }
 
 .secretActions {

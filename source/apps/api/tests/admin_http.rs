@@ -152,15 +152,24 @@ async fn server_tokens_are_admin_only_and_pair() {
     let db = test_db().await;
     let app = app(&db);
     let boss = setup(&db).await;
+    let password = "Admin-passw0rd";
+    let hash = nwui_api::auth::password::hash_password(password).unwrap();
+    db.client.execute("UPDATE users SET password_hash=$1 WHERE id='boss'", &[&hash]).await.unwrap();
 
     let (status, list) = call(&app, "GET", "/api/ui/v1/admin/tokens", &boss, None).await;
     assert_eq!((status, list["tokens"].clone()), (StatusCode::OK, json!([])));
     assert_eq!(list["issuableScopes"], json!(["config:read", "config:write", "nginx:reload", "user:manage", "node:pair"]));
 
-    let (status, refused) = call(&app, "POST", "/api/ui/v1/forms/admin.tokens.issue", &boss, Some("name=gw&scopes=node%3Apair&expiry=never")).await;
+    let issue = "/api/ui/v1/forms/admin.tokens.issue";
+    let fields = "name=gw&scopes=node%3Apair";
+    let form = format!("{fields}&expiry=90d");
+    let (status, refused) = call(&app, "POST", issue, &boss, Some(&format!("{fields}&expiry=never&currentPassword={password}"))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(refused["error"]["fieldErrors"]["expiresAt"].is_string());
-    let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.tokens.issue", &boss, Some("name=gw&scopes=node%3Apair&expiry=90d")).await;
+    let (status, refused) = call(&app, "POST", issue, &boss, Some(&form)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["fieldErrors"]["currentPassword"], "현재 비밀번호를 입력하세요.");
+    let (status, body) = call(&app, "POST", issue, &boss, Some(&format!("{form}&currentPassword={password}"))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["result"]["ok"], true, "IssueTokenState.ok");
     let token = body["result"]["token"].as_str().unwrap().to_owned();

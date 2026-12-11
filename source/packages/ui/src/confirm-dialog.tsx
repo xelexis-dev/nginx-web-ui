@@ -26,7 +26,7 @@ export function ConfirmDialog({
   description,
   target,
   confirmLabel,
-  pendingLabel = "처리 중...",
+  pendingLabel = "처리 중…",
   onConfirm,
   pending = false,
 }: ConfirmDialogProps) {
@@ -52,11 +52,11 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant="danger"
-            disabled={pending}
-            aria-busy={pending || undefined}
+            pending={pending}
+            pendingLabel={pendingLabel}
             onClick={onConfirm}
           >
-            {pending ? pendingLabel : confirmLabel}
+            {confirmLabel}
           </Button>
         </>
       }

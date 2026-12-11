@@ -53,7 +53,7 @@
   max-width: 46ch;
   white-space: normal;
   font-size: var(--fs-sm);
-  line-height: 1.5;
+  line-height: var(--lh-sm);
   color: var(--danger-text);
 }
 

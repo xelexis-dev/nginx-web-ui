@@ -20,13 +20,17 @@ it("webhook detail renders API-masked metadata and ISO timestamps",async()=>{
  const Page=(await import("./[id]/page")).default;const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"w1"})}));
  expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/webhooks/w1");expect(html).toContain(target.maskedUrl);expect(html).toContain("Authorization: ******");expect(html).toContain("HTTP 503");expect(html).toContain(`dateTime="${new Date(target.lastAttemptAt).toISOString()}"`);expect(html).toMatch(/>2026-09-22 21:00:00<span[^>]*> UTC\+9</);
 });
+it("webhook edit titles the page 「Webhook 수정」",async()=>{
+ const Page=(await import("./[id]/edit/page")).default;const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"w1"})}));
+ expect(html).toContain(">Webhook 수정<");expect(html).not.toContain("webhook 수정");
+});
 it("webhook edit passes only safe defaults and secret placeholders",async()=>{
  const Page=(await import("./[id]/edit/page")).default;const{WebhookForm}=await import("./webhook-form");
  const props=element<{maskedUrl:string;storedHeaderNames:string[];defaults:Record<string,unknown>}>(await Page({params:Promise.resolve({id:"w1"})}),WebhookForm).props;
  expect(props.maskedUrl).toBe(target.maskedUrl);expect(props.storedHeaderNames).toEqual(["Authorization"]);expect(props.defaults).toEqual({id:"w1",name:"Ops",enabled:true,format:"custom",events:["cert.issued"],bodyTemplate:"{}"});
 });
 it("webhook list uses API rows and preserves empty and failed states",async()=>{
- const Page=(await import("./page")).default;mocks.read.mockResolvedValue([target]);const html=renderToStaticMarkup(await Page());expect(html).toContain("Ops");expect(html).toContain("실패");mocks.read.mockResolvedValue([]);expect(renderToStaticMarkup(await Page())).toContain("등록된 webhook이 없습니다");
+ const Page=(await import("./page")).default;mocks.read.mockResolvedValue([target]);const html=renderToStaticMarkup(await Page());expect(html).toContain("Ops");expect(html).toContain("실패");mocks.read.mockResolvedValue([]);expect(renderToStaticMarkup(await Page())).toContain("등록된 Webhook이 없습니다");
 });
 it("webhook creation obtains API authorization before rendering static defaults",async()=>{
  const Page=(await import("./new/page")).default;mocks.read.mockResolvedValue([]);await Page();expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/webhooks");
@@ -34,6 +38,12 @@ it("webhook creation obtains API authorization before rendering static defaults"
 it("mail detail reads safe API row and formats timestamps",async()=>{
  const Page=(await import("../mail/[id]/page")).default;mocks.read.mockResolvedValue({id:"m1",label:"Ops",address:"ops@example.test",enabled:true,events:["cert.issued"],lastAttemptAt:target.lastAttemptAt,lastSuccessAt:null,lastError:null});
  const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"m1"})}));expect(mocks.read).toHaveBeenCalledWith("/api/ui/v1/admin/notifications/mail/m1");expect(html).toContain("ops@example.test");expect(html).toContain(`dateTime="${new Date(target.lastAttemptAt).toISOString()}"`);expect(html).toMatch(/>2026-09-22 21:00:00<span[^>]*> UTC\+9</);
+});
+
+it("mail detail drops the fact that repeats its title",async()=>{
+ const Page=(await import("../mail/[id]/page")).default;const row={id:"m1",label:"운영팀",address:"ops@example.test",enabled:true,events:[],lastAttemptAt:null,lastSuccessAt:null,lastError:null};
+ mocks.read.mockResolvedValue(row);let html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"m1"})}));expect(html).toContain("<dt>수신 주소</dt>");expect(html).not.toContain("<dt>표시 이름</dt>");
+ mocks.read.mockResolvedValue({...row,label:null});html=renderToStaticMarkup(await Page({params:Promise.resolve({id:"m1"})}));expect(html).not.toContain("<dt>수신 주소</dt>");expect(html).toContain("<dt>표시 이름</dt>");
 });
 
 it("webhook edit preserves a safe decryption error without reconstructing credentials",async()=>{

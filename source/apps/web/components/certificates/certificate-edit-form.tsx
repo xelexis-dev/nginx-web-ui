@@ -246,8 +246,9 @@ export function CertificateEditForm({
               value={dnsToken || (hasStoredToken ? KEEP_DNS_TOKEN : "")}
             />
             <Field
-              label="별칭 (선택)"
+              label="별칭"
               htmlFor="cert-alias"
+              optional
               error={state.fieldErrors?.alias}
             >
               <TextInput
@@ -257,12 +258,13 @@ export function CertificateEditForm({
                 onChange={(event) => setAlias(event.target.value)}
                 maxLength={MAX_ALIAS_LENGTH}
                 autoComplete="off"
-                placeholder="예: 운영 API"
+                placeholder="운영 API"
               />
             </Field>
             <Field
-              label="도메인 (줄당 1개)"
+              label="도메인"
               htmlFor="cert-domains"
+              hint="한 줄에 하나"
               error={state.fieldErrors?.domains}
               wide
             >
@@ -326,8 +328,8 @@ export function CertificateEditForm({
         >
           취소
         </Link>
-        <Button type="submit" disabled={pending}>
-          {pending ? "저장 중..." : "저장"}
+        <Button type="submit" pending={pending} pendingLabel="저장 중…">
+          저장
         </Button>
       </FormBar>
     </form>

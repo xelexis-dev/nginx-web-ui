@@ -37,7 +37,7 @@ function UpstreamRoute({ mode, node, offline }: PreviewProps) {
       ? "새 Upstream"
       : mode === "edit"
         ? "Upstream 수정"
-        : "Upstreams";
+        : "Upstream";
   if (offline)
     return (
       <section className={layout.page}>
@@ -115,7 +115,7 @@ const meta = {
     (Story, context) => (
       <ProductFrame
         path={route(context.args)}
-        label="Upstreams"
+        label="Upstream"
         role={context.args.offline ? "viewer" : "editor"}
         storyId={context.id}
         viewport={undefined}

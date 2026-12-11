@@ -3,7 +3,7 @@
 .card {
   min-width: 0;
   margin: 0;
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-3);
   background: var(--bg-canvas);
   scroll-margin-top: calc(var(--size-topbar) + var(--sp-6));
@@ -14,14 +14,14 @@
   justify-content: space-between;
   gap: var(--sp-4);
   padding: var(--pad-card-head) var(--pad-card);
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--bw) solid var(--line);
 }
 .cardHead :is(h2, h3) {
   letter-spacing: var(--ls-snug);
   margin: 0;
   color: var(--text-1);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-lg);
 }
 .cardHead:last-child {
@@ -34,7 +34,7 @@
   flex-wrap: wrap;
   gap: var(--gap-actions);
   padding: var(--pad-card-foot) var(--pad-card);
-  border-top: 1px solid var(--line);
+  border-top: var(--bw) solid var(--line);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: var(--text-3);
@@ -128,7 +128,7 @@
   gap: var(--sp-2);
   color: var(--text-1);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   line-height: var(--lh-sm);
   overflow-wrap: anywhere;
 }
@@ -146,7 +146,7 @@
 .hint {
   color: var(--text-3);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   line-height: var(--lh-xs);
 }
 .hint {
@@ -175,7 +175,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: var(--gap-field);
   padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--bw) solid var(--line);
 }
 .field[data-layout="inline"] > :is(.label, .labelRow, .hint, .error) {
   grid-column: 1;
@@ -204,7 +204,7 @@
 }
 .block {
   min-width: 0;
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-2);
 }
 .blockHead {
@@ -216,13 +216,13 @@
   min-height: var(--size-ctl-lg);
   padding: var(--sp-1) var(--pad-block);
   border-radius: calc(var(--r-2) - var(--bw)) calc(var(--r-2) - var(--bw)) 0 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--bw) solid var(--line);
   background: var(--bg-sunken);
 }
 .blockNumber {
   color: var(--text-3);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 .blockTitle {
@@ -230,7 +230,7 @@
   min-width: 0;
   color: var(--text-1);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-md);
   overflow-wrap: anywhere;
 }
@@ -279,7 +279,7 @@
   align-items: center;
   min-height: 20px;
   padding: 0 var(--sp-1-5);
-  border: 1px solid var(--danger-line);
+  border: var(--bw) solid var(--danger-line);
   border-radius: var(--r-1);
   background: var(--danger-bg);
   color: var(--danger-text);
@@ -302,7 +302,6 @@
   gap: var(--sp-4);
   min-height: var(--size-formbar);
   padding: var(--sp-3) 0;
-  border-top: 1px solid var(--line-strong);
   background: var(--bg-canvas);
 }
 .formNote {

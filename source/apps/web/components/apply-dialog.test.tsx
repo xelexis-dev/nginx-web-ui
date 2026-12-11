@@ -53,6 +53,8 @@ it("locks every close seam and both buttons while pending", () => {
   const html = renderToStaticMarkup(tree.props.footer);
   expect(html.match(/disabled=""/g)).toHaveLength(2);
   expect(html).toContain('aria-busy="true"');
+  // A-09: the shared Button pending stack (loaderCircle + 「적용 중…」), not a hand-drawn spinner.
+  expect(html).toMatch(/<span[^>]*data-pending="true"[^>]*>.*<svg[^]*?<\/svg>적용 중…<\/span>/);
   expect(html).toContain('role="progressbar"');
   expect(renderToStaticMarkup(tree.props.children)).toContain(
     'aria-busy="true"',

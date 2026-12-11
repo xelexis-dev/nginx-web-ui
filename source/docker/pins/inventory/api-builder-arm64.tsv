@@ -51,10 +51,10 @@ libblkid1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
 libbrotli1	arm64	1.1.0-2+deb13u1	brotli	1.1.0-2+deb13u1	debian
 libbsd0	arm64	0.12.2-2	libbsd	0.12.2-2	base
 libbz2-1.0	arm64	1.0.8-6	bzip2	1.0.8-6	base
-libc-bin	arm64	2.41-12+deb13u5	glibc	2.41-12+deb13u5	debian
-libc-dev-bin	arm64	2.41-12+deb13u5	glibc	2.41-12+deb13u5	debian
-libc6	arm64	2.41-12+deb13u5	glibc	2.41-12+deb13u5	debian
-libc6-dev	arm64	2.41-12+deb13u5	glibc	2.41-12+deb13u5	debian
+libc-bin	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	debian-security
+libc-dev-bin	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	debian-security
+libc6	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	debian-security
+libc6-dev	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	debian-security
 libcap-ng0	arm64	0.8.5-4+b1	libcap-ng	0.8.5-4	base
 libcap2	arm64	1:2.75-10+deb13u1+b3	libcap2	1:2.75-10+deb13u1	base
 libcc1-0	arm64	14.2.0-19	gcc-14	14.2.0-19	base
@@ -125,8 +125,8 @@ libsframe1	arm64	2.44-3	binutils	2.44-3	base
 libsmartcols1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
 libsqlite3-0	arm64	3.46.1-7+deb13u2	sqlite3	3.46.1-7+deb13u2	base
 libssh2-1t64	arm64	1.11.1-1+deb13u2	libssh2	1.11.1-1+deb13u2	debian
-libssl-dev	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	debian-security
-libssl3t64	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	debian-security
+libssl-dev	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
+libssl3t64	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
 libstdc++-14-dev	arm64	14.2.0-19	gcc-14	14.2.0-19	debian
 libstdc++6	arm64	14.2.0-19	gcc-14	14.2.0-19	base
 libsystemd0	arm64	257.13-1~deb13u1	systemd	257.13-1~deb13u1	base
@@ -149,8 +149,8 @@ mawk	arm64	1.3.4.20250131-1	mawk	1.3.4.20250131-1	base
 mount	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
 ncurses-base	all	6.5+20250216-2	ncurses	6.5+20250216-2	base
 ncurses-bin	arm64	6.5+20250216-2	ncurses	6.5+20250216-2	base
-openssl	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	debian-security
-openssl-provider-legacy	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3	debian-security
+openssl	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
+openssl-provider-legacy	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
 passwd	arm64	1:4.17.4-2+deb13u1	shadow	1:4.17.4-2+deb13u1	debian-security
 patch	arm64	2.8-2+deb13u1	patch	2.8-2+deb13u1	debian
 perl	arm64	5.40.1-6+deb13u1	perl	5.40.1-6+deb13u1	debian

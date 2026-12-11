@@ -2,7 +2,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import styles from "./text-link.module.css";
 
 export interface LinkStyleOptions {
-  variant?: "inline" | "back";
+  variant?: "inline" | "back" | "ink";
   className?: string;
 }
 /** Use with router links to keep routing behavior and share the visual treatment. */
@@ -10,7 +10,7 @@ export function linkClassName({
   variant = "inline",
   className,
 }: LinkStyleOptions = {}) {
-  return [styles.link, variant === "back" ? styles.back : "", className]
+  return [styles.link, variant === "inline" ? "" : styles[variant], className]
     .filter(Boolean)
     .join(" ");
 }

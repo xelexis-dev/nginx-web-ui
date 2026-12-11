@@ -17,6 +17,7 @@ import { formatTimeWithZone } from "@repo/presentation/time";
 import { Time } from "@/components/time/time";
 import { installationTimeZone } from "@/lib/time-zone";
 import { HistorySnapshotTabs } from "./history-snapshot-tabs";
+import { SnapshotLabel } from "./snapshot-label";
 import styles from "@/app/(app)/history/history.module.css";
 
 // Snapshot data and rollback permission come from the authenticated API.
@@ -45,26 +46,25 @@ export function HistoryDetail({ data, node }: HistoryDetailProps) {
   const missingPrevious = "comparison" in data
     ? previousMessages[data.comparison]
     : data.previousPruned ? "이전 스냅샷은 보존 기간이 지나 지워졌습니다." : undefined;
-  // 롤백 확인 대화상자(client ConfirmDialog)는 문자열 라벨을 받는다 — 라벨이 없을 때만 쓰인다.
+  // A snapshot is named by its time (DESIGN.md §1.3 «Snapshot names»); the client ConfirmDialog takes a string.
   const timeLabel = formatTimeWithZone(iso, installationTimeZone());
 
   return (
     <section className={`${layout.page} ${styles.detailPage}`}>
       <PageHeader
-        title={<>{row.label ?? <Time value={iso} label="none" />}</>}
+        title={<Time value={iso} label="none" />}
         actions={
           canRollback && (node ? (
             <NodeRollbackButton
               nodeId={node.id}
               nodeName={node.name}
               snapshotId={row.id}
-              label={row.label}
               iso={iso}
               retryHref={node.href}
               listHref={listHref}
             />
           ) : (
-            <RollbackButton snapshotId={row.id} confirmLabel={row.label ?? timeLabel} />
+            <RollbackButton snapshotId={row.id} confirmLabel={timeLabel} />
           ))
         }
         eyebrow={
@@ -89,7 +89,7 @@ export function HistoryDetail({ data, node }: HistoryDetailProps) {
               value: <Time value={iso} />,
             },
             ...(!node ? [{ term: <>사용자</>, value: <>{data.snapshot.actorEmail ?? "system"}</> }] : []),
-            { term: <>라벨</>, value: <>{row.label ?? "—"}</> },
+            { term: <>라벨</>, value: <SnapshotLabel label={row.label} /> },
           ]}
         />
       </Surface>

@@ -2,32 +2,15 @@
    폭은 app-shell 의 .content 가 1200px 로 잡아주므로 여기서 다시 제한하지 않고,
    그 안을 반응형 그리드로 채운다(DESIGN.md "Layout & Content Width"). */
 
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin-top: 0;
-}
-
 .rangePicker {
   width: var(--size-filter);
   max-width: 100%;
 }
 
-.health {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-}
-
 .panels {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--gap-section);
+  gap: var(--gap-section) var(--gap-cols);
   margin-top: 0;
 }
 
@@ -59,10 +42,10 @@
   color: var(--text-2);
 }
 
-.loading {
-  margin-top: 0;
-  color: var(--text-2);
-  font-size: var(--fs-md);
+/* A chart placeholder of the chart's height (set inline from CHART_HEIGHT). */
+.skeleton {
+  border-radius: var(--r-1);
+  background: var(--bg-skeleton);
 }
 
 @media (max-width: 768px) {
@@ -75,7 +58,7 @@
   min-width: 0;
   display: grid;
   align-content: start;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 .chartHeading {
   display: flex;

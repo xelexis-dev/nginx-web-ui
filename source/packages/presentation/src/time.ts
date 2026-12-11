@@ -93,6 +93,26 @@ export function formatTimeWithZone(value: TimeValue, zone: string, precision: Ti
   return text === "—" ? text : `${text} ${zoneLabel(value, zone)}`;
 }
 
+const RELATIVE: readonly [limitSec: number, divisor: number, unit: string][] = [
+  [60, 1, "초"], [3_600, 60, "분"], [86_400, 3_600, "시간"], [2_592_000, 86_400, "일"], [31_536_000, 2_592_000, "개월"], [Infinity, 31_536_000, "년"],
+];
+// The words Intl.RelativeTimeFormat("ko", { numeric: "auto" }) uses for the values the table above can reach.
+const RELATIVE_WORDS: Readonly<Record<string, string>> = { "0초": "지금", "1일": "어제", "2일": "그저께", "1개월": "지난달", "1년": "작년" };
+
+/**
+ * A relative form without a zone label, written as the former Intl `numeric: "auto"` output:
+ * `지금`, `59초 전`, `2분 전`, `60분 전`, `어제`, `그저께`, `지난달`, `작년`, `2년 전`. Seconds and each unit round;
+ * a future value reads `지금`, an unreadable one `—`.
+ */
+export function formatRelative(value: TimeValue, now: TimeValue): string {
+  const ms = toMs(value), nowMs = toMs(now);
+  if (!Number.isFinite(ms) || !Number.isFinite(nowMs)) return "—";
+  const sec = Math.max(0, Math.round((nowMs - ms) / 1000));
+  const [, divisor, unit] = RELATIVE.find(([limit]) => sec < limit)!;
+  const n = Math.round(sec / divisor);
+  return RELATIVE_WORDS[`${n}${unit}`] ?? `${n}${unit} 전`;
+}
+
 /**
  * The label a column head carries: the one offset every listed value shares. A list that spans a
  * daylight-saving change (or is empty) gives `undefined`, and each value then carries its own label.

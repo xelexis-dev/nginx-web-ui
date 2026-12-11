@@ -38,7 +38,7 @@ describe("backup pages", () => {
     const unavailable: typeof data = { ...data, storage: { code: "backup_location_unavailable", freeBytes: null, requiredBytes: null } };
     expect(runBanner(unavailable)).toBe("backup_location_unavailable");
     const blocked = renderToStaticMarkup(<BackupList initial={unavailable} />);
-    expect(blocked).toMatch(/<button[^>]*disabled[^>]*>지금 백업<\/button>/);
+    expect(blocked).toMatch(/<button[^>]*disabled[^>]*><span[^>]*><span[^>]*>지금 백업<\/span>/);
     expect(blocked).not.toContain("48시간 넘게 자동 백업에 성공하지 못했습니다");
   });
 
@@ -170,8 +170,7 @@ describe("backup pages", () => {
       id, kind: "cli", fileName: null, keyId: null, sizeBytes: null, createdAt: now,
       verifiedAt: null, result: "running", historical: false, filePresent: false, label: "before-upgrade",
     }] }} />);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*aria-busy="true"[^>]*>/);
-    expect(html).toContain("백업 중…");
+    expect(html).toMatch(/<button[^>]*disabled[^>]*aria-busy="true"[^>]*><span[^>]*data-pending="true">[^]*?<svg[^]*?<\/svg>백업 중…<\/span>/);
     expect(html).toMatch(/<span[^>]*data-tag=""[^>]*>서버 명령<\/span>/);
     expect(html).toMatch(/data-label="종류"[^>]*><span[^>]*><span[^>]*data-tag=""[^>]*>서버 명령<\/span><span[^>]*>before-upgrade/);
     expect(html).toMatch(/data-numeric=""[^>]*data-label="크기"/);

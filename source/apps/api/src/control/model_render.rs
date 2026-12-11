@@ -1,5 +1,5 @@
 //! Shared row renderer; external observations are supplied by the caller.
-use super::{model::{CertificateRef, ConfigSnapshotData, RenderOutcome, SkippedKind, SkippedRecord}, render, validation, resources::Resource};
+use super::{internal_targets::TargetLookup, model::{CertificateRef, ConfigSnapshotData, RenderOutcome, SkippedKind, SkippedRecord}, render, validation, resources::Resource};
 use crate::config::RuntimeConfig;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct RenderContext<'a> {
     pub runtime_dns: &'a crate::dns_guard::Descriptor,
-    pub resolve: super::internal_targets::Resolve<'a>,
+    pub target_lookup: TargetLookup<'a>,
     pub is_local_addr: super::internal_targets::LocalAddr<'a>,
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn render_with_stop(
     );
     for row in data.servers.iter().filter(|r| r["enabled"] == true) {
         if stop() { return outcome; }
-        let rendered = super::internal_targets::check_listener_targets_with(config, Resource::Server, row, &data.upstreams, context.resolve, context.is_local_addr)
+        let rendered = super::internal_targets::check_listener_targets_with(config, Resource::Server, row, &data.upstreams, context.target_lookup.resolver(), context.is_local_addr)
             .map_err(anyhow::Error::msg)
             .and_then(|_| render_server_row(config, row, &reserved, &upstreams, certificates, context));
         match rendered {
@@ -129,7 +129,7 @@ pub(crate) fn render_with_stop(
     }
     for row in data.streams.iter().filter(|r| r["enabled"] == true) {
         if stop() { return outcome; }
-        let rendered = super::internal_targets::check_listener_targets_with(config, Resource::Stream, row, &[], context.resolve, context.is_local_addr)
+        let rendered = super::internal_targets::check_listener_targets_with(config, Resource::Stream, row, &[], context.target_lookup.resolver(), context.is_local_addr)
             .map_err(anyhow::Error::msg)
             .and_then(|_| render_stream_row(config, row, &reserved, context));
         match rendered {
@@ -181,12 +181,12 @@ impl Upstreams {
         super::internal_targets::target_authority(target).is_some_and(|host|
             self.rendered.values().any(|name| name.eq_ignore_ascii_case(host)))
     }
-    fn check_url(&self, config: &RuntimeConfig, target: &str, dynamic: bool, resolve: super::internal_targets::Resolve) -> Result<()> {
+    fn check_url(&self, config: &RuntimeConfig, target: &str, dynamic: bool, lookup: TargetLookup<'_>) -> Result<()> {
         if dynamic {
             self.check_runtime_override(target)?;
             super::internal_targets::check_dynamic_url(config, target).map_err(anyhow::Error::msg)?;
         } else if !self.is_target(target) {
-            super::internal_targets::check_url_with(config, target, resolve).map_err(anyhow::Error::msg)?;
+            super::internal_targets::check_url_using(config, target, lookup).map_err(anyhow::Error::msg)?;
         }
         Ok(())
     }
@@ -243,10 +243,10 @@ fn render_upstream_row(config: &RuntimeConfig, row: &Value, context: &RenderCont
         if runtime_dns {
             super::internal_targets::check_dynamic_host_port(config, target)
         } else {
-            super::internal_targets::check_host_port_with(config, target, context.resolve)
+            super::internal_targets::check_host_port_using(config, target, context.target_lookup)
         }.map_err(anyhow::Error::msg)?;
     }
-    let admin=servers.iter().filter(|target|super::self_proxy::admin_member_with(target.as_str().unwrap(),runtime_dns,context.resolve,context.is_local_addr)).count();
+    let admin=servers.iter().filter(|target|super::self_proxy::admin_member_with(target.as_str().unwrap(),runtime_dns,context.target_lookup.resolver(),context.is_local_addr)).count();
     let all_admin=!servers.is_empty() && admin==servers.len();
     let mixed_admin=admin>0 && !all_admin;
     if all_admin {
@@ -342,7 +342,7 @@ fn render_server_row(
             if location["upstreamId"].as_str().is_some(){
                 ensure!(!runtime,"upstream의 이름 확인 방식은 그 upstream에서 선택하세요.");
             }else{
-            upstreams.check_url(config, target, runtime, context.resolve)?;
+            upstreams.check_url(config, target, runtime, context.target_lookup)?;
             }
             validate_directives(
                 &location["directives"],
@@ -353,7 +353,7 @@ fn render_server_row(
     } else if cfg.get("upstreamName").is_none() {
         let target = cfg["proxyPass"].as_str().unwrap_or("");
         upstreams.check_target(target)?;
-        upstreams.check_url(config, target, validation::parse_runtime_dns_flag(&cfg)?, context.resolve)?;
+        upstreams.check_url(config, target, validation::parse_runtime_dns_flag(&cfg)?, context.target_lookup)?;
     }
     if let Some(certificate_id) = row["certificateId"].as_str() {
         let cert = certificates.iter().find(|cert| cert.id == certificate_id)
@@ -374,7 +374,7 @@ fn render_server_row(
     }
     Ok((
         format!("server-{id}.conf"),
-        render::render_reverse_proxy_context(&cfg, runtime_endpoint(context), context.resolve, &upstreams.admin, context.is_local_addr)?.into_bytes(),
+        render::render_reverse_proxy_context(&cfg, runtime_endpoint(context), context.target_lookup.resolver(), &upstreams.admin, context.is_local_addr)?.into_bytes(),
         ports,
     ))
 }
@@ -400,7 +400,7 @@ fn render_stream_row(
     if validation::parse_runtime_dns_flag(row)? {
         super::internal_targets::check_dynamic_host_port(config, target)
     } else {
-        super::internal_targets::check_host_port_with(config, target, context.resolve)
+        super::internal_targets::check_host_port_using(config, target, context.target_lookup)
     }.map_err(anyhow::Error::msg)?;
     Ok((
         format!("stream-{id}.conf"),
@@ -429,7 +429,7 @@ mod locality_context_tests {
             let calls = std::cell::Cell::new(0);
             let probe = |ip| {calls.set(calls.get()+1); super::super::internal_targets::is_local_addr(ip)};
             let data = ConfigSnapshotData {servers:vec![json!({"id":"literal","serverName":"literal.test","listen":18086,"enabled":true,"config":{"proxyPass":target}})],..Default::default()};
-            let outcome = render_with_context(&config,&data,&[],&RenderContext {runtime_dns:&dns,resolve:&never_resolve,is_local_addr:&probe});
+            let outcome = render_with_context(&config,&data,&[],&RenderContext {runtime_dns:&dns,target_lookup:TargetLookup::Static(&never_resolve),is_local_addr:&probe});
             assert!(outcome.skipped.is_empty(),"{:?}",outcome.skipped);
             let text = String::from_utf8(outcome.rendered.conf["server-literal.conf"].clone()).unwrap();
             assert_eq!(text.contains("proxy_bind 127.0.0.2;"), expected, "{target}");
@@ -438,7 +438,7 @@ mod locality_context_tests {
         // An assigned-address answer comes exclusively from the injected observation.
         let data = ConfigSnapshotData {servers:vec![json!({"id":"assigned","serverName":"assigned.test","listen":18086,"enabled":true,"config":{"proxyPass":"http://192.0.2.1:8080"}})],..Default::default()};
         let outcome = render_with_context(&config,&data,&[],&RenderContext {
-            runtime_dns:&dns,resolve:&never_resolve,is_local_addr:&|ip|ip=="192.0.2.1".parse::<std::net::IpAddr>().unwrap(),
+            runtime_dns:&dns,target_lookup:TargetLookup::Static(&never_resolve),is_local_addr:&|ip|ip=="192.0.2.1".parse::<std::net::IpAddr>().unwrap(),
         });
         assert!(outcome.skipped.is_empty());
         assert!(String::from_utf8_lossy(&outcome.rendered.conf["server-assigned.conf"]).contains("proxy_bind 127.0.0.2;"));

@@ -1,0 +1,4 @@
+/* The refusal under a form's own controls; the form has no gap of its own. */
+.error {
+  margin-block: var(--sp-2);
+}

@@ -49,6 +49,7 @@ export function RegenerateBackupCodesForm({
         targets={{ [field]: "regenerate-proof" }}
       />
       <FormStack>
+        <Banner tone="warning" title="새로 발급하면 기존 백업 코드는 쓸 수 없습니다." />
         <Card
           id="two-factor-regenerate"
           title="본인 확인"
@@ -57,9 +58,6 @@ export function RegenerateBackupCodesForm({
           }
         >
           <div className={formFieldsClassName({ columns: 1 })}>
-            <div data-wide>
-              <Banner tone="warning" title="새로 발급하면 기존 백업 코드는 쓸 수 없습니다." />
-            </div>
             <Field
               htmlFor="regenerate-proof"
               label={hasPassword ? "현재 비밀번호" : "인증 앱의 6자리 코드"}
@@ -106,8 +104,8 @@ export function RegenerateBackupCodesForm({
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            {pending ? "재발급 중..." : "백업 코드 재발급"}
+          <Button type="submit" pending={pending} pendingLabel="재발급 중…">
+            백업 코드 재발급
           </Button>
         </FormBar>
       </FormStack>

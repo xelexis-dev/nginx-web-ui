@@ -97,7 +97,9 @@ it.each([false, true])(
     expect(html).toContain("&lt;서울 운영&gt;");
     expect(html).toContain('data-tone="danger"');
     expect(html).toContain("취소");
-    expect(html).toContain(pending ? "처리 중..." : "삭제");
+    expect(html).toContain("처리 중…");
+    expect(html).toContain("삭제");
+    expect(html.includes('data-pending="true"')).toBe(pending);
     expect(html.includes('aria-busy="true"')).toBe(pending);
     expect(/<button[^>]*disabled/.test(html)).toBe(pending);
   },
@@ -109,16 +111,17 @@ it("uses the custom pending label only while confirmation is pending", () => {
     title: "토큰 해지",
     description: "되돌릴 수 없습니다.",
     confirmLabel: "해지 확인",
-    pendingLabel: "해지하는 중...",
+    pendingLabel: "해지 중…",
     onClose: () => {},
     onConfirm: () => {},
   };
+  // Both labels are always in the markup (the idle one reserves the width); data-pending picks the visible one.
   const pending = renderToStaticMarkup(<ConfirmDialog {...props} pending />);
-  expect(pending).toContain("해지하는 중...");
-  expect(pending).not.toContain("처리 중...");
+  expect(pending).toMatch(/data-pending="true"><span[^>]*>해지 확인<\/span><span[^>]*><svg[^]*?<\/svg>해지 중…<\/span>/);
+  expect(pending).not.toContain("처리 중…");
   const idle = renderToStaticMarkup(<ConfirmDialog {...props} />);
   expect(idle).toContain("해지 확인");
-  expect(idle).not.toContain("해지하는 중...");
+  expect(idle).not.toContain("data-pending");
 });
 
 it("centres the EmptyState and its action by default", () => {
@@ -218,6 +221,14 @@ it("keeps plain surfaces by default and opts boxed sections into flush bodies an
   expect(boxed).toContain('data-variant="boxed"');
   expect(boxed).toContain('data-flush=""');
   expect(boxed).toMatch(/본문<\/div><div[^>]*><a href="\/history">마지막 적용<\/a><\/div><\/section>/);
+});
+it("KpiRow marks text values with a length bucket for the size steps", () => {
+  const values = ["312", "1,284", "123,456,789", "1,234,567,890", "18,420,771,204.5 GB"];
+  const html = renderToStaticMarkup(
+    <KpiRow label="연결" items={[...values.map((value) => ({ label: value, value })), { label: "숫자", value: 1234 }, { label: "노드", value: <b>상태</b> }]} />,
+  );
+  expect([...html.matchAll(/class="[^"]*kpiValue[^"]*"( data-len="(\w+)")?/g)].map((m) => m[2] ?? "-")).toEqual(["-", "s", "m", "l", "xl", "s", "-"]);
+  expect(html).not.toContain("--value-chars");
 });
 it.each([undefined, true, false])("KpiRow outer rules are opt-out (%s)", (ruled) => {
   const html = renderToStaticMarkup(<KpiRow ruled={ruled} label="연결" columns={2} items={[{label: "활성", value: 1}, {label: "대기", value: 0}]} />);

@@ -77,9 +77,9 @@ export function PendingBanner({
     <div className={styles.banner} role="status">
       <Icon name="alert" size={16} />
       <p>미적용 변경 {count}건</p>
-      <button type="button" className={styles.review} onClick={onReview}>
+      <Button type="button" variant="secondary" size="sm" onClick={onReview}>
         변경 내용 보기
-      </button>
+      </Button>
       <IconButton
         label="미적용 변경 알림 닫기"
         variant="ghost"

@@ -217,7 +217,7 @@ export function WebhookForm({
                   name="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="예: 인프라 Discord 채널"
+                  placeholder="인프라 Discord 채널"
                 />
               </Field>
 
@@ -255,9 +255,10 @@ export function WebhookForm({
               </Field>
 
               <Field
-                label="추가 헤더 (선택)"
+                label="추가 헤더"
                 htmlFor="wh-headers"
-                hint="한 줄에 하나씩 이름: 값"
+                optional
+                hint="한 줄에 하나, 이름: 값"
                 error={fieldErrors?.headers}
                 wide
               >
@@ -289,8 +290,9 @@ export function WebhookForm({
 
               {kind === "json" ? (
                 <Field
-                  label="본문 (선택)"
+                  label="본문"
                   htmlFor="wh-template"
+                  optional
                   hint={
                     <>
                       <p>
@@ -314,7 +316,6 @@ export function WebhookForm({
                 >
                   <TextArea
                     name="bodyTemplate"
-                    className={styles.templateArea}
                     mono
                     value={bodyTemplate}
                     onChange={(e) => setBodyTemplate(e.target.value)}
@@ -374,16 +375,18 @@ export function WebhookForm({
           >
             취소
           </Link>
-          <Button type="submit" formAction={save} disabled={pending}>
-            {savePending ? "저장 중..." : "저장"}
+          <Button type="submit" formAction={save} disabled={pending} pending={savePending} pendingLabel="저장 중…">
+            저장
           </Button>
           <Button
             type="submit"
             formAction={test}
             disabled={pending}
             variant="secondary"
+            pending={testPending}
+            pendingLabel="보내는 중…"
           >
-            {testPending ? "보내는 중..." : "테스트 전송"}
+            테스트 전송
           </Button>
         </FormBar>
       </FormStack>

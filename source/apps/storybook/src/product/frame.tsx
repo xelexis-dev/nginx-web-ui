@@ -179,23 +179,19 @@ export function ProductFrame({
         contentHeader={
           nodeId ? (
             <>
-              <div className={shellStyles.nodeContextBand}>
-                <div className={shellStyles.shellColumn}>
-                  <ContextBar
-                    name={nodeName}
-                    offline={!available}
-                    status={
-                      <StatusBadge
-                        tone={available ? "success" : "error"}
-                        size="sm"
-                      >
-                        {available ? "응답함" : "조회할 수 없음"}
-                      </StatusBadge>
-                    }
-                    renderLink={(props) => <Link {...props} />}
-                  />
-                </div>
-              </div>
+              <ContextBar
+                name={nodeName}
+                offline={!available}
+                status={
+                  <StatusBadge
+                    tone={available ? "success" : "error"}
+                    size="sm"
+                  >
+                    {available ? "응답함" : "응답 없음"}
+                  </StatusBadge>
+                }
+                renderLink={(props) => <Link {...props} />}
+              />
               <div className={shellStyles.shellColumn}>
                 <SectionNav
                   items={nodeNavCategories(nodeId).flatMap((g) => g.items)}

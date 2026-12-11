@@ -124,10 +124,7 @@ export function LoginScreen({
 
           <Button type="submit" className={styles.submit}>
             <span>로그인</span>
-            <span
-              className={`${styles.assetIcon} ${styles.loginIcon}`}
-              aria-hidden="true"
-            />
+            <Icon name="logIn" />
           </Button>
         </ApiForm>
 
@@ -159,7 +156,7 @@ export function LoginScreen({
               role="status"
             >
               {passkey.phase === "waiting" ? (
-                <button type="button" onClick={passkey.cancel}>취소</button>
+                <Button type="button" variant="ghost" size="sm" onClick={passkey.cancel}>취소</Button>
               ) : passkey.phase === "cancelled" ? (
                 "로그인을 취소했습니다. 다시 시도하거나 비밀번호로 로그인하세요."
               ) : passkey.phase === "failed" ? (
@@ -188,11 +185,8 @@ export function LoginScreen({
                     className: styles.providerButton,
                   })}
                 >
-                  <span
-                    className={`${styles.assetIcon} ${styles.keyIcon}`}
-                    aria-hidden="true"
-                  />{" "}
-                  {provider.name} 로 로그인
+                  <Icon name="tokens" />
+                  {provider.name} 로그인
                 </button>
               </ApiForm>
             ))}

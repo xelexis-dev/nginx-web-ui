@@ -211,9 +211,7 @@ pub(crate) fn check_listener_targets_with(config: &RuntimeConfig, kind: Resource
 // shortcut: runtime answers to own interfaces remain unclassified; revisit with connect-time checks.
 
 /// A name lookup is blocking and may wait on an unreachable DNS server; callers hold the apply
-/// lock or a DB transaction, so it runs on its own thread for at most this long. A name that
-/// does not resolve in time is not refused here: nginx cannot resolve it either when it loads
-/// the configuration, so the apply fails instead of reaching this container.
+/// lock or a DB transaction, so it runs on its own thread for at most this long.
 const LOOKUP_LIMIT: Duration = Duration::from_secs(2);
 
 /// Addresses a name resolves to. Production uses [`system_resolve`]; tests pass their own
@@ -251,9 +249,7 @@ where
         .map_err(|_| ApiError::internal())
 }
 
-/// Only called for a target on an internal port, so ordinary targets are never looked up. A
-/// name resolves again on every call, including the post-validation/post-reload and restart
-/// scans. A clean answer is evidence at that boundary, not proof against DNS rebinding.
+/// Identify local addresses for management UI proxy header handling.
 pub(crate) fn reaches_this_container(host: &str, port: u16, resolve: Resolve) -> bool {
     let host = host.trim_start_matches('[').trim_end_matches(']');
     if let Some(ip) = literal_ip(host) {
@@ -262,7 +258,23 @@ pub(crate) fn reaches_this_container(host: &str, port: u16, resolve: Resolve) ->
     resolve(host, port).into_iter().any(this_container)
 }
 
-fn check(config: &RuntimeConfig, host: &str, port: u16, resolve: Resolve) -> Result<(), String> {
+#[derive(Clone, Copy)]
+pub(crate) enum TargetLookup<'a> {
+    Static(Resolve<'a>),
+    Runtime,
+    Preview(Resolve<'a>),
+}
+
+impl<'a> TargetLookup<'a> {
+    pub(crate) fn resolver(self) -> Resolve<'a> {
+        match self {
+            Self::Static(resolve) | Self::Preview(resolve) => resolve,
+            Self::Runtime => &|_, _| Vec::new(),
+        }
+    }
+}
+
+fn check(config: &RuntimeConfig, host: &str, port: u16, lookup: TargetLookup<'_>) -> Result<(), String> {
     if literal_ip(host).is_some_and(metadata_address) {
         return Err("링크 로컬·클라우드 메타데이터 주소는 프록시 대상으로 쓸 수 없습니다.".into());
     }
@@ -272,8 +284,13 @@ fn check(config: &RuntimeConfig, host: &str, port: u16, resolve: Resolve) -> Res
     let Some((port, owner)) = internal_ports(config).into_iter().find(|(p, _)| *p == port) else {
         return Ok(());
     };
-    let addresses = checked_addresses(host, port, resolve)?;
-    if !reaches_this_container(host, port, &|_, _| addresses.clone()) {
+    let addresses = checked_addresses(host, port, lookup.resolver())?;
+    if addresses.is_empty() && matches!(lookup, TargetLookup::Static(_)) {
+        return Err(format!(
+            "{host}의 주소를 확인하지 못했습니다. 이 포트에는 바로 확인되는 이름이나 IP 주소를 쓰거나 「실행 중에 이름 확인」을 켜세요."
+        ));
+    }
+    if !addresses.into_iter().any(this_container) {
         return Ok(());
     }
     Err(format!(
@@ -286,6 +303,9 @@ pub fn check_url(config: &RuntimeConfig, target: &str) -> Result<(), String> {
     check_url_with(config, target, &system_resolve)
 }
 pub fn check_url_with(config: &RuntimeConfig, target: &str, resolve: Resolve) -> Result<(), String> {
+    check_url_using(config, target, TargetLookup::Static(resolve))
+}
+pub(crate) fn check_url_using(config: &RuntimeConfig, target: &str, lookup: TargetLookup<'_>) -> Result<(), String> {
     check_fixed_authority(config, target)?;
     if super::internal_socket::is_unix_target(target){return Ok(());}
     let Ok(url) = url::Url::parse(target) else { return Ok(()) };
@@ -293,7 +313,7 @@ pub fn check_url_with(config: &RuntimeConfig, target: &str, resolve: Resolve) ->
         check_runtime_upstream(config, host)?;
     }
     match (url.host_str(), url.port_or_known_default()) {
-        (Some(host), Some(port)) => check(config, host, port, resolve),
+        (Some(host), Some(port)) => check(config, host, port, lookup),
         _ => Ok(()),
     }
 }
@@ -303,14 +323,17 @@ pub fn check_host_port(config: &RuntimeConfig, entry: &str) -> Result<(), String
     check_host_port_with(config, entry, &system_resolve)
 }
 pub fn check_host_port_with(config: &RuntimeConfig, entry: &str, resolve: Resolve) -> Result<(), String> {
+    check_host_port_using(config, entry, TargetLookup::Static(resolve))
+}
+pub(crate) fn check_host_port_using(config: &RuntimeConfig, entry: &str, lookup: TargetLookup<'_>) -> Result<(), String> {
     if super::internal_socket::is_unix_target(entry){return Ok(());}
     let address = entry.split_whitespace().next().unwrap_or("");
     let Some((host, port)) = address.rsplit_once(':') else { return Ok(()) };
     match port.parse::<u16>() {
         Ok(port) => {
-            check(config, host, port, resolve)?;
+            check(config, host, port, lookup)?;
             if config.in_container && port == ADMIN_UI_PORT {
-                checked_addresses(host, port, resolve)?;
+                checked_addresses(host, port, lookup.resolver())?;
             }
             Ok(())
         },
@@ -322,13 +345,13 @@ pub fn check_host_port_with(config: &RuntimeConfig, entry: &str, resolve: Resolv
 /// Literals still pass the existing local-component check; W2 rejects literals for direct mode.
 pub fn check_dynamic_url(config:&RuntimeConfig,target:&str)->Result<(),String> {
     if super::internal_socket::is_unix_target(target){return Err("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.".into());}
-    check_url_with(config,target,&|_,_|Vec::new())
+    check_url_using(config, target, TargetLookup::Runtime)
 }
 pub fn check_dynamic_host_port(config:&RuntimeConfig,entry:&str)->Result<(),String> {
     if super::internal_socket::is_unix_target(entry){return Err("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.".into());}
     let address=entry.split_whitespace().next().unwrap_or("");
     if let Some((host,_))=address.rsplit_once(':') {check_runtime_upstream(config,host.trim_matches(['[',']']))?;}
-    check_host_port_with(config,entry,&|_,_|Vec::new())
+    check_host_port_using(config, entry, TargetLookup::Runtime)
 }
 /// Distinguish real DNS names from literal/ambiguous numeric authorities without a lookup.
 pub fn is_dns_endpoint(entry:&str)->bool {
@@ -420,12 +443,35 @@ mod dns_tests {
         assert!(check_built(&config,Resource::Server,&static_name).is_err());
     }
     #[test]
+    fn static_names_on_internal_ports_require_an_answer() {
+        let (config, _dir) = configured();
+        let missing = |_: &str, _: u16| Vec::new();
+        let resolved = |_: &str, _: u16| vec!["192.0.2.10".parse().unwrap()];
+        let must_not_resolve = |_: &str, _: u16| panic!("unexpected address lookup");
+        let message = "backend.invalid의 주소를 확인하지 못했습니다. 이 포트에는 바로 확인되는 이름이나 IP 주소를 쓰거나 「실행 중에 이름 확인」을 켜세요.";
+        for port in [3000, 3001, 5432, 5354] {
+            let endpoint = format!("backend.invalid:{port}");
+            let url = format!("http://{endpoint}");
+            assert_eq!(check_url_with(&config, &url, &missing).unwrap_err(), message);
+            assert_eq!(check_host_port_with(&config, &endpoint, &missing).unwrap_err(), message);
+            assert!(check_url_with(&config, &url, &resolved).is_ok());
+            assert!(check_dynamic_url(&config, &url).is_ok());
+            assert!(check_dynamic_host_port(&config, &endpoint).is_ok());
+            assert!(check_url_with(&config, &format!("http://127.0.0.1:{port}"), &must_not_resolve).is_err());
+            assert!(check_host_port_with(&config, &format!("192.0.2.10:{port}"), &must_not_resolve).is_ok());
+        }
+        assert!(check_url_with(&config, "http://backend.invalid:9000", &must_not_resolve).is_ok());
+        assert!(check_host_port_with(&config, "backend.invalid:9000", &must_not_resolve).is_ok());
+    }
+
+    #[test]
     fn guard_port_is_an_internal_target_only_when_it_is_available() {
         let (config,_dir)=configured();
         assert!(check_url(&config,"http://127.0.0.1:5354").is_err());
         assert!(check_url(&config,"http://127.0.0.1:8080").is_ok());
         std::fs::write(&config.target_dns.descriptor_path,serde_json::to_vec(&Descriptor::unavailable(&config.target_dns,"existing listener")).unwrap()).unwrap();
         assert!(check_url(&config,"http://127.0.0.1:5354").is_ok(),"first-upgrade conflict must not reinterpret existing static targets");
+        assert!(check_url_with(&config, "http://backend.invalid:5354", &|_, _| panic!("unavailable DNS port must be treated as ordinary")).is_ok());
     }
 }
 

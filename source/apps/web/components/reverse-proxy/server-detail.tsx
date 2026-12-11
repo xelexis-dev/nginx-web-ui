@@ -89,7 +89,7 @@ export interface ServerDetailWrite {
    * 그 경로가 아직 없는 화면도 `write` 만 채우면 버튼이 그려지고, 아무 검사도
    * 그걸 못 잡는다 — 이 묶음이 막으려는 바로 그 조합이다. 목적지를 값으로
    * 적게 하면 「없는 곳을 가리키는 버튼」을 만들려면 **그 주소를 손으로 써야**
-   * 한다(`ServerListWrite.templatesHref` 가 원래 그렇게 생겼다).
+   * 한다(`ServerListWrite.newHref` 와 같은 방식).
    */
   editHref: string;
   /** 로컬은 `toggleServer`, 노드는 `toggleNodeServer.bind(null, nodeId)`. */
@@ -317,7 +317,6 @@ export function ServerDetail({
                 { term: "엣지/실 IP", value: realIpLabel },
                 { term: "서버 기본 캐시", value: cacheLabel },
                 { term: "서버 기본 gzip", value: gzipLabel },
-                { term: "상태", value: data.enabled ? "활성" : "비활성" },
               ]}
             />
           </Surface>

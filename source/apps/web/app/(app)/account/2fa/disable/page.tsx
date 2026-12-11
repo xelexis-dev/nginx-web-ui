@@ -14,7 +14,7 @@ export default async function DisableTwoFactorPage() {
   if (!account.hasPassword) redirect("/account/2fa");
   return (
     <section className={layout.page}>
-      <PageHeader title="2FA 해제" />
+      <PageHeader title="2단계 인증 해제" />
       <TwoFactorDisable />
     </section>
   );

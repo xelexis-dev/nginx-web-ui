@@ -40,11 +40,12 @@ it("shows verification failures accessibly and keeps the action pending until co
   expect(html).toContain("코드를 확인하세요.");
   expect(html).toContain('aria-invalid="true"');
   expect(html).toContain('disabled=""');
-  expect(html).toContain("확인 중...");
+  expect(html).toContain('data-pending="true"');
+  expect(html).toContain("확인 중…");
 });
 
 import { TwoFactorManagement } from "./two-factor-management";
 it("directs an external-only account to the administrator reset", () => {
   const html = renderToStaticMarkup(<TwoFactorManagement hasPassword={false} />);
-  expect(html).toContain("관리자에게 2FA 초기화를 요청하세요.");
+  expect(html).toContain("관리자에게 2단계 인증 초기화를 요청하세요.");
 });

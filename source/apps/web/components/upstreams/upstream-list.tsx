@@ -90,12 +90,12 @@ export function UpstreamList({
   return (
     <div className={layout.page}>
       <PageHeader
-        title="Upstreams"
+        title="Upstream"
         actions={
           canWrite ? (
             <Link href={`${basePath}/new`} className={buttonClassName()}>
               <Icon name="plus" />
-              Upstream 추가
+              새 Upstream
             </Link>
           ) : null
         }
@@ -105,7 +105,7 @@ export function UpstreamList({
       <Facts
         layout="strip"
         items={[
-          { term: "Upstreams", value: items.length },
+          { term: "Upstream", value: items.length },
           {
             term: "서버",
             value: items.reduce(
@@ -116,7 +116,7 @@ export function UpstreamList({
         ]}
       />
       <Surface flush>
-        <Table density="comfortable" narrow="stacked" label="Upstreams">
+        <Table density="comfortable" narrow="stacked" label="Upstream">
           <thead>
             <tr>
               <Th>이름</Th>

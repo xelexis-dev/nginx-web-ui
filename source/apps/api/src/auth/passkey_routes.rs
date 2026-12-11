@@ -373,17 +373,16 @@ async fn password_proof(
         state,
         &principal.user_id,
         form.get("currentPassword").unwrap_or(""),
-        hash.clone(),
+        hash,
     )
-    .await?;
-    Ok(hash)
+    .await
 }
 pub(super) async fn lock_user(tx: &Transaction<'_>, id: &str) -> Result<Row, ApiError> {
     tx.query_opt("SELECT session_version, password_hash, enabled, approved, totp_enabled, passkey_user_handle FROM users WHERE id=$1 FOR UPDATE",&[&id]).await.map_err(failed)?.ok_or_else(ApiError::unauthorized)
 }
-pub(super) fn same_account(row: &Row, version: i32, hash: &str, mfa_verified: bool) -> Result<(), ApiError> {
+pub(super) fn same_account(row: &Row, version: i32, hash: Option<&str>, mfa_verified: bool) -> Result<(), ApiError> {
     if row.get::<_, i32>("session_version") != version
-        || row.get::<_, Option<String>>("password_hash").as_deref() != Some(hash)
+        || row.get::<_, Option<String>>("password_hash").as_deref() != hash
         || !row.get::<_, bool>("enabled")
         || !row.get::<_, bool>("approved")
         || (row.get::<_, bool>("totp_enabled") && !mfa_verified)
@@ -460,7 +459,7 @@ async fn registration_start(
         same_account(
             &user,
             principal.session_version,
-            &hash,
+            Some(&hash),
             principal.mfa_verified,
         )?;
         count_limit(&tx, &principal.user_id).await?;
@@ -520,7 +519,7 @@ async fn registration_finish(
         let mut client = state.db.get().await.map_err(failed)?;
         let tx = client.transaction().await.map_err(failed)?;
         let user = lock_user(&tx,&reg.user_id).await?;
-        same_account(&user,reg.session_version,&reg.password_hash,reg.mfa_verified && principal.mfa_verified)?;
+        same_account(&user,reg.session_version,Some(&reg.password_hash),reg.mfa_verified && principal.mfa_verified)?;
         if user.get::<_,Option<Vec<u8>>>("passkey_user_handle").as_deref() != Some(reg.user_handle.as_slice()) { return Err(changed()); }
         current_ceremony(&state,&ctx,&entry)?;
         count_limit(&tx,&reg.user_id).await?;
@@ -726,7 +725,7 @@ async fn remove(
             same_account(
                 &row,
                 principal.session_version,
-                &hash,
+                Some(&hash),
                 admin || principal.mfa_verified,
             )?;
         }

@@ -66,7 +66,7 @@ export default async function NodeUpstreamDetailPage({
   if (!loaded.ok)
     return (
       <section className={layout.page}>
-        <PageHeader title="Upstreams" />
+        <PageHeader title="Upstream" />
         {loaded.render}
       </section>
     );

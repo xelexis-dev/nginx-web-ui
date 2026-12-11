@@ -184,7 +184,7 @@ export function Select({
                 setQuery(e.target.value);
                 setActive(0);
               }}
-              placeholder="검색..."
+              placeholder="검색…"
               aria-label="검색"
             />
           ) : null}

@@ -146,7 +146,7 @@ export function ImportForm({
         {info ? <Banner tone="info" title={info} /> : null}
         <Card
           id="certificate-pem"
-          title="인증서 (PEM)"
+          title="인증서"
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -175,7 +175,7 @@ export function ImportForm({
                   <FileInput
                     ref={certFile}
                     accept=".pem,.crt,.cer,.txt"
-                    aria-label="인증서 파일 선택"
+                    aria-label="인증서 파일에서 불러오기"
                     onChange={(e) => readInto(e.target.files?.[0], setCertPem)}
                   />
                 </>
@@ -200,7 +200,7 @@ export function ImportForm({
                   <FileInput
                     ref={keyFile}
                     accept=".pem,.key,.txt"
-                    aria-label="개인키 파일 선택"
+                    aria-label="개인키 파일에서 불러오기"
                     onChange={(e) => readInto(e.target.files?.[0], setKeyPem)}
                   />
                 </>
@@ -222,14 +222,8 @@ export function ImportForm({
         >
           취소
         </Link>
-        <Button type="submit" disabled={pending}>
-          {pending
-            ? certId
-              ? "교체하는 중..."
-              : "가져오는 중..."
-            : certId
-              ? "교체"
-              : "가져오기"}
+        <Button type="submit" pending={pending} pendingLabel={certId ? "교체 중…" : "가져오는 중…"}>
+          {certId ? "교체" : "가져오기"}
         </Button>
       </FormBar>
     </form>

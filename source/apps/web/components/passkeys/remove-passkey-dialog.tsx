@@ -97,10 +97,10 @@ export function RemovePasskeyDialog({
             type="submit"
             form={uid}
             variant="danger"
-            disabled={pending}
-            aria-busy={pending || undefined}
+            pending={pending}
+            pendingLabel="삭제 중…"
           >
-            {pending ? "삭제 중…" : all ? "전체 삭제" : "삭제"}
+            {all ? "전체 삭제" : "삭제"}
           </Button>
         </>
       }

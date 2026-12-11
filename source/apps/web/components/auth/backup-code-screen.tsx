@@ -77,7 +77,7 @@ export function BackupCodeScreen({ state }: { state: BackupCodeScreenState }) {
           </Link>
         </p>
         <p className={styles.altMethod}>
-          백업 코드도 없다면 관리자에게 2FA 초기화를 요청하세요.
+          백업 코드도 없다면 관리자에게 2단계 인증 초기화를 요청하세요.
         </p>
 
         {/* A separate form: starting again sends no code, and the API forgets the pending sign-in. */}

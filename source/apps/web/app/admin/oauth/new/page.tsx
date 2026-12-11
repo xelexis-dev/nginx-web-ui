@@ -8,7 +8,7 @@ export default async function NewOAuthProviderPage() {
   await readAdminSession();
   return (
     <section className={layout.page}>
-      <PageHeader title={<>공급자 추가</>} />
+      <PageHeader title={<>새 공급자</>} />
       <ProviderForm mode="create" />
     </section>
   );

@@ -4,6 +4,7 @@ import {
   PageHeader,
   SettingRow,
   SettingRows,
+  Surface,
   buttonClassName,
 } from "@repo/ui";
 
@@ -11,7 +12,9 @@ import {
 export function TwoFactorManagement({ hasPassword }: { hasPassword: boolean }) {
   return (
     <section className={layout.page}>
-      <PageHeader title="2FA 관리" />
+      <PageHeader title="2단계 인증" />
+      {/* One settings group: an untitled Surface; the page title names the group. */}
+      <Surface>
       <SettingRows>
         <SettingRow
           label="백업 코드"
@@ -28,9 +31,9 @@ export function TwoFactorManagement({ hasPassword }: { hasPassword: boolean }) {
           }
         />
         <SettingRow
-          label="2FA 해제"
+          label="2단계 인증 해제"
           wideDetail
-          detail={hasPassword ? undefined : "관리자에게 2FA 초기화를 요청하세요."}
+          detail={hasPassword ? undefined : "관리자에게 2단계 인증 초기화를 요청하세요."}
           action={
             hasPassword ? (
               <Link
@@ -40,12 +43,13 @@ export function TwoFactorManagement({ hasPassword }: { hasPassword: boolean }) {
                   size: "sm",
                 })}
               >
-                2FA 해제
+                2단계 인증 해제
               </Link>
             ) : undefined
           }
         />
       </SettingRows>
+      </Surface>
     </section>
   );
 }

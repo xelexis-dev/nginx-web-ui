@@ -7,6 +7,7 @@ import {
   Banner,
   linkClassName,
   PageHeader,
+  StatusBadge,
   buttonClassName,
 } from "@repo/ui";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import {
   NodeErrorCard,
   type NodeErrorCardProps,
 } from "@/components/node-error";
+import { RoleBadge } from "@/components/role-badge";
 import type { NodeView } from "@/lib/node-page";
 import styles from "../../../(app)/nodes/nodes.module.css";
 
@@ -62,7 +64,7 @@ export function NodeOverview({
             {canWrite ? (
               <div className={styles.headerActions}>
                 <Link href={`/nodes/${id}/edit`} className={buttonClassName({ variant: "secondary" })}>
-                  수정
+                  연결 설정
                 </Link>
               </div>
             ) : null}{" "}
@@ -83,27 +85,28 @@ export function NodeOverview({
           ]} />
           <Surface as="div"><Facts layout="strip" items={[
             { term: "버전", value: `v${result.data.semver}` },
+            // nginx.configOk is the nginx -t result, not process liveness: 「설정」, not 「실행 중」.
+            { term: "nginx 설정", value: result.data.nginx.configOk
+              ? <StatusBadge tone="success" size="sm">유효</StatusBadge>
+              : <StatusBadge tone="error" size="sm">오류</StatusBadge> },
             { term: "30일 내 만료", value: `${result.data.certificates.expiringSoon}개` },
             { term: "미적용 변경", value: <>
               {!result.data.pending.hasBaseline ? "적용 상태 확인 필요" : result.data.pending.count === 0 ? "없음" : `${result.data.pending.count}건`}
-              {!result.data.pending.hasBaseline ? <span className={styles.hint}> — 동작 중인 설정을 확인하지 못했습니다. 다시 적용하세요.</span> : null}
+              {!result.data.pending.hasBaseline ? <span className={styles.valueQualifier}>동작 중인 설정을 확인하지 못했습니다. 다시 적용하세요.</span> : null}
             </> },
+            // Fixed at pairing, not edited on 연결 설정: shown here as facts.
+            { term: "토큰 등급", value: <RoleBadge role={node.tokenRole} /> },
+            { term: "이 게이트웨이의 이름", value: node.gatewayName ?? "알 수 없음" },
           ]} /></Surface>
 
-          {/* nginx.configOk 는 nginx -t 결과이지 프로세스 생존이 아니다 — 문구를
-              "nginx 실행 중"이 아니라 "설정 유효"로 쓴다. */}
-          <Banner
-            tone={result.data.nginx.configOk ? "success" : "error"}
-            title={
-              <>
-                {result.data.nginx.configOk
-                  ? "nginx 설정 유효"
-                  : "nginx 설정 오류 — nginx -t 실패"}
-              </>
-            }
-            role="status"
-            output={result.data.nginx.output}
-          ></Banner>
+          {/* A passing check is the Facts value above; only a failure gets the Banner with its output. */}
+          {!result.data.nginx.configOk ? (
+            <Banner
+              tone="error"
+              title="nginx 설정 오류 — nginx -t 실패"
+              output={result.data.nginx.output}
+            />
+          ) : null}
         </>
       )}
     </section>

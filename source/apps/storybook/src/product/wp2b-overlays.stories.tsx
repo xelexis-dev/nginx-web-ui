@@ -392,9 +392,11 @@ const openProfile: Story["play"] = async ({ canvasElement }) => {
   );
 };
 const openNotifications: Story["play"] = async ({ canvasElement }) => {
-  await userEvent.click(
-    within(canvasElement).getByRole("button", { name: "알림" }),
-  );
+  // A-26: three unread show as plain 「3」 after the bell; the name is 「알림 3건」.
+  const bell = within(canvasElement).getByRole("button", { name: "알림 3건" });
+  await expect(bell).toHaveTextContent("3");
+  await expect(bell.querySelector("[data-tag]")).toBeNull();
+  await userEvent.click(bell);
 };
 export const ProfileClosed: Story = { render: () => <Profile /> };
 export const ProfileOpen: Story = {

@@ -106,6 +106,6 @@ export function KeyExport({ id, proofId, reveal, restart }: {
     {confirmError && <Banner tone="error" title="저장을 확인하지 못했습니다" action={again}>{confirmError.message}</Banner>}
     <Checkbox checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} label="키를 서버 밖 안전한 곳에 저장했습니다."
       />
-    <div><Button type="button" onClick={confirm} disabled={!confirmed || confirming} aria-busy={confirming}>완료</Button></div>
+    <div><Button type="button" onClick={confirm} disabled={!confirmed} pending={confirming}>완료</Button></div>
   </>;
 }

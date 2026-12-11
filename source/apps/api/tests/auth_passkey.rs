@@ -1798,14 +1798,15 @@ async fn admin_two_factor_reset_blocks_pending_login_finalisation() {
 #[ignore = "real PostgreSQL"]
 async fn delayed_two_factor_enable_cannot_restore_factor_after_reset() {
     let db=test_db().await;
-    user(&db,"owner","editor",Some("unused")).await;
+    let hash = nwui_api::auth::password::hash_password(PASSWORD).unwrap();
+    user(&db,"owner","editor",Some(&hash)).await;
     stored(&db,"owner","old-key").await;
     let secret=nwui_api::auth::totp::generate_secret();
     let code=nwui_api::auth::totp::code_at(&nwui_api::auth::totp::decode_secret(&secret).unwrap(),principal::now_unix_ms() as u64);
     let mut client=db.state.db.get().await.unwrap(); let tx=client.transaction().await.unwrap();
     tx.query_one("SELECT id FROM users WHERE id='owner' FOR UPDATE",&[]).await.unwrap();
     let pid=tx.query_one("SELECT pg_backend_pid()",&[]).await.unwrap().get(0);
-    let enabling=barrier_request(app(&db),"account.enableTwoFactor",cookie("owner",3,false),form(&[("secret",&secret),("code",&code)]),"localhost").await;
+    let enabling=barrier_request(app(&db),"account.enableTwoFactor",cookie("owner",3,false),form(&[("secret",&secret),("code",&code),("currentPassword",PASSWORD)]),"localhost").await;
     wait_for_blocked_requests(&db,pid,1).await;
     // A is admitted and waiting at UPDATE. B enrolls then resets under its held row lock.
     let sealed=db.state.secrets.seal(&secret).unwrap();

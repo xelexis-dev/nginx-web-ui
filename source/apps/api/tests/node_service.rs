@@ -271,7 +271,7 @@ async fn first_page_and_edit_reads_use_negotiated_metadata_and_read_failures_kee
     let server=tokio::spawn(async move {axum::serve(listener,remote).await.unwrap()});
     let token=db.state.secrets.seal("paired-secret").unwrap();
     db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id) VALUES('n','node',$1,$2,'admin','bound')",&[&base,&token]).await.unwrap();
-    let session=nwui_api::auth::principal::SessionPrincipal {user_id:"viewer".into(),email:None,name:None,role:Role::Editor,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,expires_at:i64::MAX};
+    let session=nwui_api::auth::principal::SessionPrincipal {user_id:"viewer".into(),email:None,name:None,role:Role::Editor,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,signed_in_at: None, expires_at:i64::MAX};
     let refused=views::view(&db.state,&(session).clone().into(),"/nodes/n",&Default::default()).await.unwrap().unwrap();
     assert_eq!(refused["ok"],false);assert_eq!(refused["nodeError"]["failure"]["kind"],"version_mismatch");
     assert!(service::get(&db.state,"n").await.unwrap().last_version.is_none());
@@ -337,7 +337,7 @@ async fn live_reads_refresh_the_context_bar_version_without_an_extra_node_reques
     let server=tokio::spawn(async move{axum::serve(listener,remote).await.unwrap()});
     let db=auth_support::test_db().await;let sealed=db.state.secrets.seal("paired-secret").unwrap();
     db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,gateway_token_id,last_version,last_seen_at) VALUES('live','node',$1,$2,'admin','bound','original-proof','2.1.0','2026-01-01')",&[&format!("http://{address}"),&sealed]).await.unwrap();
-    let principal=nwui_api::auth::principal::SessionPrincipal{user_id:"viewer".into(),email:None,name:None,role:Role::Editor,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,expires_at:i64::MAX};
+    let principal=nwui_api::auth::principal::SessionPrincipal{user_id:"viewer".into(),email:None,name:None,role:Role::Editor,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,signed_in_at:None,expires_at:i64::MAX};
     *version.lock().unwrap()=Some("2.1.1");
     let live=nwui_api::nodes::views::view(&db.state,&principal.clone().into(),"/nodes/live",&Default::default()).await.unwrap().unwrap();
     assert_eq!(live["data"]["semver"],"2.1.1");assert_eq!(live["node"]["lastVersion"],"2.1.1");assert_eq!(calls.load(Ordering::SeqCst),1);
@@ -380,7 +380,7 @@ async fn stopped_node_read_preserves_the_context_bar_version() {
     let closed=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let address=closed.local_addr().unwrap();drop(closed);
     let db=auth_support::test_db().await;let sealed=db.state.secrets.seal("paired-secret").unwrap();
     db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version) VALUES('stopped','node',$1,$2,'admin','bound','2.1.0')",&[&format!("http://{address}"),&sealed]).await.unwrap();
-    let principal=nwui_api::auth::principal::SessionPrincipal{user_id:"viewer".into(),email:None,name:None,role:Role::Editor,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,expires_at:i64::MAX};
+    let principal=nwui_api::auth::principal::SessionPrincipal{user_id:"viewer".into(),email:None,name:None,role:Role::Editor,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,signed_in_at:None,expires_at:i64::MAX};
     let started=std::time::Instant::now();
     let result=nwui_api::nodes::views::view(&db.state,&principal.into(),"/nodes/stopped",&Default::default()).await.unwrap().unwrap();
     println!("STOPPED_NODE_READ_MS={}",started.elapsed().as_millis());
@@ -509,7 +509,7 @@ async fn rendered_diff_refreshes_old_metadata_and_generic_404_is_unavailable() {
     db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
         VALUES('n','test node',$1,$2,'viewer','bound','2.2.1')", &[&format!("http://{address}"), &sealed]).await.unwrap();
     let principal = SessionPrincipal { user_id:"viewer".into(), email:None, name:None, role:Role::Viewer,
-        session_version:0, totp_enabled:false, requires_2fa:false, mfa_verified:true, expires_at:i64::MAX }.into();
+        session_version:0, totp_enabled:false, requires_2fa:false, mfa_verified:true, signed_in_at: None, expires_at:i64::MAX }.into();
     let query = Default::default();
     let request = || views::view(&state, &principal, "/nodes/n/apply/rendered-diff", &query);
     assert_eq!(request().await.unwrap().unwrap()["status"], "node_too_old");

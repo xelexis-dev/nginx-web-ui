@@ -67,8 +67,8 @@ export function PasskeyDetailView({
       ) : null}
       <Surface title="패스키 정보">
         <Facts
+          columns={2}
           items={[
-            { term: "이름", value: row.name },
             {
               term: "주소",
               value: row.address,

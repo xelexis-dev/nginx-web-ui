@@ -402,7 +402,7 @@ function KeyValueSection({
 
   return (
     <div className={formStyles.directiveSection}>
-      <span className={formStyles.directiveSectionTitle}>{title}</span>
+      <h3 className={formStyles.directiveSectionTitle}>{title}</h3>
       <div className={styles.kvRows}>
         {rows.map((h, i) => (
           <div key={i} className={styles.kvRow}>

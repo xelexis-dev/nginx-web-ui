@@ -39,7 +39,7 @@ function RetentionReview({ kind }: {
       {kind === "user" ? <UserForm /> : null}
       {kind === "pair" ? <NodeForm defaultGatewayName="게이트웨이" /> : null}
       {kind === "token" ? (
-        <TokenForm scopes={["config:read", "config:write"]} action={reject} basePath="/account/tokens" kind="user" />
+        <TokenForm hasPassword scopes={["config:read", "config:write"]} action={reject} basePath="/account/tokens" kind="user" />
       ) : null}
     </section>
   );

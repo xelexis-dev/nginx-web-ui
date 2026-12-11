@@ -13,8 +13,8 @@ export type Key = BackupSchema<"BackupKeyDetail">;
 export function KeysPageView({ keys }: { keys: Key[] }) {
   return <section className={layout.page}>
     <PageHeader title="백업 키" eyebrow={<Back />}
-      actions={<Link className={buttonClassName({ variant: "secondary" })} href={`${BACKUPS}/keys/new`}><Icon name="plus" />새 키 만들기</Link>} />
-    <Surface title="키" flush>
+      actions={<Link className={buttonClassName({ variant: "secondary" })} href={`${BACKUPS}/keys/new`}><Icon name="plus" />새 키</Link>} />
+    <Surface flush>
       <Table label="백업 키" density="comfortable" narrow="stacked">
         <thead><Tr><Th>키</Th><Th>상태</Th><Th>만든 날</Th><Th>내보내기</Th><Th align="end">이 서버의 백업</Th></Tr></thead>
         <tbody>

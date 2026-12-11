@@ -252,7 +252,7 @@ describe("login", () => {
     );
     expect(output.match(/>또는</g)).toHaveLength(1);
     expect(output.indexOf("패스키로 로그인")).toBeLessThan(
-      output.indexOf("회사 로 로그인"),
+      output.indexOf("회사 로그인"),
     );
     expect(
       html(

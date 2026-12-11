@@ -8,6 +8,7 @@ mod auth_support;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use auth_support::{TestDb, UserRow, audit_rows, insert_user, test_db};
 use axum::Router;
@@ -23,6 +24,11 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 const ISSUER: &str = "https://idp.test";
+const START_LINK: &str = "/api/ui/v1/forms/account.startLink";
+const LINKED: &str = "/account/linked-logins?linked=1";
+const PASSWORD: &str = "FixturePassword1";
+const LINK_FORM: &str = "providerId=kc&currentPassword=FixturePassword1";
+const WAIT: Duration = Duration::from_secs(5);
 
 struct Grant {
     sub: String,
@@ -141,10 +147,20 @@ async fn harness() -> Harness {
 }
 
 fn session_cookie(id: &str) -> String {
+    sign_session(json!({"sub": id, "id": id, "sv": 3, "requires2fa": false}))
+}
+
+fn sign_session(claims: Value) -> String {
     let now = nwui_api::auth::principal::now_unix_ms() / 1000;
-    let claims = json!({"sub": id, "id": id, "sv": 3, "requires2fa": false});
     let token = session::encode(claims.as_object().unwrap(), auth_support::SECRET, session::COOKIE_NAME_PLAIN, now, 3600).unwrap();
-    format!("authjs.session-token={token}")
+    format!("{}={token}", session::COOKIE_NAME_PLAIN)
+}
+
+async fn password_user(h: &Harness, user: UserRow<'_>) -> String {
+    let hash = h.db.state.passwords.hash(PASSWORD.into()).await.unwrap();
+    let cookie = session_cookie(user.id);
+    insert_user(&h.db.client, user, Some(&hash)).await;
+    cookie
 }
 
 struct Reply {
@@ -187,16 +203,22 @@ async fn send_at(app: &Router, method: &str, path: &str, cookie: &str, form: Opt
 /// Starts a sign-in (or a link with `session`), lets the provider grant `sub`, and returns the
 /// callback path and the cookie header to send with it.
 async fn authorize(h: &Harness, command: &str, session: &str, sub: &str) -> (String, String) {
-    let start = send(&h.app, "POST", &format!("/api/ui/v1/forms/{command}"), session, Some("providerId=kc")).await;
+    let form = if command == "account.startLink" { LINK_FORM } else { "providerId=kc" };
+    let start = send(&h.app, "POST", &format!("/api/ui/v1/forms/{command}"), session, Some(form)).await;
+    authorize_started(h, start, session, sub)
+}
+
+fn authorize_started(h: &Harness, start: Reply, session: &str, sub: &str) -> (String, String) {
     assert_eq!(start.status, StatusCode::OK, "{}", start.body);
     let to = url::Url::parse(start.body["redirectTo"].as_str().unwrap()).unwrap();
     let query: HashMap<String, String> = to.query_pairs().into_owned().collect();
     let tx = start.cookie(oidc::TX_COOKIE_PLAIN).unwrap();
+    let code = if session.is_empty() { format!("code-{sub}") } else { format!("code-{sub}-{}", query["state"]) };
     h.idp.grants.lock().unwrap().insert(
-        format!("code-{sub}"),
+        code.clone(),
         Grant { sub: sub.into(), nonce: query["nonce"].clone(), challenge: query["code_challenge"].clone(), redirect_uri: query["redirect_uri"].clone() },
     );
-    let callback = format!("/api/auth/callback/kc?code=code-{sub}&state={}", query["state"]);
+    let callback = format!("/api/auth/callback/kc?code={code}&state={}", query["state"]);
     let cookie = if session.is_empty() { format!("{}={tx}", oidc::TX_COOKIE_PLAIN) } else { format!("{session}; {}={tx}", oidc::TX_COOKIE_PLAIN) };
     (callback, cookie)
 }
@@ -320,6 +342,103 @@ async fn an_enrolled_oauth_user_must_still_pass_this_apps_second_factor_when_req
 
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn passwordless_sensitive_actions_require_fresh_sign_in_through_cookie_rotation() {
+    use nwui_api::auth::{principal::now_unix_ms, totp};
+
+    let h = harness().await;
+    insert_user(&h.db.client, UserRow { id: "u", email: "u@example.test", role: "admin", ..Default::default() }, None).await;
+    h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'alice', 'u')", &[]).await.unwrap();
+    h.db.client.execute("INSERT INTO app_settings (id, require_2fa_admin) VALUES ('current', true) ON CONFLICT (id) DO UPDATE SET require_2fa_admin=true", &[]).await.unwrap();
+    let app = nwui_api::server::router(h.db.state.clone());
+
+    let (callback, tx) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+    let login = send(&h.app, "GET", &callback, &tx, None).await;
+    assert_eq!(login.status, StatusCode::FOUND);
+    let token = login.cookie(session::COOKIE_NAME_PLAIN).unwrap();
+    let now = now_unix_ms() / 1000;
+    let jwt = |token: &str| session::decode(token, &[auth_support::SECRET], session::COOKIE_NAME_PLAIN, now_unix_ms() / 1000).unwrap();
+    let sign = |claims: &session::Claims| {
+        let token = session::encode(claims, auth_support::SECRET, session::COOKIE_NAME_PLAIN, now, 60).unwrap();
+        format!("{}={token}", session::COOKIE_NAME_PLAIN)
+    };
+    let cookie = |reply: &Reply| format!("{}={}", session::COOKIE_NAME_PLAIN, reply.cookie(session::COOKIE_NAME_PLAIN).unwrap());
+    let claims = jwt(&token);
+    let sign_in_time = claims["signedInAt"].as_i64().unwrap();
+    assert!((now - 5..=now).contains(&sign_in_time));
+    let fresh = format!("{}={token}", session::COOKIE_NAME_PLAIN);
+    assert_eq!(send(&app, "GET", "/api/ui/v1/account", &fresh, None).await.status, StatusCode::FORBIDDEN);
+
+    let refresh = "/api/ui/v1/session/refresh";
+    let enable = "/api/ui/v1/forms/account.enableTwoFactor";
+    let finish = "/api/ui/v1/forms/account.finishTwoFactorSetup";
+    let verify = "/api/ui/v1/forms/account.verifyTwoFactor";
+    let secret = totp::generate_secret();
+    let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), now_unix_ms() as u64);
+    let enrollment = format!("secret={secret}&code={code}");
+    let mut stale = claims.clone();
+    stale.insert("signedInAt".into(), json!(now - 11 * 60));
+    let mut legacy = claims.clone();
+    legacy.remove("signedInAt");
+
+    let rotated = send(&app, "POST", refresh, &sign(&claims), Some("")).await;
+    let rotated_token = rotated.cookie(session::COOKIE_NAME_PLAIN).unwrap();
+    let rotated_claims = jwt(&rotated_token);
+    assert_eq!(rotated_claims["signedInAt"], sign_in_time);
+    assert_ne!(rotated_claims["jti"], claims["jti"]);
+    assert_eq!(rotated_claims["sessionId"], claims["sessionId"]);
+    let old_refresh = send(&app, "POST", refresh, &sign(&legacy), Some("")).await;
+    assert!(jwt(&old_refresh.cookie(session::COOKIE_NAME_PLAIN).unwrap()).get("signedInAt").is_none());
+
+    let refused_message = "본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요.";
+    for old in [sign(&stale), cookie(&old_refresh)] {
+        let denied = send(&app, "POST", enable, &old, Some(&enrollment)).await;
+        assert_eq!(denied.status, StatusCode::CONFLICT);
+        assert_eq!(denied.body["error"]["message"], refused_message);
+    }
+    let enrolled = send(&app, "POST", enable, &cookie(&rotated), Some(&enrollment)).await;
+    assert_eq!(enrolled.status, StatusCode::OK, "{}", enrolled.body);
+    let enrolled_claims = jwt(&enrolled.cookie(session::COOKIE_NAME_PLAIN).unwrap());
+    assert_eq!(enrolled_claims["signedInAt"], sign_in_time);
+
+    let mut pending = enrolled_claims.clone();
+    pending.insert("mfaVerified".into(), json!(false));
+    let backup = enrolled.body["result"]["backupCodes"][0].as_str().unwrap();
+    let verified = send(&app, "POST", verify, &sign(&pending), Some(&format!("code={backup}"))).await;
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.body);
+    assert_eq!(jwt(&verified.cookie(session::COOKIE_NAME_PLAIN).unwrap())["signedInAt"], sign_in_time);
+    let own_password = send(&app, "POST", "/api/ui/v1/forms/account.changePassword", &cookie(&verified),
+        Some("currentPassword=x&newPassword=New-passw0rd&confirmPassword=New-passw0rd")).await;
+    assert_eq!(own_password.status, StatusCode::CONFLICT);
+    assert_eq!(own_password.body["error"]["message"], "이 계정은 비밀번호를 사용하지 않습니다.");
+
+    let mut stale = enrolled_claims.clone();
+    stale.insert("signedInAt".into(), json!(now - 11 * 60));
+    let mut legacy = enrolled_claims;
+    legacy.remove("signedInAt");
+    let refreshed = send(&app, "POST", refresh, &sign(&legacy), Some("")).await;
+    let reissued = send(&app, "POST", finish, &cookie(&refreshed), Some("")).await;
+    assert!(jwt(&reissued.cookie(session::COOKIE_NAME_PLAIN).unwrap()).get("signedInAt").is_none());
+    for (issue, scope, prefix) in [
+        ("account.tokens.issue", "config%3Aread", "nwu_u_"),
+        ("admin.tokens.issue", "node%3Apair", "nwu_s_"),
+    ] {
+        let path = format!("/api/ui/v1/forms/{issue}");
+        let form = format!("name=ci&scopes={scope}&expiry=30d");
+        for old in [sign(&stale), cookie(&reissued)] {
+            let denied = send(&app, "POST", &path, &old, Some(&form)).await;
+            assert_eq!(denied.status, StatusCode::CONFLICT);
+            assert_eq!(denied.body["error"]["message"], refused_message);
+            assert!(denied.body.get("result").is_none());
+        }
+        let issued = send(&app, "POST", &path, &cookie(&verified), Some(&form)).await;
+        assert_eq!(issued.status, StatusCode::OK, "{issue}: {}", issued.body);
+        assert!(issued.body["result"]["token"].as_str().unwrap().starts_with(prefix));
+    }
+    assert_eq!(audit_rows(&h.db.client, "token:issue").await.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn callbacks_that_do_not_match_their_request_are_refused_before_the_token_call() {
     let h = harness().await;
     // A second provider at the same issuer: a transaction for one must not complete at the other
@@ -355,9 +474,8 @@ async fn callbacks_that_do_not_match_their_request_are_refused_before_the_token_
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn linking_attaches_an_identity_to_the_signed_in_user_only() {
     let h = harness().await;
-    insert_user(&h.db.client, UserRow { id: "u", email: "u@example.test", ..Default::default() }, Some("x")).await;
-    insert_user(&h.db.client, UserRow { id: "v", email: "v@example.test", ..Default::default() }, Some("x")).await;
-    let (u, v) = (session_cookie("u"), session_cookie("v"));
+    let u = password_user(&h, UserRow { id: "u", email: "u@example.test", ..Default::default() }).await;
+    let v = password_user(&h, UserRow { id: "v", email: "v@example.test", ..Default::default() }).await;
 
     assert_eq!(send(&h.app, "POST", "/api/ui/v1/forms/account.startLink", "", Some("providerId=kc")).await.status, StatusCode::UNAUTHORIZED);
     let (callback, cookie) = authorize(&h, "account.startLink", &u, "bob").await;
@@ -387,6 +505,370 @@ async fn linking_attaches_an_identity_to_the_signed_in_user_only() {
     let swapped = cookie.replace(&v, &u);
     assert_eq!(send(&h.app, "GET", &callback, &swapped, None).await.location.as_deref(), Some(oidc::LINK_FAILED));
     assert_eq!(h.db.client.query_one("SELECT count(*) FROM oauth_accounts WHERE subject = 'carol'", &[]).await.unwrap().get::<_, i64>(0), 0);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn link_start_checks_the_current_password_and_bounds_failures() {
+    let h = harness().await;
+    let session = password_user(&h, UserRow::default()).await;
+    let missing = send(&h.app, "POST", START_LINK, &session, Some("providerId=kc")).await;
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+    assert_eq!(missing.body["error"]["fieldErrors"]["currentPassword"], "현재 비밀번호를 입력하세요.");
+
+    for _ in 0..10 {
+        let wrong = send(&h.app, "POST", START_LINK, &session, Some("providerId=kc&currentPassword=wrong")).await;
+        assert_eq!(wrong.status, StatusCode::BAD_REQUEST);
+        assert_eq!(wrong.body["error"]["fieldErrors"]["currentPassword"], "현재 비밀번호가 올바르지 않습니다.");
+    }
+    let limited = send(&h.app, "POST", START_LINK, &session, Some(LINK_FORM)).await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.body["error"]["message"], "실패가 잦아 잠시 차단되었습니다. 15분 뒤에 다시 시도하세요.");
+    assert_eq!(*h.idp.discovery_calls.lock().unwrap(), 0);
+
+    let control = password_user(&h, UserRow { id: "control", email: "control@example.test", ..Default::default() }).await;
+    let correct = send(&h.app, "POST", START_LINK, &control, Some(LINK_FORM)).await;
+    assert_eq!(correct.status, StatusCode::OK);
+    let cookie = correct.cookie(oidc::TX_COOKIE_PLAIN).unwrap();
+    let now = nwui_api::auth::principal::now_unix_ms() / 1000;
+    let claims = session::decode(&cookie, &[auth_support::SECRET], oidc::TX_COOKIE_PLAIN, now).unwrap();
+    let mut keys: Vec<&str> = claims.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["authTime", "exp", "iat", "jti", "linkUserId", "nonce", "provider", "redirectUri", "sessionId", "state", "verifier"]);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn link_callback_accepts_cookie_refresh_and_requires_the_starting_session_and_mfa() {
+    let h = harness().await;
+    let session = password_user(&h, UserRow::default()).await;
+    let other = session_cookie("u1");
+    let app = nwui_api::server::router(h.db.state.clone());
+
+    let (callback, cookies) = authorize(&h, "account.startLink", &session, "other-session").await;
+    let different = cookies.replacen(&session, &other, 1);
+    let refused = send(&h.app, "GET", &callback, &different, None).await;
+    assert_eq!(refused.location.as_deref(), Some(oidc::LINK_FAILED));
+
+    let (callback, cookies) = authorize(&h, "account.startLink", &session, "refresh").await;
+    let refresh = send(&app, "POST", "/api/ui/v1/session/refresh", &session, Some("")).await;
+    let refreshed_token = refresh.cookie(session::COOKIE_NAME_PLAIN).unwrap();
+    let refreshed = format!("{}={refreshed_token}", session::COOKIE_NAME_PLAIN);
+    assert_ne!(refreshed, session);
+    let cookies = cookies.replacen(&session, &refreshed, 1);
+    assert_eq!(send(&h.app, "GET", &callback, &cookies, None).await.location.as_deref(), Some(LINKED));
+    assert_eq!(send(&h.app, "GET", &callback, &cookies, None).await.location.as_deref(), Some(oidc::LINK_FAILED));
+
+    let (callback, cookies) = authorize(&h, "account.startLink", &session, "require-mfa").await;
+    h.db.client.execute("UPDATE users SET totp_enabled=true WHERE id='u1'", &[]).await.unwrap();
+    let refused = send(&h.app, "GET", &callback, &cookies, None).await;
+    assert_eq!(refused.location.as_deref(), Some(oidc::LINK_FAILED));
+
+    let verified = sign_session(json!({"sub": "u1", "id": "u1", "sv": 3, "mfaVerified": true}));
+    let (callback, cookies) = authorize(&h, "account.startLink", &verified, "verified-mfa").await;
+    assert_eq!(send(&h.app, "GET", &callback, &cookies, None).await.location.as_deref(), Some(LINKED));
+
+    let (callback, cookies) = authorize(&h, "account.startLink", &verified, "new-runtime").await;
+    let replacement = nwui_api::state::AppState::new((*h.db.state.config).clone()).unwrap();
+    let restarted = nwui_api::app::with_request_context(oidc::router(h.idp.clone()).with_state(replacement), None);
+    let refused = send(&restarted, "GET", &callback, &cookies, None).await;
+    assert_eq!(refused.location.as_deref(), Some(oidc::LINK_FAILED));
+    assert!(tx_cleared(&refused));
+    assert_eq!(audit_rows(&h.db.client, "account:oauth-link").await.len(), 2);
+    assert_eq!(h.db.client.query_one("SELECT count(*) FROM oauth_accounts", &[]).await.unwrap().get::<_, i64>(0), 2);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn passwordless_link_requires_recent_sign_in_and_rechecks_no_password_at_write() {
+    let h = harness().await;
+    insert_user(&h.db.client, UserRow::default(), None).await;
+    h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'first', 'u1')", &[]).await.unwrap();
+    let (callback, cookies) = authorize(&h, "login.oauthSignIn", "", "first").await;
+    let login = send(&h.app, "GET", &callback, &cookies, None).await;
+    assert_eq!(login.location.as_deref(), Some("/"));
+    let fresh = format!("{}={}", session::COOKIE_NAME_PLAIN, login.cookie(session::COOKIE_NAME_PLAIN).unwrap());
+
+    let now = nwui_api::auth::principal::now_unix_ms() / 1000;
+    let stale = sign_session(json!({"id": "u1", "sv": 3, "signedInAt": now - 11 * 60}));
+    let app = nwui_api::server::router(h.db.state.clone());
+    let rotated = send(&app, "POST", "/api/ui/v1/session/refresh", &session_cookie("u1"), Some("")).await;
+    let legacy = format!("{}={}", session::COOKIE_NAME_PLAIN, rotated.cookie(session::COOKIE_NAME_PLAIN).unwrap());
+    for old in [stale, legacy] {
+        let denied = send(&h.app, "POST", START_LINK, &old, Some("providerId=kc")).await;
+        assert_eq!(denied.status, StatusCode::CONFLICT);
+        assert_eq!(denied.body["error"]["message"], "본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요.");
+    }
+    let start = send(&h.app, "POST", START_LINK, &fresh, Some("providerId=kc")).await;
+    let (callback, cookies) = authorize_started(&h, start, &fresh, "fresh");
+    assert_eq!(send(&h.app, "GET", &callback, &cookies, None).await.location.as_deref(), Some(LINKED));
+
+    let start = send(&h.app, "POST", START_LINK, &fresh, Some("providerId=kc")).await;
+    let (callback, cookies) = authorize_started(&h, start, &fresh, "password-added");
+    let hash = h.db.state.passwords.hash(PASSWORD.into()).await.unwrap();
+    h.db.client.execute("UPDATE users SET password_hash=$1 WHERE id='u1'", &[&hash]).await.unwrap();
+    assert_eq!(send(&h.app, "GET", &callback, &cookies, None).await.location.as_deref(), Some(oidc::LINK_FAILED));
+    assert_eq!(audit_rows(&h.db.client, "account:oauth-link").await.len(), 1);
+    assert_eq!(h.db.client.query_one("SELECT count(*) FROM oauth_accounts", &[]).await.unwrap().get::<_, i64>(0), 2);
+}
+
+async fn wait_for_blocker(db: &TestDb, pid: i32) -> i32 {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            if let Some(row) = db.client.query_opt(
+                "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) LIMIT 1",
+                &[&pid],
+            ).await.unwrap() {
+                return row.get(0);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("expected PostgreSQL row-lock wait")
+}
+
+fn spawn_callback(h: &Harness, callback: String, cookies: String) -> tokio::task::JoinHandle<Reply> {
+    let app = h.app.clone();
+    tokio::spawn(async move { send(&app, "GET", &callback, &cookies, None).await })
+}
+
+async fn assert_no_link(h: &Harness) {
+    assert!(audit_rows(&h.db.client, "account:oauth-link").await.is_empty());
+    assert_eq!(h.db.client.query_one("SELECT count(*) FROM oauth_accounts", &[]).await.unwrap().get::<_, i64>(0), 0);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn linking_refuses_provider_update_toggle_and_delete_while_the_row_is_locked() {
+    for modification in [
+        "UPDATE oauth_providers SET name='Updated' WHERE id='kc'",
+        "UPDATE oauth_providers SET enabled=false WHERE id='kc'",
+        "DELETE FROM oauth_providers WHERE id='kc'",
+    ] {
+        let h = harness().await;
+        let session = password_user(&h, UserRow::default()).await;
+        let (callback, cookies) = authorize(&h, "account.startLink", &session, "contended").await;
+        let mut writer = h.db.state.db.get().await.unwrap();
+        let tx = writer.transaction().await.unwrap();
+        tx.execute(modification, &[]).await.unwrap();
+        let refused = tokio::time::timeout(WAIT, send(&h.app, "GET", &callback, &cookies, None))
+            .await.expect("linking must finish while the provider writer still holds its lock");
+        assert_eq!(refused.location.as_deref(), Some(oidc::LINK_FAILED), "{modification}");
+        tx.rollback().await.unwrap();
+        assert_no_link(&h).await;
+
+        let (callback, cookies) = authorize(&h, "account.startLink", &session, "uncontended").await;
+        assert_eq!(send(&h.app, "GET", &callback, &cookies, None).await.location.as_deref(), Some(LINKED));
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn linking_rechecks_user_deletion_and_session_changes_after_waiting_for_the_user() {
+    for modification in [
+        "DELETE FROM users WHERE id='u1'",
+        "UPDATE users SET password_hash='changed', session_version=session_version+1 WHERE id='u1'",
+        "UPDATE users SET session_version=session_version+1 WHERE id='u1'",
+    ] {
+        let h = harness().await;
+        let session = password_user(&h, UserRow::default()).await;
+        let (callback, cookies) = authorize(&h, "account.startLink", &session, "user-change").await;
+        let mut writer = h.db.state.db.get().await.unwrap();
+        let tx = writer.transaction().await.unwrap();
+        tx.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+        let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+
+        let linking = spawn_callback(&h, callback, cookies);
+        wait_for_blocker(&h.db, pid).await;
+        tx.execute(modification, &[]).await.unwrap();
+        tx.commit().await.unwrap();
+        let reply = tokio::time::timeout(WAIT, linking).await.unwrap().unwrap();
+        assert_eq!(reply.location.as_deref(), Some(oidc::LINK_FAILED), "{modification}");
+        assert_no_link(&h).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn writers_wait_for_a_link_that_already_holds_the_user_and_provider() {
+    for modification in [
+        "UPDATE oauth_providers SET name='Updated' WHERE id='kc'",
+        "UPDATE oauth_providers SET enabled=false WHERE id='kc'",
+        "DELETE FROM oauth_providers WHERE id='kc'",
+        "DELETE FROM users WHERE id='u1'",
+        "UPDATE users SET password_hash='reset', session_version=session_version+1 WHERE id='u1'",
+    ] {
+        let h = harness().await;
+        let session = password_user(&h, UserRow::default()).await;
+        h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'existing', 'u1')", &[]).await.unwrap();
+        let (callback, cookies) = authorize(&h, "account.startLink", &session, "existing").await;
+        let mut locker = h.db.state.db.get().await.unwrap();
+        let tx = locker.transaction().await.unwrap();
+        tx.query_one("SELECT subject FROM oauth_accounts WHERE provider_id='kc' AND subject='existing' FOR UPDATE", &[]).await.unwrap();
+        let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        let linking = spawn_callback(&h, callback, cookies);
+        let linking_pid = wait_for_blocker(&h.db, pid).await;
+
+        let state = h.db.state.clone();
+        let writer = tokio::spawn(async move {
+            let client = state.db.get().await.unwrap();
+            client.execute(modification, &[]).await.unwrap()
+        });
+        wait_for_blocker(&h.db, linking_pid).await;
+        tx.commit().await.unwrap();
+        let reply = tokio::time::timeout(WAIT, linking).await.unwrap().unwrap();
+        assert_eq!(reply.location.as_deref(), Some(LINKED), "{modification}");
+        assert_eq!(tokio::time::timeout(WAIT, writer).await.unwrap().unwrap(), 1, "{modification}");
+        assert!(audit_rows(&h.db.client, "account:oauth-link").await.is_empty(), "an existing link only updates metadata");
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn link_and_unlink_serialize_in_both_orders() {
+    for link_first in [false, true] {
+        let h = harness().await;
+        let session = password_user(&h, UserRow::default()).await;
+        h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'first', 'u1')", &[]).await.unwrap();
+        let (callback, cookies) = authorize(&h, "account.startLink", &session, "first").await;
+
+        let mut locker = h.db.state.db.get().await.unwrap();
+        let tx = locker.transaction().await.unwrap();
+        let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        if link_first {
+            tx.query_one("SELECT subject FROM oauth_accounts WHERE provider_id='kc' AND subject='first' FOR UPDATE", &[]).await.unwrap();
+        } else {
+            tx.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+        }
+        let linking = spawn_callback(&h, callback, cookies);
+        let linking_pid = wait_for_blocker(&h.db, pid).await;
+        let unlinking = if link_first {
+            let app = h.app.clone();
+            let session = session.clone();
+            let unlinking = tokio::spawn(async move {
+                send(&app, "POST", "/api/ui/v1/forms/account.unlink", &session, Some("providerId=kc")).await
+            });
+            wait_for_blocker(&h.db, linking_pid).await;
+            Some(unlinking)
+        } else {
+            tx.execute("DELETE FROM oauth_accounts WHERE provider_id='kc' AND user_id='u1'", &[]).await.unwrap();
+            None
+        };
+        tx.commit().await.unwrap();
+        assert_eq!(tokio::time::timeout(WAIT, linking).await.unwrap().unwrap().location.as_deref(), Some(LINKED));
+        if let Some(unlinking) = unlinking {
+            assert_eq!(tokio::time::timeout(WAIT, unlinking).await.unwrap().unwrap().status, StatusCode::OK);
+        }
+        let remaining = h.db.client.query_one("SELECT count(*) FROM oauth_accounts", &[]).await.unwrap().get::<_, i64>(0);
+        assert_eq!(remaining, i64::from(!link_first));
+        assert_eq!(audit_rows(&h.db.client, "account:oauth-link").await.len(), usize::from(!link_first));
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn linking_and_ordinary_sign_in_can_share_the_provider_lock() {
+    for link_first in [false, true] {
+        let h = harness().await;
+        let session = password_user(&h, UserRow::default()).await;
+        h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'existing', 'u1')", &[]).await.unwrap();
+        let (link_path, link_cookies) = authorize(&h, "account.startLink", &session, "existing").await;
+        let (sign_in_path, sign_in_cookies) = authorize(&h, "login.oauthSignIn", "", "existing").await;
+
+        let mut locker = h.db.state.db.get().await.unwrap();
+        let tx = locker.transaction().await.unwrap();
+        tx.query_one("SELECT subject FROM oauth_accounts WHERE provider_id='kc' AND subject='existing' FOR UPDATE", &[]).await.unwrap();
+        let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        let (first, second_callback) = if link_first {
+            (spawn_callback(&h, link_path, link_cookies), (sign_in_path, sign_in_cookies))
+        } else {
+            (spawn_callback(&h, sign_in_path, sign_in_cookies), (link_path, link_cookies))
+        };
+        let first_pid = wait_for_blocker(&h.db, pid).await;
+
+        let (callback, cookies) = authorize(&h, "login.oauthSignIn", "", "new").await;
+        let reply = tokio::time::timeout(WAIT, send(&h.app, "GET", &callback, &cookies, None)).await.unwrap();
+        assert_eq!(reply.location.as_deref(), Some("/login?pending=1"));
+
+        let second = spawn_callback(&h, second_callback.0, second_callback.1);
+        // Both can reach the account write while the provider row is shared.
+        wait_for_blocker(&h.db, first_pid).await;
+
+        tx.commit().await.unwrap();
+        let first = tokio::time::timeout(WAIT, first).await.unwrap().unwrap();
+        let second = tokio::time::timeout(WAIT, second).await.unwrap().unwrap();
+        let (link, sign_in) = if link_first { (first, second) } else { (second, first) };
+        assert_eq!(link.location.as_deref(), Some(LINKED));
+        assert_eq!(sign_in.location.as_deref(), Some("/"));
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn concurrent_linking_of_one_subject_keeps_one_owner_and_audit() {
+    let h = harness().await;
+    let first = password_user(&h, UserRow::default()).await;
+    let second = password_user(&h, UserRow { id: "other", email: "other@example.test", ..Default::default() }).await;
+    let (first_callback, first_cookies) = authorize(&h, "account.startLink", &first, "same").await;
+    let (second_callback, second_cookies) = authorize(&h, "account.startLink", &second, "same").await;
+    let first = spawn_callback(&h, first_callback, first_cookies);
+    let second = spawn_callback(&h, second_callback, second_cookies);
+    let (first, second) = tokio::time::timeout(WAIT, async { tokio::join!(first, second) }).await.unwrap();
+    let locations = [first.unwrap().location.unwrap(), second.unwrap().location.unwrap()];
+    assert!(locations.iter().any(|location| location == LINKED));
+    assert!(locations.iter().any(|location| location == oidc::LINK_TAKEN));
+    let owner: String = h.db.client.query_one("SELECT user_id FROM oauth_accounts WHERE subject='same'", &[]).await.unwrap().get(0);
+    let audits = audit_rows(&h.db.client, "account:oauth-link").await;
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0].get::<_, String>("actor_id"), owner);
+    assert_eq!(owner == "u1", locations[0] == LINKED);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn provider_contention_releases_link_user_lock_for_queued_deletion() {
+    let h = harness().await;
+    let session = password_user(&h, UserRow { role: "admin", ..Default::default() }).await;
+    insert_user(&h.db.client, UserRow { id: "a", email: "a@example.test", role: "admin", ..Default::default() }, None).await;
+    let (callback, cookies) = authorize(&h, "account.startLink", &session, "three-party").await;
+
+    // Queue linking for the user row first, then queue deletion in the order used by lock_with_admins.
+    let mut gate = h.db.state.db.get().await.unwrap();
+    let waiting = gate.transaction().await.unwrap();
+    waiting.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+    let gate_pid = waiting.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let linking = spawn_callback(&h, callback, cookies);
+    let linking_pid = wait_for_blocker(&h.db, gate_pid).await;
+
+    let state = h.db.state.clone();
+    let (ready, deletion_pid) = tokio::sync::oneshot::channel();
+    let delete_user = tokio::spawn(async move {
+        let mut deletion = state.db.get().await.unwrap();
+        let delete_user = deletion.transaction().await.unwrap();
+        delete_user.query_one("SELECT id FROM users WHERE id='a' FOR UPDATE", &[]).await.unwrap();
+        ready.send(delete_user.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0)).unwrap();
+        delete_user.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+        delete_user.execute("DELETE FROM users WHERE id='u1'", &[]).await.unwrap();
+        delete_user.commit().await.unwrap();
+    });
+    let deletion_pid = tokio::time::timeout(WAIT, deletion_pid).await.unwrap().unwrap();
+    assert_eq!(wait_for_blocker(&h.db, linking_pid).await, deletion_pid);
+
+    let state = h.db.state.clone();
+    let provider = tokio::spawn(async move {
+        let mut writer = state.db.get().await.unwrap();
+        let provider = writer.transaction().await.unwrap();
+        provider.query_one("SELECT id FROM oauth_providers WHERE id='kc' FOR UPDATE", &[]).await.unwrap();
+        provider.execute("UPDATE oauth_providers SET name='Updated', actor_id='a' WHERE id='kc'", &[]).await.unwrap();
+        provider.commit().await.unwrap();
+    });
+    wait_for_blocker(&h.db, deletion_pid).await;
+
+    waiting.commit().await.unwrap();
+    let reply = tokio::time::timeout(WAIT, linking).await.unwrap().unwrap();
+    assert_eq!(reply.location.as_deref(), Some(oidc::LINK_FAILED));
+    tokio::time::timeout(WAIT, delete_user).await.unwrap().unwrap();
+    tokio::time::timeout(WAIT, provider).await.unwrap().unwrap();
+    assert_no_link(&h).await;
 }
 
 #[tokio::test]
@@ -507,8 +989,7 @@ async fn oauth_sign_in_follows_the_role_policy_and_the_users_own_enrollment() {
 
 async fn issuer_change_during_exchange_is_refused(link: bool) {
     let h = harness().await;
-    if link { insert_user(&h.db.client, UserRow::default(), Some("hash")).await; }
-    let session = if link { session_cookie("u1") } else { String::new() };
+    let session = if link { password_user(&h, UserRow::default()).await } else { String::new() };
     let (callback, cookie) = authorize(&h, if link { "account.startLink" } else { "login.oauthSignIn" }, &session, "old-subject").await;
     let entered = Arc::new(tokio::sync::Notify::new());
     let resume = Arc::new(tokio::sync::Notify::new());

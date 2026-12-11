@@ -129,3 +129,12 @@
 .restoreTxt {
   overflow-wrap: anywhere;
 }
+
+/* A wide fact's second line (as backups' 「삭제」 fact). */
+.factQualifier {
+  display: block;
+  margin-block-start: var(--sp-0-5);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}

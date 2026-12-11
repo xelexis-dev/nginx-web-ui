@@ -47,6 +47,8 @@ pub struct SessionPrincipal {
     /// enrollment that accepted a code, or `account.verifyTwoFactor`. An OAuth sign-in never sets
     /// it — the provider's login is not this app's factor.
     pub mfa_verified: bool,
+    /// Original sign-in time in Unix seconds, absent on legacy cookies.
+    pub signed_in_at: Option<i64>,
     /// The cookie's `exp` (unix seconds).
     pub expires_at: i64,
 }
@@ -304,6 +306,7 @@ pub async fn authenticate_session(state: &AppState, headers: &HeaderMap, ctx: &R
         requires_2fa: requires_two_factor(policy, external, totp_enabled),
         // Absent (older cookies) is unproven: under a requiring policy such a session is asked once.
         mfa_verified: claims.get("mfaVerified").and_then(Value::as_bool).unwrap_or(false),
+        signed_in_at: claims.get(session::SIGNED_IN_AT_CLAIM).and_then(Value::as_i64),
         expires_at: claims.get("exp").and_then(Value::as_f64).map(|e| e as i64).unwrap_or(now),
     }))
 }
@@ -537,7 +540,7 @@ mod tests {
     fn two_factor_enrollment_is_required_only_when_policy_says_so_and_not_enrolled() {
         let p = |requires_2fa, totp_enabled| SessionPrincipal {
             user_id: "u".into(), email: None, name: None, role: Role::Viewer, session_version: 0,
-            totp_enabled, requires_2fa, mfa_verified: false, expires_at: 0,
+            totp_enabled, requires_2fa, mfa_verified: false, signed_in_at: None, expires_at: 0,
         };
         assert!(p(true, false).must_enroll_2fa());
         assert!(!p(true, true).must_enroll_2fa());
@@ -548,7 +551,7 @@ mod tests {
     fn verification_is_required_only_when_policy_says_so_enrolled_and_unproven() {
         let p = |requires_2fa, totp_enabled, mfa_verified| SessionPrincipal {
             user_id: "u".into(), email: None, name: None, role: Role::Viewer, session_version: 0,
-            totp_enabled, requires_2fa, mfa_verified, expires_at: 0,
+            totp_enabled, requires_2fa, mfa_verified, signed_in_at: None, expires_at: 0,
         };
         assert!(p(true, true, false).must_verify_2fa());
         assert!(!p(true, true, true).must_verify_2fa());

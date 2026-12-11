@@ -387,6 +387,24 @@ it("shows the shared ACME account as a wide fact and hides it for older or impor
   expect(textOf(render({ acmeAccount: account, source: "manual" })).includes("ACME 계정")).toBe(false);
 });
 
+it("a linked certificate says why 「삭제」 is missing in a wide fact, only where a delete would be (A-27)", () => {
+  const actions = <p data-slot="actions" />;
+  const linked = [{ id: "s1", serverName: "a.example.com", listen: 80 }, { id: "s2", serverName: "b.example.com", listen: 443 }];
+  const text = textOf(render({ linkedServers: linked }, { actions }));
+  expect(text).toContain("삭제할 수 없음");
+  expect(text).toContain("연결된 서버 2개에서 이 인증서를 빼야 합니다.");
+  // no write path, nothing linked, or a held issued certificate (hold actions, no delete): no fact
+  expect(textOf(render({ linkedServers: linked })).includes("삭제할 수 없음")).toBe(false);
+  expect(textOf(render({ linkedServers: [] }, { actions })).includes("삭제할 수 없음")).toBe(false);
+  expect(textOf(render({ linkedServers: linked }, { actions, restore: { holds: [] } as never })).includes("삭제할 수 없음")).toBe(false);
+});
+
+it("the status tag does not describe the page's own refresh (A-27)", () => {
+  const text = textOf(render({ status: "issuing" }));
+  expect(text).toContain("발급 중");
+  expect(text).not.toContain("자동 새로고침");
+});
+
 it("uses the issued warning and retains the DNS error and remedy", () => {
   const tree = render({ status: "issued", dnsCheckStopped: true, lastError: "이 서버의 DNS에서 주소를 찾지 못했습니다." });
   expect(collect(tree, (el) => "role" in el.props && el.props.role === "status"

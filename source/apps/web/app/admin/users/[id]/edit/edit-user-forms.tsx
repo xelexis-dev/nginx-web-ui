@@ -3,10 +3,8 @@ import { Card, CardFoot, FormStack, formFieldsClassName } from "@repo/ui";
 import resourceStyles from "@/components/resource-layout.module.css";
 import { FormErrors } from "@/components/form-errors";
 import { useActionState, useRef, useState } from "react";
-import Link from "next/link";
 import {
   TextInput,
-  buttonClassName,
   Button,
   Select,
   Field,
@@ -28,13 +26,10 @@ const ROLE_OPTIONS: Role[] = ["admin", "editor", "viewer"];
  */
 export function EditUserForms({
   id,
-  email,
   currentRole,
   hasPassword,
 }: {
   id: string;
-  /** OAuth 로만 만들어진 계정은 이메일이 없다. */
-  email: string | null;
   currentRole: Role;
   /** false 면 비밀번호 재설정 폼을 아예 렌더하지 않는다 — 그 계정에 비밀번호를
    *  만들어 주면 "로그인 문은 공급자 하나뿐"이라는 설계가 깨진다. 서버 액션에도
@@ -70,9 +65,10 @@ export function EditUserForms({
                 <Button
                   type="submit"
                   variant="secondary"
-                  disabled={rolePending}
+                  pending={rolePending}
+                  pendingLabel="저장 중…"
                 >
-                  {rolePending ? "저장 중..." : "역할 저장"}
+                  역할 저장
                 </Button>
               </CardFoot>
             }
@@ -139,14 +135,15 @@ export function EditUserForms({
                   <Button
                     type="submit"
                     variant="secondary"
-                    disabled={passwordPending}
+                    pending={passwordPending}
+                    pendingLabel="저장 중…"
                   >
-                    {passwordPending ? "저장 중..." : "비밀번호 재설정"}
+                    비밀번호 재설정
                   </Button>
                 </CardFoot>
               }
               id="admin-user-edit-1"
-              title={<>{email ?? "이 사용자"} 비밀번호 재설정</>}
+              title={<>비밀번호 재설정</>}
               description="비밀번호를 재설정하면 이 사용자의 API 토큰도 모두 폐기됩니다."
               errorCount={
                 Object.values({
@@ -159,8 +156,9 @@ export function EditUserForms({
                 <input type="hidden" name="id" value={id} />
 
                 <Field
-                  label="새 비밀번호 (8자 이상, 영문·숫자 포함)"
+                  label="새 비밀번호"
                   htmlFor="edit-user-password"
+                  hint="8자 이상, 영문·숫자 포함"
                   error={passwordState.fieldErrors?.password}
                 >
                   <TextInput
@@ -203,15 +201,6 @@ export function EditUserForms({
           </FormStack>
         </form>
       ) : null}
-
-      <div>
-        <Link
-          href={`/admin/users/${id}`}
-          className={buttonClassName({ variant: "secondary" })}
-        >
-          취소
-        </Link>
-      </div>
     </FormStack>
   );
 }

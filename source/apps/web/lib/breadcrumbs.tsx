@@ -74,6 +74,10 @@ export const breadcrumbRoutes = {
   "/account/linked-logins": {
     items: [["설정", null], ["계정", "/account"], ["연결된 로그인", "/account/linked-logins"]],
   },
+  "/account/linked-logins/new": {
+    items: [["설정", null], ["계정", "/account"], ["연결된 로그인", "/account/linked-logins"]],
+    action: "새로 만들기",
+  },
   "/account/passkeys/[id]/edit": {
     items: [
       ["설정", null],
@@ -166,6 +170,8 @@ export const breadcrumbRoutes = {
       ["구성", null],
       ["인증서", "/certificates"],
     ],
+    name: "certificate",
+    source: "/certificates/[id]",
     action: "교체",
   },
   "/certificates/import": {
@@ -259,6 +265,13 @@ export const breadcrumbRoutes = {
     ],
     action: "새로 만들기",
   },
+  "/reverse-proxy/new/choose": {
+    items: [
+      ["구성", null],
+      ["리버스 프록시", "/reverse-proxy"],
+    ],
+    action: "새로 만들기",
+  },
   "/reverse-proxy": {
     items: [
       ["구성", null],
@@ -269,7 +282,7 @@ export const breadcrumbRoutes = {
     items: [
       ["구성", null],
       ["리버스 프록시", "/reverse-proxy"],
-      ["템플릿", "/reverse-proxy/templates"],
+      ["템플릿 선택", "/reverse-proxy/templates"],
     ],
   },
   "/reverse-proxy/upstreams/[id]/edit": {
@@ -342,7 +355,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["알림 메일", "/admin/notifications/mail"],
+      ["메일", "/admin/notifications/mail"],
     ],
     name: "mail",
     source: "/api/ui/v1/admin/notifications/mail/[id]",
@@ -352,7 +365,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["알림 메일", "/admin/notifications/mail"],
+      ["메일", "/admin/notifications/mail"],
     ],
     name: "mail",
     source: "/api/ui/v1/admin/notifications/mail/[id]",
@@ -362,7 +375,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["알림 메일", "/admin/notifications/mail"],
+      ["메일", "/admin/notifications/mail"],
     ],
     action: "새로 만들기",
   },
@@ -370,7 +383,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["알림 메일", "/admin/notifications/mail"],
+      ["메일", "/admin/notifications/mail"],
     ],
   },
   "/admin/notifications/webhooks/[id]/edit": {
@@ -412,7 +425,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["OAuth/OIDC", "/admin/oauth"],
+      ["OAuth 로그인", "/admin/oauth"],
     ],
     name: "provider",
     source: "/api/ui/v1/admin/oauth/[id]",
@@ -422,7 +435,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["OAuth/OIDC", "/admin/oauth"],
+      ["OAuth 로그인", "/admin/oauth"],
     ],
     name: "provider",
     source: "/api/ui/v1/admin/oauth/[id]",
@@ -432,7 +445,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["OAuth/OIDC", "/admin/oauth"],
+      ["OAuth 로그인", "/admin/oauth"],
     ],
     action: "새로 만들기",
   },
@@ -440,7 +453,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["OAuth/OIDC", "/admin/oauth"],
+      ["OAuth 로그인", "/admin/oauth"],
     ],
   },
   "/admin": {
@@ -460,7 +473,7 @@ export const breadcrumbRoutes = {
   "/admin/backups/settings": { items: BACKUP_CRUMBS, action: "자동 백업 설정" },
   "/admin/backups/restore": { items: BACKUP_CRUMBS, action: "복원 방법" },
   "/admin/backups/keys": { items: KEY_CRUMBS },
-  "/admin/backups/keys/new": { items: KEY_CRUMBS, action: "새 키 만들기" },
+  "/admin/backups/keys/new": { items: KEY_CRUMBS, action: "새 키" },
   "/admin/backups/keys/[id]": { items: KEY_CRUMBS },
   "/admin/backups/keys/[id]/export": { items: KEY_CRUMBS, action: "내보내기" },
   "/admin/backups/keys/[id]/retire": { items: KEY_CRUMBS, action: "폐기" },
@@ -489,7 +502,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["일반 설정", "/admin/settings/general"],
+      ["일반", "/admin/settings/general"],
     ],
   },
   "/admin/settings/smtp": {
@@ -510,7 +523,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["서버 액세스 토큰", "/admin/tokens"],
+      ["서버 토큰", "/admin/tokens"],
     ],
     name: "token",
     source: "/api/ui/v1/admin/tokens/[id]",
@@ -520,7 +533,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["서버 액세스 토큰", "/admin/tokens"],
+      ["서버 토큰", "/admin/tokens"],
     ],
     action: "새로 만들기",
   },
@@ -528,7 +541,7 @@ export const breadcrumbRoutes = {
     items: [
       ["설정", null],
       ["관리자", "/admin/settings/general"],
-      ["서버 액세스 토큰", "/admin/tokens"],
+      ["서버 토큰", "/admin/tokens"],
     ],
   },
   "/admin/users/[id]/edit": {
@@ -589,6 +602,8 @@ export const breadcrumbRoutes = {
   },
   "/nodes/[id]/certificates/[cid]/replace": {
     items: [["인증서", "/nodes/[id]/certificates"]],
+    name: "certificate",
+    source: "/nodes/[id]/certificates/[cid]/replace",
     action: "교체",
   },
   "/nodes/[id]/certificates/import": {
@@ -604,7 +619,7 @@ export const breadcrumbRoutes = {
   },
   "/nodes/[id]/edit": {
     items: [],
-    action: "수정",
+    action: "연결 설정",
   },
   "/nodes/[id]/history/[sid]": {
     items: [["적용 이력", "/nodes/[id]/history"]],
@@ -719,7 +734,8 @@ function nameFrom(kind: Name, value: unknown): ReactNode {
       return text(field(value, "upstream.name"));
     case "stream": {
       const listen = field(value, "stream.listen");
-      return typeof listen === "number" ? `listen ${listen}` : undefined;
+      const protocol = text(field(value, "stream.protocol"));
+      return typeof listen === "number" && protocol ? `${listen}/${protocol.toUpperCase()}` : undefined;
     }
     case "certificate":
       return [
@@ -732,18 +748,10 @@ function nameFrom(kind: Name, value: unknown): ReactNode {
       ]
         .map((path) => text(field(value, path)))
         .find(Boolean);
-    case "history": {
-      const label = text(field(value, "snapshot.label"));
-      const iso = text(field(value, "iso"));
-      return (
-        label ??
-        (iso && Number.isFinite(Date.parse(iso)) ? (
-          <Time value={iso} label="none" />
-        ) : undefined)
-      );
-    }
+    case "history":
     case "backup": {
-      const iso = text(field(value, "createdAt"));
+      // Snapshots and backups are named by their time (DESIGN.md §1.3 «Snapshot names»).
+      const iso = text(field(value, kind === "history" ? "iso" : "createdAt"));
       return iso && Number.isFinite(Date.parse(iso)) ? <Time value={iso} label="none" /> : undefined;
     }
     case "audit":
@@ -818,7 +826,7 @@ export async function renderBreadcrumbs(
     if (resource)
       items.push({
         label: resource,
-        href: expand(pattern.replace(/\/(?:edit|\[action\])$/, ""), params),
+        href: expand(pattern.replace(/\/(?:edit|replace|\[action\])$/, ""), params),
       });
   }
   if (route.name === "backup" && !resource) {

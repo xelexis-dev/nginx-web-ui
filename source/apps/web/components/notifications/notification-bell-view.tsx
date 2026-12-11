@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { EmptyState, Icon, StatusBadge, StatusDot, IconButton } from "@repo/ui";
+import { EmptyState, Icon, StatusDot, IconButton } from "@repo/ui";
 import { Time } from "@/components/time/time";
 import type { NotificationSeverity } from "@/lib/notification-presentation";
 import styles from "./notification-bell.module.css";
@@ -74,9 +74,7 @@ export function NotificationBellView({
       >
         <Icon name="bell" size={16} />
         {unread > 0 ? (
-          <StatusBadge tone="error" variant="solid" size="sm" dot={false} aria-hidden="true">
-            {unread > 99 ? "99+" : unread}
-          </StatusBadge>
+          <span aria-hidden="true">{unread > 99 ? "99+" : unread}</span>
         ) : null}
       </IconButton>
       {open ? (

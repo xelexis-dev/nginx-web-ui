@@ -124,8 +124,8 @@ const pages = {
   oauth: ["/admin/oauth", "OAuth 로그인"],
   provider: ["/admin/oauth/company", "회사 로그인"],
   providerEdit: ["/admin/oauth/company/edit", "공급자 수정"],
-  providerNew: ["/admin/oauth/new", "공급자 추가"],
-  tokens: ["/admin/tokens", "서버 액세스 토큰"],
+  providerNew: ["/admin/oauth/new", "새 공급자"],
+  tokens: ["/admin/tokens", "서버 토큰"],
   token: ["/admin/tokens/gateway", "서버 토큰 상세"],
   tokenNew: ["/admin/tokens/new", "새 서버 토큰"],
   secrets: ["/admin/secrets", "저장된 비밀값"],
@@ -137,9 +137,9 @@ const pages = {
   webhook: ["/admin/notifications/webhooks/operations", "운영 알림"],
   webhookEdit: [
     "/admin/notifications/webhooks/operations/edit",
-    "webhook 수정",
+    "Webhook 수정",
   ],
-  webhookNew: ["/admin/notifications/webhooks/new", "새 webhook"],
+  webhookNew: ["/admin/notifications/webhooks/new", "새 Webhook"],
   general: ["/admin/settings/general", "일반"],
   smtp: ["/admin/settings/smtp", "SMTP 설정"],
 } as const;
@@ -238,7 +238,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
       return (
         <ProviderDetailView
           provider={provider}
-          deleteForm={<ProviderDetailActions id={provider.id} targetName={provider.name} />}
+          deleteForm={<ProviderDetailActions id={provider.id} targetName={provider.name} linkedUsers={provider.linkedUsers} />}
         />
       );
     case "secrets":
@@ -310,7 +310,6 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
       {kind === "userEdit" && (
         <EditUserForms
           id={user.id}
-          email={user.email}
           currentRole={user.role}
           hasPassword
         />
@@ -351,6 +350,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
       )}
       {kind === "tokenNew" && (
         <TokenForm
+          hasPassword
           kind="server"
           scopes={["node:pair"]}
           action={{ id: "admin.tokens.issue", args: [] }}
@@ -424,6 +424,8 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
               기본값은 모두 <strong>해제</strong>이며, 강제로 바꾸면 해당 역할
               사용자는 다음 로그인 시 2FA 등록(계정 → 2FA)을 마쳐야 합니다.
             </>
+          ) : kind === "userEdit" ? (
+            user.email
           ) : kind === "providerEdit" ? (
             provider.name
           ) : kind === "recipientEdit" ? (

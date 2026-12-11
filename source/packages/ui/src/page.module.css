@@ -39,7 +39,7 @@
   color: var(--text-1);
   letter-spacing: var(--ls-tight);
   font-size: var(--fs-2xl);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-2xl);
   overflow-wrap: anywhere;
 }
@@ -79,7 +79,7 @@
   color: var(--text-1);
   letter-spacing: var(--ls-snug);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-lg);
 }
 .surfaceBody {
@@ -109,14 +109,14 @@
   margin: 0;
   color: var(--text-1);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-md);
 }
 .emptyText {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-sm);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   line-height: var(--lh-sm);
 }
 .emptyAction {

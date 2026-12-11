@@ -157,7 +157,7 @@ const scenes = {
   "user-detail": ["/admin/users/user-1", "사용자"],
   "user-self": ["/admin/users/user-1", "사용자"],
   pending: ["/admin/pending", "승인 대기"],
-  "oauth-new": ["/admin/oauth/new", "공급자 추가"],
+  "oauth-new": ["/admin/oauth/new", "새 공급자"],
   "oauth-edit": ["/admin/oauth/oidc-1/edit", "공급자 수정"],
   "oauth-list": ["/admin/oauth", "OAuth 로그인"],
   "oauth-detail": ["/admin/oauth/oidc-1", "회사 로그인"],
@@ -169,12 +169,12 @@ const scenes = {
   "mail-edit": ["/admin/notifications/mail/mail-1/edit", "수신처 수정"],
   "mail-list": ["/admin/notifications/mail", "메일"],
   "mail-detail": ["/admin/notifications/mail/mail-1", "운영팀"],
-  "webhook-new": ["/admin/notifications/webhooks/new", "새 webhook"],
-  "webhook-edit": ["/admin/notifications/webhooks/hook-1/edit", "webhook 수정"],
+  "webhook-new": ["/admin/notifications/webhooks/new", "새 Webhook"],
+  "webhook-edit": ["/admin/notifications/webhooks/hook-1/edit", "Webhook 수정"],
   "webhook-list": ["/admin/notifications/webhooks", "Webhook"],
   "webhook-detail": ["/admin/notifications/webhooks/hook-1", "운영 알림"],
   "server-token-new": ["/admin/tokens/new", "새 서버 토큰"],
-  "server-token-list": ["/admin/tokens", "서버 액세스 토큰"],
+  "server-token-list": ["/admin/tokens", "서버 토큰"],
   "server-token-detail": ["/admin/tokens/token-1", "운영 도구"],
   "user-token-new": ["/account/tokens/new", "새 액세스 토큰"],
   "viewer-token-new": ["/account/tokens/new", "새 액세스 토큰"],
@@ -206,7 +206,7 @@ const explanations: Partial<Record<Kind, React.ReactNode>> = {
 function AdminPage({ kind }: { kind: Kind }) {
   const header = (children: React.ReactNode) => (
     <section className={layout.page}>
-      <PageHeader title={scenes[kind][1]} />
+      <PageHeader title={scenes[kind][1]} description={kind === "user-edit" || kind === "user-oauth-edit" ? user.email : undefined} />
       {explanations[kind] &&
       ![
         "user-new",
@@ -231,7 +231,6 @@ function AdminPage({ kind }: { kind: Kind }) {
     return header(
       <EditUserForms
         id={user.id}
-        email={user.email}
         currentRole={user.role}
         hasPassword={kind !== "user-oauth-edit"}
       />,
@@ -304,7 +303,7 @@ function AdminPage({ kind }: { kind: Kind }) {
             <AdminUserResultNotice
               message={[
                 kind !== "user-passkeys-removed"
-                  ? "2FA를 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다."
+                  ? "2단계 인증을 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다."
                   : null,
                 kind !== "user-2fa-success"
                   ? adminPasskeyRemovedMessage(isSelf)
@@ -418,7 +417,7 @@ function AdminPage({ kind }: { kind: Kind }) {
     return (
       <ProviderDetailView
         provider={provider}
-        deleteForm={<ProviderDetailActions id={provider.id} targetName={provider.name} />}
+        deleteForm={<ProviderDetailActions id={provider.id} targetName={provider.name} linkedUsers={provider.linkedUsers} />}
       />
     );
   if (kind === "general")
@@ -529,6 +528,7 @@ function AdminPage({ kind }: { kind: Kind }) {
   if (kind.endsWith("token-new"))
     return header(
       <TokenForm
+        hasPassword
         kind={server ? "server" : "user"}
         scopes={
           server
@@ -692,7 +692,7 @@ function tokenRevokeStory(server: boolean): Story {
       await userEvent.click(trigger);
       await userEvent.click(panel.getByRole("button", { name: "토큰 해지" }));
       try {
-        await expect(await panel.findByRole("button", { name: "해지하는 중..." })).toBeDisabled();
+        await expect(await panel.findByRole("button", { name: "해지 중…" })).toBeDisabled();
         await expect(panel.getByRole("button", { name: "취소" })).toBeDisabled();
         await expect(panel.getByRole("button", { name: "닫기" })).toBeDisabled();
         await expect(revoke).toHaveBeenCalledTimes(1);
@@ -722,7 +722,7 @@ export const UserTwoFactorSuccess: Story = {
 };
 const openReset: NonNullable<Story["play"]> = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  await userEvent.click(canvas.getByRole("button", { name: "2FA 초기화" }));
+  await userEvent.click(canvas.getByRole("button", { name: "2단계 인증 초기화" }));
   await expect(canvas.getByRole("dialog")).toBeVisible();
   await expect(canvas.getByLabelText("현재 비밀번호")).toBeVisible();
 };
@@ -757,7 +757,7 @@ const errorReset = (
         "preview-password",
       );
       await userEvent.click(
-        within(dialog).getByRole("button", { name: "2FA 초기화" }),
+        within(dialog).getByRole("button", { name: "2단계 인증 초기화" }),
       );
       await expect(within(dialog).getByText(message)).toBeVisible();
     } finally {

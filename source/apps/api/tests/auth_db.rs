@@ -244,6 +244,7 @@ async fn login_success_derives_requires_2fa_from_the_role_policy() {
     assert_eq!((user.id.as_str(), user.role, user.session_version, user.totp_enabled, user.requires_2fa), ("u1", Role::Editor, 5, false, true));
     let mut claims = user.session_claims();
     let auth_time = claims.remove("authTime").unwrap().as_i64().unwrap();
+    assert_eq!(claims.remove("signedInAt"), Some(json!(auth_time)));
     assert!((auth_time - principal::now_unix_ms() / 1000).abs() <= 2);
     assert_eq!(serde_json::Value::Object(claims), json!({"sub": "u1", "id": "u1", "email": "u1@example.test", "role": "editor", "sv": 5, "totpEnabled": false, "requires2fa": true, "mfaVerified": false}));
     let LoginOutcome::Success(admin) = login::authorize(&db.state, creds("adm@example.test", PASSWORD), principal::now_unix_ms()).await.unwrap() else {

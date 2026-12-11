@@ -29,7 +29,7 @@ pub fn render_config(config: &RuntimeConfig, data: &ConfigSnapshotData, certific
 pub fn render_with_refs(config: &RuntimeConfig, data: &ConfigSnapshotData, certificates: &[crate::control::model::CertificateRef]) -> RenderOutcome {
     let runtime_dns = crate::dns_guard::status(config);
     crate::control::model_render::render_with_context(config, data, certificates, &crate::control::model_render::RenderContext {
-        runtime_dns: &runtime_dns, resolve: &super::internal_targets::system_resolve,
+        runtime_dns: &runtime_dns, target_lookup: super::internal_targets::TargetLookup::Static(&super::internal_targets::system_resolve),
         is_local_addr: &super::internal_targets::is_local_addr,
     })
 }
@@ -65,6 +65,13 @@ pub(crate) struct AppliedFiles {
 }
 
 pub(super) async fn inspect_targets(config:std::sync::Arc<RuntimeConfig>)->Result<(RenderedConfig,super::guard_targets::TargetScan,Vec<String>)> {
+    inspect_targets_with_resolver(config, super::internal_targets::system_resolve).await
+}
+
+async fn inspect_targets_with_resolver(
+    config: std::sync::Arc<RuntimeConfig>,
+    resolver: impl Fn(&str, u16) -> Vec<std::net::IpAddr> + Send + 'static,
+) -> Result<(RenderedConfig, super::guard_targets::TargetScan, Vec<String>)> {
     let live=RenderedConfig {
         conf:files::managed_files(&config.nginx_conf_dir,files::ManagedKind::Conf).await?,
         stream:files::managed_files(&config.nginx_stream_dir,files::ManagedKind::Stream).await?,
@@ -72,7 +79,7 @@ pub(super) async fn inspect_targets(config:std::sync::Arc<RuntimeConfig>)->Resul
     Ok(super::internal_targets::blocking(move || {
         // One answer per endpoint within a pass; each pass resolves afresh.
         let answers=std::cell::RefCell::new(BTreeMap::new());
-        let resolve=|host:&str,port:u16|answers.borrow_mut().entry((host.to_owned(),port)).or_insert_with(||super::internal_targets::system_resolve(host,port)).clone();
+        let resolve=|host:&str,port:u16|answers.borrow_mut().entry((host.to_owned(),port)).or_insert_with(||resolver(host,port)).clone();
         let mut scan=super::guard_targets::scan(&config,&live.conf,&live.stream,&resolve);
         let socket_actions=super::unix_targets::extend_scan(&live.conf,&live.stream,&mut scan);
         let notices=if scan.is_empty(){super::guard_targets::cycle_notices(&config,&live.conf,&resolve)}else{super::unix_targets::notices(&socket_actions)};
@@ -84,7 +91,7 @@ async fn isolate_targets(config:&RuntimeConfig,mut live:RenderedConfig,scan:supe
     use super::containment::{Action,Unit};
     let start=actions.len();
     let mut changed=false;
-    let reason="대상 재검사에서 내부 서비스·자기 포트·사용할 수 없는 인증서를 발견해 제외했습니다.";
+    let reason="대상 재검사를 통과하지 못해 제외했으니, 이름의 주소를 확인할 수 없다면 「실행 중에 이름 확인」을 켜세요.";
     for name in scan.conf {
         if name==super::guard_targets::UPSTREAMS_FILE {continue;}
         changed|=live.conf.remove(&name).is_some();
@@ -456,6 +463,34 @@ mod fxb_security_tests {
             assert!(!config.nginx_conf_dir.exists(),"no-op isolation must not rewrite files");
         }
     }
+    #[tokio::test]
+    async fn live_scan_isolates_an_unanswered_internal_port_name() {
+        let root = tempfile::tempdir().unwrap();
+        let mut config = RuntimeConfig::read(|key| match key {
+            "DATABASE_URL" => Some("postgres://fixture@127.0.0.1/fixture".into()),
+            "AUTH_SECRET" => Some("live-scan-fixture".into()),
+            "NWUI_CONTAINER" => Some("1".into()),
+            _ => None,
+        }).unwrap();
+        config.nginx_conf_dir = root.path().join("conf");
+        config.nginx_stream_dir = root.path().join("stream");
+        config.target_dns.descriptor_path = root.path().join("dns.json");
+        let files = RenderedConfig {
+            conf: BTreeMap::from([
+                ("server-missing.conf".into(), b"server { location / { proxy_pass http://backend.invalid:3001; } }".to_vec()),
+                ("server-good.conf".into(), b"server { location / { proxy_pass http://192.0.2.10:3001; } }".to_vec()),
+            ]),
+            stream: BTreeMap::new(),
+        };
+        super::super::files::write_rendered(&config, &files).await.unwrap();
+        let (_, scan, _) = inspect_targets_with_resolver(std::sync::Arc::new(config), |host, port| {
+            assert_eq!((host, port), ("backend.invalid", 3001));
+            Vec::new()
+        }).await.unwrap();
+        assert_eq!(scan.conf, std::collections::BTreeSet::from(["server-missing.conf".into()]));
+        assert!(scan.stream.is_empty());
+    }
+
     #[test]
     fn w11_hit_summary_names_endpoints_without_credentials_or_queries() {
         let live=RenderedConfig{conf:BTreeMap::from([("server-a.conf".into(),b"server { location / { proxy_pass http://test-user:test-password@127.0.0.1:3001/private?token=test-token; } }".to_vec())]),stream:BTreeMap::new()};

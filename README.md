@@ -47,7 +47,7 @@ The admin UI is in Korean. This guide quotes on-screen labels in Korean, with an
 - **Supported versions:** new fixes ship for 2.1 and later. 2.0.3 is the final 2.0.x release; no further 2.0.x releases will follow 2.1.0. **1.19.11 is the last 1.x release.** There will be no further 1.x releases, security fixes included.
 - **Tested environments:** each release is tested on OrbStack on macOS (ARM64). Docker Engine on an AMD64 Linux kernel was last verified with 2.0.2. Docker Desktop on Windows and macOS has not been verified.
 - The image address is `ghcr.io/xelexis-dev/nginx-web-ui`.
-- The examples below use **2.3.1**.
+- The examples below use **2.3.2**.
 - Changes per version are in the [update history (Korean)](https://github.com/xelexis-dev/nginx-web-ui/blob/main/docs/UPDATE.md), and new versions are announced on [Releases](https://github.com/xelexis-dev/nginx-web-ui/releases).
 
 Use the following commands to check the Docker connection, the Compose installation, and **the architecture of the Docker server that will run the container**. With a remote Docker context, the machine you type on and the machine that runs the container can differ.
@@ -61,10 +61,10 @@ docker info --format '{{.OSType}}/{{.Architecture}}'
 
 | Docker server | Image to use |
 | --- | --- |
-| `linux/x86_64` or `linux/amd64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.1` |
-| `linux/aarch64` or `linux/arm64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.1-arm64` |
+| `linux/x86_64` or `linux/amd64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.2` |
+| `linux/aarch64` or `linux/arm64` | `ghcr.io/xelexis-dev/nginx-web-ui:2.3.2-arm64` |
 
-**`latest` stays on 1.19.11 and does not move across major versions.** This prevents an unplanned move from 1.x to 2.x. Install 2.3.1 with the version tags in the table above, and always pin a version tag for an installation in use. `latest` and version tags without a suffix are **AMD64 only**. For a new ARM64 installation, choose the `-arm64` tag. These are not multi-architecture tags that select the architecture for you. **When you update an existing installation, keep the architecture of the existing container's image, not the host's.** Section 6 shows how to check it.
+**`latest` stays on 1.19.11 and does not move across major versions.** This prevents an unplanned move from 1.x to 2.x. Install 2.3.2 with the version tags in the table above, and always pin a version tag for an installation in use. `latest` and version tags without a suffix are **AMD64 only**. For a new ARM64 installation, choose the `-arm64` tag. These are not multi-architecture tags that select the architecture for you. **When you update an existing installation, keep the architecture of the existing container's image, not the host's.** Section 6 shows how to check it.
 
 Before you install, check existing containers with `docker ps -a`. The example below is for a new installation. If a `nginx-web-ui` container or `nwu-*` volumes already exist, first find out whether they belong to an existing installation. Do not delete a service in use, and do not reuse its data volumes for a new installation.
 
@@ -77,12 +77,12 @@ mkdir nginx-web-ui
 cd nginx-web-ui
 ```
 
-In this folder, create a file named **`compose.yaml`** and save the following content as is. **On ARM64, change the `image` tag to `2.3.1-arm64` before you start it.**
+In this folder, create a file named **`compose.yaml`** and save the following content as is. **On ARM64, change the `image` tag to `2.3.2-arm64` before you start it.**
 
 ```yaml
 services:
   nginx-web-ui:
-    image: ghcr.io/xelexis-dev/nginx-web-ui:2.3.1
+    image: ghcr.io/xelexis-dev/nginx-web-ui:2.3.2
     container_name: nginx-web-ui
     restart: unless-stopped
     stop_grace_period: 10m
@@ -184,7 +184,7 @@ Mac shared folders in Docker Desktop and OrbStack do not enforce file permission
 
 On shared folders, owner and group numbers can look different depending on who reads them, and a successful ownership change does not guarantee access restriction by number. Read-only storage, and mounts not confirmed as a supported sharing method, keep the existing checks. Mounting a path inside the OrbStack virtual machine directly is not confirmed as supported, so use Docker-managed volumes.
 
-To use host folders, change the `volumes` of the Compose service above as follows. Replace `/absolute/path/nwui` with the real storage path, and with Docker Desktop make it accessible under file sharing. For a new installation, create the four folders first. An existing installation keeps the same database and app folders. For PostgreSQL 15 (PG15) data, first complete migration with 2.0.3 as described in section 6; 2.3.1 will not migrate it. No other container may use the same folders at the same time.
+To use host folders, change the `volumes` of the Compose service above as follows. Replace `/absolute/path/nwui` with the real storage path, and with Docker Desktop make it accessible under file sharing. For a new installation, create the four folders first. An existing installation keeps the same database and app folders. For PostgreSQL 15 (PG15) data, first complete migration with 2.0.3 as described in section 6; 2.3.2 will not migrate it. No other container may use the same folders at the same time.
 
 ```yaml
     security_opt: ["no-new-privileges:true"]
@@ -281,7 +281,7 @@ A missing or invalid value keeps the default, which allows the same origin only.
 
 ### User API tokens
 
-After enrolling the account's 2단계 인증 (two-factor authentication) and completing verification for this sign-in, issue a user token under the account's API access section. Choose its scopes and expiry: 30 days, 90 days, one year, a date, or none. Names with control characters are refused. Keep the one-time token value private.
+After enrolling the account's 2단계 인증 (two-factor authentication) and completing verification for this sign-in, issue a user token under the account's API access section. Confirm your current password when issuing the token. If your account has no password, issue it within 10 minutes of signing in. Choose its scopes and expiry: 30 days, 90 days, one year, a date, or none. Names with control characters are refused. Keep the one-time token value private.
 
 Send it as `Authorization: Bearer <token>` to allowed operations under `/api/ui/v1`, **over HTTPS only**. Each request needs permission from both the account's current role and the token's selected scopes. Password, two-factor authentication, passkey, token, OIDC-link and sign-in management; user creation/deletion and password/2FA resets; node pairing and server tokens; OAuth, SMTP and webhook setting changes and tests; changes to security settings and the public base URL; and reading or changing the 「기록 보관」 (record retention) settings require a web sign-in. A token with user-management permission still cannot change an admin account, grant admin, or grant a role with powers the token lacks.
 
@@ -415,9 +415,9 @@ With a single target container, nothing can take requests while it restarts. Wit
 
 ## <a id="6-업데이트와-중지"></a>6. Update and stop
 
-### Coming from 1.x: first 2.0.3, then 2.3.1
+### Coming from 1.x: first 2.0.3, then 2.3.2
 
-**Do not replace a 1.x image directly with 2.3.1.** First complete the database migration with **2.0.3**, keeping the database and app volumes and settings, as the [2.0.3 installation guide](https://github.com/xelexis-dev/nginx-web-ui/blob/v2.0.3/README.md) describes. Confirm that sign-in works and proxies respond, then follow the 2.x steps below. For versions below 1.19, follow that guide's intermediate-version conditions first.
+**Do not replace a 1.x image directly with 2.3.2.** First complete the database migration with **2.0.3**, keeping the database and app volumes and settings, as the [2.0.3 installation guide](https://github.com/xelexis-dev/nginx-web-ui/blob/v2.0.3/README.md) describes. Confirm that sign-in works and proxies respond, then follow the 2.x steps below. For versions below 1.19, follow that guide's intermediate-version conditions first.
 
 With 1.x data or an unfinished migration, startup is refused with `requires_2_0_first` and the data is not changed. Do not delete the records or alter the database version files to bypass this. The 2.0.3 images remain available.
 
@@ -425,8 +425,8 @@ With 1.x data or an unfinished migration, startup is refused with `requires_2_0_
 
 1. Read the [update history (Korean)](https://github.com/xelexis-dev/nginx-web-ui/blob/main/docs/UPDATE.md) and [upgrade path (Korean)](https://github.com/xelexis-dev/nginx-web-ui/blob/main/docs/UPGRADE_PATH.md). Stop cleanly and keep the old image, Compose and environment settings with a database and app backup pair taken at the same point in time. Follow the upgrade path's 「중지 후 DB·앱을 함께 백업하고 복원하기」 for complete backup and restore commands. A retained PG15 backup does not replace an independent backup.
 2. Keep the existing image's architecture, volume names, mounts, ports and authentication settings. Do not create empty replacement volumes or let two containers write to the same volumes.
-3. Change the existing Compose image to `2.3.1` (AMD64) or `2.3.1-arm64` (ARM64). If pinned by digest, replace the whole image address. Pull and start the image. 2.3.1 updates the database to record the last sign-in or session renewal. Updating from 2.2.x or earlier also applies the built-in backup changes. To return to 2.3.0 or earlier, restore the pre-update database and app backup pair to separate storage and start it with the recorded image ID. The earlier image refuses the 2.3.1 database with `database_newer`. Updating from 2.1.x or 2.0.x also applies the 2.2 record retention changes. Updating from 2.0.x applies the 2.1 changes as well. An already migrated PG17 installation needs no PG15 conversion.
-4. Wait for startup to finish, then check version **2.3.1** in the account menu, sign-in, real HTTP/HTTPS and TCP/UDP responses, certificates, notifications and nodes. If an existing installation shows first-admin setup, stop and check the mounts. User API tokens issued before 2.1 are revoked: re-issue those you need. Server and gateway tokens stay valid.
+3. Change the existing Compose image to `2.3.2` (AMD64) or `2.3.2-arm64` (ARM64). If pinned by digest, replace the whole image address. Pull and start the image. 2.3.1 and 2.3.2 use the same database structure, so you can return to 2.3.1 with the same database and app volumes. Updating from 2.3.0 or earlier applies the last-access recording changes. Updating from 2.2.x or earlier also applies the built-in backup changes. To return to 2.3.0 or earlier, restore the pre-update database and app backup pair to separate storage and start it with the recorded image ID. Updating from 2.1.x or 2.0.x also applies the 2.2 record retention changes. Updating from 2.0.x applies the 2.1 changes as well. An already migrated PG17 installation needs no PG15 conversion.
+4. Wait for startup to finish, then check version **2.3.2** in the account menu, sign-in, real HTTP/HTTPS and TCP/UDP responses, certificates, notifications and nodes. If an existing installation shows first-admin setup, stop and check the mounts. User API tokens issued before 2.1 are revoked: re-issue those you need. Server and gateway tokens stay valid.
 
 ```sh
 docker image inspect "$(docker inspect nginx-web-ui --format '{{.Image}}')" --format '{{.Architecture}}'
@@ -440,13 +440,13 @@ docker exec nginx-web-ui nwui-db-upgrade auto-status
 
 Check startup at the existing host admin port (normally `http://<Docker server address>:8080`) and in the logs. Allow up to 600 seconds for a clean stop; do not force-stop immediately. While startup is in progress, a management domain served by the same container's 80/443 may be unavailable.
 
-If the container is stopped, keep it and its mounts and use this read-only status command. For ARM64 use `2.3.1-arm64`; pass any separately configured storage environment variables explicitly because `--volumes-from` does not copy them.
+If the container is stopped, keep it and its mounts and use this read-only status command. For ARM64 use `2.3.2-arm64`; pass any separately configured storage environment variables explicitly because `--volumes-from` does not copy them.
 
 ```sh
 docker run --rm --pull=never --security-opt no-new-privileges:true --network none \
   --volumes-from nginx-web-ui \
   --entrypoint /usr/local/bin/nwui-db-upgrade \
-  ghcr.io/xelexis-dev/nginx-web-ui:2.3.1 auto-status
+  ghcr.io/xelexis-dev/nginx-web-ui:2.3.2 auto-status
 ```
 
 ### Returning to 1.19.11 and removing a retained backup
@@ -477,7 +477,7 @@ docker exec nginx-web-ui nwui-backup key export BACKUP_KEY_ID --confirm-saved
 1. Put the archive and its exported key in a directory named `restore`. For an archive in the default location, run `mkdir restore` and `docker cp nginx-web-ui:/var/lib/nginx-web-ui/backups/ARCHIVE_FILENAME restore/`, using the actual filename. If you saved a copy or use a host backup folder, use the file from there.
 2. Stop the original installation with `docker compose stop -t 600 nginx-web-ui`. Keep its volumes for rollback. Run only one installation at a time because they share an installation ID.
 3. Create two new, empty volumes with `docker volume create nwu-pg-restored` and `docker volume create nwu-app-restored`. Use unused names and adjust the commands and Compose file together if these names already exist.
-4. Run the restore with the actual archive and key filenames. Use an image that supports the archive and matches the destination server's architecture. The example is ARM64. Use `2.3.1` on AMD64. The command runs offline and mounts the archive and key read-only.
+4. Run the restore with the actual archive and key filenames. Use an image that supports the archive and matches the destination server's architecture. The example is ARM64. Use `2.3.2` on AMD64. The command runs offline and mounts the archive and key read-only.
 
    ```sh
    docker run --rm --network none \
@@ -485,7 +485,7 @@ docker exec nginx-web-ui nwui-backup key export BACKUP_KEY_ID --confirm-saved
      -v nwu-pg-restored:/var/lib/postgresql/data \
      -v nwu-app-restored:/var/lib/nginx-web-ui \
      -v "$PWD/restore:/restore:ro" \
-     ghcr.io/xelexis-dev/nginx-web-ui:2.3.1-arm64 \
+     ghcr.io/xelexis-dev/nginx-web-ui:2.3.2-arm64 \
      restore /restore/nwui-backup-20261126T180004Z-scheduled-a1b2c3d4.nwbk \
      --key-file /restore/nwui-backup-key-a1b2c3d4-1234-4abc-8def-123456789abc.txt
    ```
@@ -517,7 +517,7 @@ Restore on a server with the same architecture. Restoring to a different archite
 
 ### Nodes and stopping
 
-Within 2.x, update the gateway first, then the nodes. A 2.3 gateway can manage 2.0 through 2.3 nodes. A 2.3 node needs a gateway on 2.3 or later in the 2.x series. Remote partial proxy edits, one-time DNS check bypass, configuration comparison and recent client samples require a node on 2.3 or later. Overriding forwarding headers for runtime DNS targets on port 8080 requires a node on 2.3.1 or later. HTTP/2 requires a node on 2.1 or later. Finish moving any 1.19 nodes to 2.0.3 while the gateway is on 2.0.3, then update the gateway to 2.3.1 and update the nodes. The gateway and each node set their own record retention policy.
+Within 2.x, update the gateway first, then the nodes. A 2.3 gateway can manage 2.0 through 2.3 nodes. A 2.3 node needs a gateway on 2.3 or later in the 2.x series. Remote partial proxy edits, one-time DNS check bypass, configuration comparison and recent client samples require a node on 2.3 or later. Overriding forwarding headers for runtime DNS targets on port 8080 requires a node on 2.3.1 or later. The 2.3.2 changes to node address editing and account identity checks apply on the gateway without a node upgrade. HTTP/2 requires a node on 2.1 or later. Finish moving any 1.19 nodes to 2.0.3 while the gateway is on 2.0.3, then update the gateway to 2.3.2 and update the nodes. The gateway and each node set their own record retention policy.
 
 For a temporary stop and restart:
 
@@ -560,7 +560,7 @@ docker logs --tail=100 nginx-web-ui
 | Code | What to check |
 | --- | --- |
 | `insufficient_space` | Compare the required space and inodes shown in the status with the available space. Fix the cause and restart the same image |
-| `requires_2_0_first` | Finish migration or recovery with 2.0.3 before starting 2.3.1. Keep both volumes and follow the 2.0.3 guide. Existing data was not changed |
+| `requires_2_0_first` | Finish migration or recovery with 2.0.3 before starting 2.3.2. Keep both volumes and follow the 2.0.3 guide. Existing data was not changed |
 | `storage_busy` | Whether a container or admin command is using the same database and app volumes. Stop the concurrent use |
 | `nginx_test_failed` | Check the file named in the nginx error lines of the log. Fix the errors in the base configuration or additional included files, then restart. Startup can also stop when isolation of user configuration could not finish or the final check failed |
 | `trusted_input_unsafe` | Whether the user that handles admin requests owns, or can write, the nginx executable, configuration or included files named in the error |

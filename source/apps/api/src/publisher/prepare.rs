@@ -7,7 +7,14 @@ use std::{collections::BTreeMap,path::Path,time::Duration};
 fn error(error:impl std::fmt::Display)->StepError {super::store::step_error("publish_failed",error)}
 
 pub(super) async fn prepare(
+    config:RuntimeConfig,secrets:&SecretBox,pool:deadpool_postgres::Pool,store:PublisherStore,admitted:&crate::nonroot::Admitted,mode:super::boot::BootMode,
+)->std::result::Result<StagedPayload,StepError> {
+    prepare_with_resolver(config, secrets, pool, store, admitted, mode, crate::control::internal_targets::system_resolve).await
+}
+
+async fn prepare_with_resolver(
     mut config:RuntimeConfig,secrets:&SecretBox,pool:deadpool_postgres::Pool,store:PublisherStore,admitted:&crate::nonroot::Admitted,mode:super::boot::BootMode,
+    resolve: fn(&str, u16) -> Vec<std::net::IpAddr>,
 )->std::result::Result<StagedPayload,StepError> {
     // Use the process-cached effective nginx inputs; the environment mismatch is advisory only.
     config.nginx_bin=admitted.control_bin.clone();
@@ -38,7 +45,7 @@ pub(super) async fn prepare(
     let (mut live,staged)=crate::control::internal_targets::blocking(move || {
         let dns=crate::dns_guard::status(&render_config);
         render_pair(&render_config,&render_data,&render_refs,&dns,&staged_certs,
-            &crate::control::internal_targets::system_resolve,&crate::control::internal_targets::is_local_addr)
+            &resolve,&crate::control::internal_targets::is_local_addr)
     }).await.map_err(error)?.map_err(error)?;
     super::vocab::validate(&config,&live.rendered.conf,&live.rendered.stream).map_err(error)?;
     let model_digest=digest(&serde_json::to_vec(&data).map_err(error)?);
@@ -176,7 +183,7 @@ fn render_pair(
     let local=std::cell::RefCell::new(BTreeMap::new());
     let resolve=|host:&str,port:u16|answers.borrow_mut().entry((host.to_owned(),port)).or_insert_with(||resolve(host,port)).clone();
     let probe=|ip|*local.borrow_mut().entry(ip).or_insert_with(||is_local(ip));
-    let context=RenderContext {runtime_dns:dns,resolve:&resolve,is_local_addr:&probe};
+    let context=RenderContext {runtime_dns:dns,target_lookup:crate::control::internal_targets::TargetLookup::Static(&resolve),is_local_addr:&probe};
     let mut live=model_render::render_with_context(config,data,certs,&context);
     live.rendered.conf.insert("00-runtime-upstreams.conf".into(),format!(
         "# Managed by Rust boot; API_PORT/PORT select these loopback listeners.\nupstream nwui_api {{ server 127.0.0.1:{}; keepalive 16; }}\nupstream nwui_web {{ server 127.0.0.1:{}; keepalive 16; }}\n",config.listen.port(),config.web_port).into_bytes());
@@ -254,6 +261,119 @@ mod containment_state_tests {
         let before=live.rendered.conf.clone();let first=rebase(&config,&live,&refs,Path::new("/private/first/certs")).unwrap();let final_view=rebase(&config,&live,&refs,Path::new("/private/final/certs")).unwrap();
         assert_eq!(live.rendered.conf,before);assert_ne!(first.rendered.conf,final_view.rendered.conf);let text=String::from_utf8(final_view.rendered.conf["server-fixture.conf"].clone()).unwrap();assert!(text.contains("/private/final/certs/"));assert!(!text.contains("/private/first/"));assert!(text.ends_with("# stable\n"));
     }
+    #[tokio::test]
+    #[ignore = "real PostgreSQL: NWUI_TEST_DATABASE_URL"]
+    async fn upgrade_boot_skips_an_unanswered_target_and_prepare_recovers_it_after_dns_returns() {
+        use crate::publisher::{files, journal::{Operation, Phase}, publication, recovery};
+        use std::net::IpAddr;
+
+        let admin = std::env::var("NWUI_TEST_DATABASE_URL").expect("set NWUI_TEST_DATABASE_URL");
+        let database = format!("o8_{}", uuid::Uuid::new_v4().simple());
+        let (client, connection) = tokio_postgres::connect(&admin, tokio_postgres::NoTls).await.unwrap();
+        tokio::spawn(connection);
+        client.batch_execute(&format!("CREATE DATABASE {database}")).await.unwrap();
+        let url = format!("{}/{database}", admin.rsplit_once('/').unwrap().0);
+        let root = tempfile::tempdir().unwrap();
+        let mut config = RuntimeConfig::read(|key| match key {
+            "DATABASE_URL" => Some(url.clone()),
+            "AUTH_SECRET" => Some("o8-db-fixture".into()),
+            "DATA_KEY_FILE" => Some(root.path().join("key").display().to_string()),
+            "NWUI_CONTAINER" => Some("1".into()),
+            _ => None,
+        }).unwrap();
+        config.nginx_conf_dir = root.path().join("conf");
+        config.nginx_stream_dir = root.path().join("stream");
+        config.certs_dir = root.path().join("certs");
+        config.nginx_quarantine_dir = root.path().join("quarantine");
+        config.nginx_main_conf = root.path().join("nginx.conf");
+        config.nginx_bin = root.path().join("nginx");
+        config.target_dns.descriptor_path = root.path().join("dns.json");
+        fs::write(&config.data_key_file, "A5".repeat(32)).unwrap();
+        fs::set_permissions(&config.data_key_file, fs::Permissions::from_mode(0o600)).unwrap();
+        for dir in [&config.nginx_conf_dir, &config.nginx_stream_dir, &config.certs_dir] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(&config.nginx_main_conf, format!(
+            "pid {}; events {{}} http {{ include {}/*.conf; server {{ listen 127.0.0.1:8080; location = /nginx_status {{ stub_status; allow 127.0.0.3; deny all; include {}/.nwui-generation; }} }} }}",
+            root.path().join("nginx.pid").display(), config.nginx_conf_dir.display(), config.nginx_conf_dir.display()
+        )).unwrap();
+        fs::set_permissions(&config.nginx_main_conf, fs::Permissions::from_mode(0o600)).unwrap();
+        let signal_log = root.path().join("unexpected-command");
+        fs::write(&config.nginx_bin, format!(
+            "#!/bin/sh\ncase \"$*\" in\n'-t') exit 0 ;;\n'-T') conf='{}' ;;\n'-t -T -c '*) conf=$4 ;;\n*) touch '{}'; exit 91 ;;\nesac\nprintf '# configuration file %s:\\n' \"$conf\"\n",
+            config.nginx_main_conf.display(), signal_log.display()
+        )).unwrap();
+        fs::set_permissions(&config.nginx_bin, fs::Permissions::from_mode(0o700)).unwrap();
+        let store = super::super::test_support::open_store_fixture(root.path()).unwrap();
+        let state = crate::state::AppState::new(config.clone()).unwrap();
+        crate::migrations::run(&state.db, &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/drizzle")).await.unwrap();
+        let client = state.db.get().await.unwrap();
+        let bad = uuid::Uuid::new_v4().to_string();
+        let good = uuid::Uuid::new_v4().to_string();
+        for (id, name, port, target) in [
+            (&bad, "unanswered.example.test", 18081, "http://backend.invalid:3001"),
+            (&good, "good.example.test", 18082, "http://192.0.2.11:9000"),
+        ] {
+            client.execute("INSERT INTO nginx_servers(id,server_name,listen,config)VALUES($1,$2,$3,$4)",
+                &[id, &name, &port, &json!({"proxyPass":target})]).await.unwrap();
+        }
+        let saved = model::load_snapshot(&client).await.unwrap();
+        drop(client);
+
+        let recovered = |host: &str, port| {
+            assert_eq!((host, port), ("backend.invalid", 3001));
+            vec!["192.0.2.10".parse::<IpAddr>().unwrap()]
+        };
+        let dns = crate::dns_guard::status(&config);
+        let (legacy, _) = render_pair(&config, &saved, &[], &dns, &config.certs_dir, &recovered, &|_| false).unwrap();
+        let bad_path = format!("conf/server-{bad}.conf");
+        let good_path = format!("conf/server-{good}.conf");
+        let legacy: BTreeMap<_, _> = legacy.rendered.conf.into_iter().map(|(name, bytes)| (format!("conf/{name}"), bytes)).collect();
+        assert!(legacy.contains_key(&bad_path));
+        assert!(legacy.contains_key(&good_path));
+        let previous = uuid::Uuid::new_v4().to_string();
+        let interrupted = uuid::Uuid::new_v4().to_string();
+        for id in [&previous, &interrupted] {
+            store.stage(id, Origin::Publisher, None, BTreeMap::new(), legacy.clone()).unwrap();
+        }
+        store.select(&previous).unwrap();
+        files::restore_payload_files(&config, &legacy).await.unwrap();
+        let pending = recovery::tests::unfinished(&store, &previous, &interrupted, Phase::P);
+        let admitted = crate::nonroot::Admitted {
+            master_bin: config.nginx_bin.clone(), control_bin: config.nginx_bin.clone(),
+            conf_path: config.nginx_main_conf.clone(), conf_mismatch: false,
+        };
+
+        let fixed = prepare_with_resolver(config.clone(), &state.secrets, state.db.clone(), store.clone(),
+            &admitted, BootMode::Ready, |host, port| {
+                assert_eq!((host, port), ("backend.invalid", 3001));
+                Vec::new()
+            }).await.unwrap();
+        assert_eq!(fixed.skipped.len(), 1);
+        assert_eq!(fixed.skipped[0].id, bad);
+        assert!(!fixed.skipped[0].kept_previous);
+        assert!(fixed.skipped[0].reason.contains("backend.invalid의 주소를 확인하지 못했습니다"));
+        assert!(fixed.skipped[0].reason.contains("「실행 중에 이름 확인」"));
+        publication::publish(config.clone(), store.clone(), fixed.id.clone(), admitted.clone()).await.unwrap();
+        assert_eq!(Operation::load(&store, &pending.id).unwrap().phase,
+            Phase::Superseded { by: uuid::Uuid::parse_str(&fixed.id).unwrap() });
+        assert_eq!(store.manifest().unwrap().current.as_deref(), Some(fixed.id.as_str()));
+        let live = files::capture_payload_files(&config).await.unwrap();
+        assert_eq!(live, store.payload(&fixed.id).unwrap().files);
+        assert!(!live.contains_key(&bad_path));
+        assert_eq!(live.get(&good_path), legacy.get(&good_path));
+        assert!(!signal_log.exists());
+        assert_eq!(serde_json::to_value(model::load_snapshot(&state.db.get().await.unwrap()).await.unwrap()).unwrap(),
+            serde_json::to_value(&saved).unwrap());
+
+        let restored = prepare_with_resolver(config, &state.secrets, state.db.clone(), store.clone(),
+            &admitted, BootMode::Ready, recovered).await.unwrap();
+        assert!(restored.skipped.is_empty());
+        let payload = store.payload(&restored.id).unwrap();
+        assert_eq!(payload.files.get(&bad_path), legacy.get(&bad_path));
+        assert_eq!(payload.files.get(&good_path), legacy.get(&good_path));
+    }
+
     #[tokio::test]
     #[ignore="real PostgreSQL: NWUI_TEST_DATABASE_URL"]
     async fn contained_boot_publishes_one_corrected_origin_preserves_saved_rows_and_dedupes_then_recovers() {

@@ -12,12 +12,10 @@ import {
   FormBar,
   linkClassName,
   Banner,
-  Facts,
   formFieldsClassName,
   buttonClassName,
 } from "@repo/ui";
 import { targetLabel } from "@repo/presentation/operations-target";
-import type { Role } from "@repo/contracts";
 import type { ActionState } from "../../../../(app)/nodes/types";
 import { useApiAction } from "@/lib/use-api-action";
 import styles from "../../../../(app)/nodes/nodes.module.css";
@@ -45,13 +43,6 @@ export interface NodeEditFormProps {
     baseUrl: string;
     allowInsecureTls: boolean;
   };
-  /** `nodes.tokenRole` — 노드가 발급한 값. 이 폼으로는 바꿀 수 없다(읽기 전용으로만 보여준다). */
-  tokenRole: Role;
-  /**
-   * `nodes.gatewayName` — 페어링 때 노드에 등록한 「이 게이트웨이의 이름」.
-   * 이 컬럼이 생기기(0022 마이그레이션) 전에 페어링된 행은 `null` 이다.
-   */
-  registeredGatewayName: string | null;
 }
 
 /**
@@ -61,15 +52,12 @@ export interface NodeEditFormProps {
  * 노드 관리자 이메일·비밀번호·TOTP 필드를 품고 있다 — 갈 곳이 없는 비밀값 입력칸을
  * 이 화면에 들이지 않기 위해 별도로 만들었다.
  *
- * 토큰 등급과 「이 게이트웨이의 이름」은 이 폼이 제출하는 값에 들어가지 않는다
- * (읽기 전용 안내일 뿐이다) — `updateNode` 서버 액션도 `name`/`baseUrl`/
- * `allowInsecureTls` 세 필드만 읽는다(`../../form.ts` 의 `parseNodeUpdateForm`).
+ * 토큰 등급과 「이 게이트웨이의 이름」은 고칠 수 없는 값이라 이 폼에 없다(노드 요약의
+ * Facts가 보여 준다) — `updateNode` 도 `name`/`baseUrl`/`allowInsecureTls` 세 필드만 읽는다.
  */
 export function NodeEditForm({
   id,
   defaults,
-  tokenRole,
-  registeredGatewayName,
 }: NodeEditFormProps) {
   const [state, formAction, pending] = useActionState(
     useApiAction<ActionState>({ id: "nodes.updateNode", args: [] }),
@@ -110,7 +98,7 @@ export function NodeEditForm({
           {/* An error takes the hint's place, as before. */}
           <Card
             id="node-connection"
-            title="연결 설정"
+            title="노드"
             errorCount={Object.keys(state.fieldErrors ?? {}).length}
           >
             <div className={formFieldsClassName()} data-rollout-form-grid>
@@ -132,9 +120,13 @@ export function NodeEditForm({
                 label="주소"
                 htmlFor="node-base-url"
                 hint={
-                  state.fieldErrors?.baseUrl
-                    ? undefined
-                    : "http:// 또는 https://를 포함하세요."
+                  state.fieldErrors?.baseUrl ? undefined : /^http:\/\//i.test(baseUrl.trim()) ? (
+                    <p className={styles.hintWarning}>
+                      평문 http입니다. 신뢰할 수 있는 경로가 아니면 https를 쓰세요.
+                    </p>
+                  ) : (
+                    "http:// 또는 https://를 포함하세요."
+                  )
                 }
                 error={state.fieldErrors?.baseUrl}
               >
@@ -158,33 +150,6 @@ export function NodeEditForm({
               />
             </div>
           </Card>
-          <Card id="node-issued" title="토큰 등급">
-            {/* Values the node issued: shown, not edited — facts, each with why it cannot change here. */}
-            <div data-wide>
-              <Facts
-                columns={2}
-                items={[
-                  {
-                    term: "토큰 등급",
-                    value: (
-                      <>
-                        {tokenRole}
-                      </>
-                    ),
-                  },
-                  {
-                    term: "이 게이트웨이의 이름",
-                    value: (
-                      <>
-                        {registeredGatewayName ??
-                          "알 수 없음"}
-                      </>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          </Card>
         </FormStack>
       </form>
       <FormBar
@@ -200,8 +165,8 @@ export function NodeEditForm({
         >
           취소
         </Link>
-        <Button type="submit" form="node-edit-form" disabled={pending}>
-          {pending ? "저장하는 중..." : "저장"}
+        <Button type="submit" form="node-edit-form" pending={pending} pendingLabel="저장 중…">
+          저장
         </Button>
       </FormBar>
     </>

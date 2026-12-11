@@ -56,7 +56,7 @@ function SettingsTemplate({ saved }: { saved: boolean }) {
                 set: setUser,
               },
               {
-                label: "OAuth 로그인 2FA",
+                label: "OAuth 로그인",
                 detail:
                   "OAuth로 로그인한 사용자에게도 이 앱의 2단계 인증을 요구합니다.",
                 value: oauth,
@@ -71,7 +71,7 @@ function SettingsTemplate({ saved }: { saved: boolean }) {
                 action={
                   <SegmentedControl
                     size="sm"
-                    label={`${row.label} 2FA 강제`}
+                    label={`${row.label} 2단계 인증 강제`}
                     options={[
                       { value: false, label: "해제" },
                       { value: true, label: "강제" },

@@ -84,6 +84,7 @@ const listTokensMock = vi.fn();
 const readPageApiMock = vi.fn(async (path: string) => {
   const user = sessionUser;
   if (!user || (path.includes("/admin/") && user.role !== "admin")) redirectMock("/login");
+  if (path === "/api/ui/v1/account") return { hasPassword: true, totpEnabled: true };
 
   const tokens = ((await listTokensMock()) as TokenListRow[]).map(tokenWireFixture);
   const id = path.split("/tokens/")[1];
@@ -285,7 +286,7 @@ describe("목록 페이지", () => {
       const id = reason === "absent" ? undefined : reason === "repeated" ? ["tok-1", "other"] : reason === "dot-segment" ? ".." : "tok-1";
       const html = await renderPage(() => ServerTokensPage(id));
 
-      expect(html).toContain("서버 액세스 토큰");
+      expect(html).toContain("서버 토큰");
       expect(html).toContain("<table");
       expect(html).not.toContain("토큰을 해지했습니다.");
       expect(apiReadMock).toHaveBeenCalledTimes(["absent", "repeated", "dot-segment"].includes(reason) ? 0 : 1);
@@ -375,7 +376,7 @@ describe("목록 페이지", () => {
   it("제목과 나가는 길이 전부 제자리에 있다", async () => {
     const html = await renderPage(ServerTokensPage);
 
-    expect(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1]).toBe("서버 액세스 토큰");
+    expect(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1]).toBe("서버 토큰");
     expect(hrefs(html)).toEqual(["/admin/tokens/new"]);
     expect(textOfHtml(html)).toContain("새 서버 토큰");
   });
@@ -389,7 +390,7 @@ describe("사이드바", () => {
    * 자리는 「보안」 **다음**이다 — 이웃이지만 별항이라는 것이 이 화면의 성격
    * 그대로다(같은 주제, 반대 방향).
    */
-  it("관리자 메뉴에 「액세스 토큰」이 보안 다음으로 있다", async () => {
+  it("관리자 메뉴에 「서버 토큰」이 보안 다음으로 있다", async () => {
     const { ADMIN_CATEGORIES } = await import("@/app/(app)/nav-links");
     const admin = ADMIN_CATEGORIES.find((c) => c.id === "admin");
 
@@ -398,7 +399,7 @@ describe("사이드바", () => {
       { href: "/admin/pending", label: "승인 대기" },
       { href: "/admin/oauth", label: "OAuth 로그인" },
       { href: "/admin/security", label: "보안" },
-      { href: "/admin/tokens", label: "액세스 토큰" },
+      { href: "/admin/tokens", label: "서버 토큰" },
       { href: "/admin/secrets", label: "저장된 비밀값" },
     ]);
   });
@@ -476,9 +477,10 @@ describe("발급 화면", () => {
    * 사용자 토큰을 만든다. 마크업에 흔적이 없는 배선이라 동일성으로 붙든다.
    */
   it("폼에 이 화면의 발급 액션을 넘긴다", async () => {
-    await renderPage(NewServerTokenPage);
-
+    const html = await renderPage(NewServerTokenPage);
     expect(lastActionArg).toEqual({ id: "admin.tokens.issue", args: [] });
+    expect(readPageApiMock.mock.calls).toEqual([["/api/ui/v1/admin/tokens"], ["/api/ui/v1/account"]]);
+    expect(html).toContain('name="currentPassword"');
   });
 });
 
@@ -539,19 +541,18 @@ describe("상세 페이지", () => {
     const pairs = dlPairs(html);
 
     expect(readPageApiMock).toHaveBeenCalledExactlyOnceWith("/api/ui/v1/admin/tokens/tok-2");
+    // 이름은 제목, 상태는 머리 배지에 한 번만 있다(사실에 되풀이하지 않는다).
     expect(Object.keys(pairs)).toEqual([
-      "이름",
       "토큰",
-      "상태",
       "권한",
       "만든 날",
       "마지막 사용",
       "만료",
       "해지",
     ]);
-    expect(pairs["이름"]).toBe("다른 노드 연결용");
+    expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("다른 노드 연결용");
+    expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("유효");
     expect(pairs["토큰"]).toBe(MASKED);
-    expect(pairs["상태"]).toBe("유효");
     expect(pairs["권한"]).toBe("node:pair (노드 연결) config:read (설정 읽기)");
     expect(pairs["해지"]).toBe("해지되지 않음");
     // 날짜 셋은 TZ 를 타므로 **연도**로 붙든다 — 고정 시각이 정오(UTC)라 어떤 TZ 에서도
@@ -572,7 +573,8 @@ describe("상세 페이지", () => {
       ServerTokenDetailPage({ params: Promise.resolve({ id: "tok-1" }) }),
     );
 
-    expect(dlPairs(html)["상태"]).toBe("해지됨");
+    expect(dlPairs(html)["상태"]).toBeUndefined();
+    expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("해지됨");
     expect(html).not.toContain("토큰 해지");
     expect(hrefs(html)).toContain("/admin/security");
   });

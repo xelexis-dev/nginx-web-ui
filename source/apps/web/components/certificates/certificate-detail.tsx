@@ -96,6 +96,9 @@ export function CertificateDetail({
   const phase = restore ? null : data.dnsOrder?.phase ?? null;
   const account = data.source === "acme" ? data.acmeAccount : null;
   const manualRenewalStopped = data.dnsCheckStopped && data.status === "issued";
+  // A-27: while servers use it, 「삭제」 is hidden (CertificateDetailActions) and this fact says why.
+  // Same condition as the actions' delete form: a write path, and not a held issued certificate.
+  const deleteBlocked = actions != null && data.linkedServers.length > 0 && !(restore && data.status === "issued");
 
   return (
     <section className={layout.page}>
@@ -107,7 +110,7 @@ export function CertificateDetail({
           heldIssue
             ? <StatusBadge tone="warning">보류 · 복원 후 확인</StatusBadge>
             : <>
-                <StatusBadge tone={statusTone(data.status)}>{`${statusLabel(data.status)}${data.staging ? " · STAGING" : ""}${phase === "verifying" ? " · TXT 확인·검증 중" : ""}${live ? " (자동 새로고침 중...)" : ""}`}</StatusBadge>
+                <StatusBadge tone={statusTone(data.status)}>{`${statusLabel(data.status)}${data.staging ? " · STAGING" : ""}${phase === "verifying" ? " · TXT 확인·검증 중" : ""}`}</StatusBadge>
                 {restore && <StatusBadge tone="warning" size="sm" dot={false}>{restore.holds.every((hold) => hold.step === "cleanup") ? "정리 보류" : "갱신 보류"}</StatusBadge>}
               </>
         }
@@ -165,6 +168,14 @@ export function CertificateDetail({
                   {account.email} · {account.ca === "custom"
                     ? account.directoryHost ? `사용자 지정 CA (${account.directoryHost})` : "사용자 지정 CA"
                     : account.ca === "staging" ? "Let's Encrypt 스테이징" : "Let's Encrypt 운영"} · 이 서버에 처음 기록 <Time value={account.recordedAt} precision="date" />
+                </>,
+              }] : []),
+              ...(deleteBlocked ? [{
+                term: "삭제",
+                wide: true,
+                value: <>
+                  <StatusBadge tone="neutral" size="sm">삭제할 수 없음</StatusBadge>
+                  <span className={styles.factQualifier}>{`연결된 서버 ${data.linkedServers.length}개에서 이 인증서를 빼야 합니다.`}</span>
                 </>,
               }] : []),
             ]}

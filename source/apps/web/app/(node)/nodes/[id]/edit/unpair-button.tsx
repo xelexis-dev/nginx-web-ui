@@ -40,8 +40,8 @@ export function UnpairButton({ id, name }: { id: string; name: string }) {
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
       >
         <input type="hidden" name="id" value={id} />
-        <Button type="submit" variant="dangerOutline" disabled={pending}>
-          {pending ? "해제하는 중..." : "연결 해제"}
+        <Button type="submit" variant="dangerOutline" pending={pending} pendingLabel="해제 중…">
+          연결 해제
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="연결 해제"

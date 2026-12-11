@@ -34,7 +34,7 @@
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   text-align: start;
   white-space: normal;
   overflow-wrap: normal;
@@ -65,7 +65,7 @@
 }
 
 .table td[data-truncate] {
-  max-width: 280px;
+  max-width: var(--size-rail);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -74,7 +74,7 @@
 .table td[data-cell="primary"] {
   color: var(--text-1);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .cellContent {
   display: flex;
@@ -101,7 +101,8 @@
   margin-top: var(--sp-0-5);
   color: var(--text-2);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  line-height: var(--lh-xs);
+  font-weight: var(--fw-regular);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -136,7 +137,7 @@
 }
 .table td[data-tone="error"] {
   color: var(--danger-text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .table td[data-tone="info"] {
   color: var(--info-text);
@@ -288,7 +289,7 @@
     order: 1;
     flex: 1 1 0;
     min-width: 0;
-    font-weight: 500;
+    font-weight: var(--fw-medium);
     overflow-wrap: anywhere;
   }
 
@@ -309,6 +310,7 @@
     order: 4;
     color: var(--text-2);
     font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
     text-align: start;
     overflow-wrap: anywhere;
   }
@@ -331,7 +333,7 @@
     content: attr(data-label) / "";
     margin-right: var(--sp-1);
     color: var(--text-2);
-    font-weight: 600;
+    font-weight: var(--fw-semibold);
   }
 
   /* A spanning row (the empty state) takes the whole line, in body text. */
@@ -424,6 +426,7 @@
     max-width: 100%;
     text-align: start;
     font-size: var(--fs-sm);
+    line-height: var(--lh-sm);
   }
   .table[data-narrow="stacked"] td[data-cell="primary"] {
     order: -1;
@@ -442,7 +445,10 @@
     margin: 0;
     color: var(--text-2);
     font-size: var(--fs-xs);
-    font-weight: 400;
+    line-height: var(--lh-xs);
+    /* 16px text centred in the value's first 20px line, so the label stays on the value's baseline. */
+    padding-block: var(--sp-0-5);
+    font-weight: var(--fw-regular);
     word-break: keep-all;
     overflow-wrap: normal;
   }

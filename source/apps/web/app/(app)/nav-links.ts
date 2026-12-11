@@ -17,12 +17,11 @@ export type NavCategory = {
 
 export const PROXY_TABS: NavItem[] = [
   { href: "/reverse-proxy", label: "서버" },
-  { href: "/reverse-proxy/upstreams", label: "Upstreams" },
-  { href: "/reverse-proxy/templates", label: "템플릿" },
+  { href: "/reverse-proxy/upstreams", label: "Upstream" },
 ];
 export const PROXY_RESOURCES: NavItem[] = [
   { href: "/reverse-proxy", label: "리버스 프록시" },
-  { href: "/reverse-proxy/upstreams", label: "Upstreams" },
+  { href: "/reverse-proxy/upstreams", label: "Upstream" },
   { href: "/stream", label: "Stream" },
   { href: "/certificates", label: "인증서" },
 ];
@@ -79,7 +78,7 @@ export const ADMIN_CATEGORIES: NavCategory[] = [
       // 열쇠가 저기 한 줄이 된다. 그래도 별항인 이유는 할 수 있는 일이 다르기
       // 때문이다: 여기는 「앞으로 누가 붙을 수 있나」, 저기는 「지금 붙은 것을 끊기」.
       // 스펙 §8-2 도 별도 페이지로 둔다.
-      { href: "/admin/tokens", label: "액세스 토큰" },
+      { href: "/admin/tokens", label: "서버 토큰" },
       { href: "/admin/secrets", label: "저장된 비밀값" },
     ],
   },

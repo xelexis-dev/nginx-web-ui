@@ -64,7 +64,7 @@ const readPageApiMock = vi.fn(async (path: string) => {
   if (!user || (path.includes("/admin/") && user.role !== "admin"))
     redirectMock("/login");
 
-  if (path === "/api/ui/v1/account") return { totpEnabled: user!.totpEnabled ?? true };
+  if (path === "/api/ui/v1/account") return { hasPassword: true, totpEnabled: user!.totpEnabled ?? true };
 
   const tokens = ((await listTokensMock()) as TokenListRow[]).map(
     tokenWireFixture,
@@ -187,9 +187,11 @@ const noopRevoke = async () => ({ ok: false });
 function renderFormWithPreset(
   preset: ExpiryPreset,
   basePath = "/account/tokens",
+  hasPassword = true,
 ): string {
   return renderToStaticMarkup(
     <TokenForm
+      hasPassword={hasPassword}
       kind="user"
       scopes={["config:read"]}
       action={noopIssue}
@@ -355,6 +357,7 @@ describe("발급 폼 — 폼이 보내는 것", () => {
   it("종류에 따라 이름 예시가 달라진다 — kind prop 이 실제로 쓰인다", () => {
     const user = renderToStaticMarkup(
       <TokenForm
+        hasPassword
         kind="user"
         scopes={["config:read"]}
         action={noopIssue}
@@ -363,6 +366,7 @@ describe("발급 폼 — 폼이 보내는 것", () => {
     );
     const server = renderToStaticMarkup(
       <TokenForm
+        hasPassword
         kind="server"
         scopes={["node:pair"]}
         action={noopIssue}
@@ -380,6 +384,7 @@ describe("발급 폼 — 폼이 보내는 것", () => {
   it("새 서버 토큰은 무기한을 고를 수 없고 사용자 토큰은 유지한다", () => {
     const server = renderToStaticMarkup(
       <TokenForm
+        hasPassword
         kind="server"
         scopes={["node:pair"]}
         action={noopIssue}
@@ -397,6 +402,7 @@ describe("발급 폼 — 폼이 보내는 것", () => {
   it("새 서버 토큰은 기본 editor 연결 권한을 미리 고른다", () => {
     const html = renderToStaticMarkup(
       <TokenForm
+        hasPassword
         kind="server"
         scopes={[
           "node:pair",
@@ -472,15 +478,66 @@ describe("발급 폼 — 오류 표시", () => {
     expect(html).not.toContain(PLAINTEXT);
   });
 
-  it("폼 레벨 오류를 그린다 — Task 6 의 액션이 쓰는 자리다", () => {
+  it("puts message-only failures in the proof card or before the submit bar", () => {
     actionStateOverride = {
       ok: false,
       error: "서버 토큰은 관리자만 발급할 수 있습니다.",
     };
     const html = renderFormWithPreset("90d");
 
-    expect(html).toContain("토큰을 발급하지 못했습니다");
-    expect(html).toContain("서버 토큰은 관리자만 발급할 수 있습니다.");
+    expect(html).toMatch(/본인 확인[^]*name="currentPassword"[^]*role="alert"[^]*서버 토큰은 관리자만 발급할 수 있습니다\.[^]*<\/section>[^]*formBar/);
+    const passwordless = renderFormWithPreset("90d", "/account/tokens", false);
+    expect(passwordless).toMatch(/<\/section><[^>]*role="alert"[^]*서버 토큰은 관리자만 발급할 수 있습니다\.[^]*formBar/);
+    expect(passwordless).not.toContain('name="currentPassword"');
+    expect(passwordless).not.toContain("본인 확인");
+    expect(passwordless).toContain("로그인 후 10분 안에만 발급할 수 있습니다.");
+    expect(html).not.toContain("로그인 후 10분 안에만 발급할 수 있습니다.");
+  });
+
+  it("links a password field error and counts it only on the proof card", () => {
+    const fieldError = "현재 비밀번호가 올바르지 않습니다.";
+    actionStateOverride = {
+      ok: false,
+      error: "입력값이 올바르지 않습니다.",
+      fieldErrors: { currentPassword: fieldError },
+    };
+    const html = renderFormWithPreset("90d");
+    expect(html).not.toContain("입력값이 올바르지 않습니다.");
+    expect(html).toMatch(/role="alert"[^]*<button[^>]*>현재 비밀번호가 올바르지 않습니다\./);
+    expect(html).toMatch(/본인 확인[^]*오류 1[^]*aria-invalid="true"[^]*현재 비밀번호가 올바르지 않습니다\./);
+    expect(html.split("오류 1")).toHaveLength(2);
+    expect(inputById(html, "token-current-password")).toContain('name="currentPassword"');
+  });
+
+  it("keeps the token name, expiry and scopes on a reset and clears only the password", () => {
+    const controls = {
+      name: { value: "내 토큰" },
+      expiry: { value: "30d" },
+      scopes: { value: "config:read" },
+      currentPassword: { value: "fixture-password" },
+    };
+    const form = {
+      onreset: null,
+      querySelector: (selector: string) => controls[selector.split('"')[1] as keyof typeof controls],
+    } as unknown as HTMLFormElement;
+    function Capture() {
+      const root = TokenForm({ hasPassword: true, kind: "user", scopes: ["config:read"], action: noopIssue, basePath: "/account/tokens" });
+      const attach = root.props.ref as (form: HTMLFormElement) => () => void;
+      const detach = attach(form);
+      const preventDefault = vi.fn();
+      form.onreset!.call(form, { preventDefault } as unknown as Event);
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(controls).toEqual({
+        name: { value: "내 토큰" },
+        expiry: { value: "30d" },
+        scopes: { value: "config:read" },
+        currentPassword: { value: "" },
+      });
+      detach();
+      expect(form.onreset).toBeNull();
+      return root;
+    }
+    renderToStaticMarkup(<Capture />);
   });
 });
 
@@ -554,6 +611,15 @@ describe("발급 직후", () => {
       /<p[^>]*role="alert"[^>]*>복사할 수 없습니다 — 위 값을 직접 선택해 복사하세요\.<\/p>/,
     );
     expect(html).toContain(PLAINTEXT);
+  });
+  it("names the token in the result title's description, above the warning (B-17)", () => {
+    actionStateOverride = ISSUED;
+    const html = renderFormWithPreset("90d");
+    const name = html.indexOf("노트북 CLI");
+    expect(name).toBeGreaterThan(html.indexOf("토큰을 발급했습니다"));
+    expect(name).toBeLessThan(html.indexOf("다시 볼 수 없습니다."));
+    expect(html.split("노트북 CLI")).toHaveLength(2);
+    expect(html).not.toContain("이름:");
   });
   it("delegates the one-time value to the secret CodePane", () => {
     actionStateOverride = ISSUED;
@@ -659,7 +725,7 @@ describe("목록 페이지", () => {
     expect(html).toContain("&quot;&lt;확인된 이름&gt;&quot; 토큰을 해지했습니다.");
     expect(html).not.toContain("receipt/id");
     expect(html.indexOf("토큰을 해지했습니다.")).toBeGreaterThan(html.indexOf("</header>"));
-    expect(html.indexOf("토큰을 해지했습니다.")).toBeLessThan(html.indexOf("<dl"));
+    expect(html.indexOf("토큰을 해지했습니다.")).toBeLessThan(html.indexOf("<table"));
   });
 
   it.each(["missing", "active", "wrong-id", "absent", "repeated", "dot-segment"])(
@@ -696,7 +762,8 @@ describe("목록 페이지", () => {
       ["노트북 CLI", MASKED, "config:read", "사용한 적 없음", "무기한", "유효"],
     ]);
     expect(hrefs(html)).toContain("/account/tokens/tok-1");
-    expect(dlPairs(html)).toEqual({ 토큰: "1", 유효: "1", 만료됨: "0" });
+    // Account lists have no totals strip (design review B-15).
+    expect(html).not.toContain('data-layout="strip"');
   });
 
   it("액세스 토큰 목록에 중복 설명이 없다", async () => {
@@ -726,7 +793,7 @@ describe("목록 페이지", () => {
 // ──────────────────────────────────────────────────────────────────────────
 
 describe("상세", () => {
-  it("정의목록 여덟 쌍을 전부 그린다", () => {
+  it("정의목록 여섯 쌍을 전부 그린다 — 이름은 제목, 상태는 머리에만", () => {
     const html = renderToStaticMarkup(
       <TokenDetail
         view={view({ scopes: ["config:read", "nginx:reload"] })}
@@ -736,9 +803,7 @@ describe("상세", () => {
     );
 
     expect(dlPairs(html)).toEqual({
-      이름: "노트북 CLI",
       토큰: MASKED,
-      상태: "유효",
       권한: "config:read (설정 읽기) nginx:reload (저장된 전체 변경사항 적용)",
       "만든 날": "2026-08-01 09:00 UTC+9",
       "마지막 사용": "2026-08-02 09:00 UTC+9",
@@ -804,7 +869,8 @@ describe("상세", () => {
     expect(dead).not.toContain("토큰 해지");
     expect(dead).not.toContain("<form");
     expect(dead).not.toContain("<dialog");
-    expect(dlPairs(dead)["상태"]).toBe("해지됨");
+    expect(dlPairs(dead)["상태"]).toBeUndefined();
+    expect(dead.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("해지됨");
     expect(dlPairs(dead)["해지"]).toBe("2026-08-05 00:30 UTC+9");
   });
 
@@ -867,19 +933,18 @@ describe("상세 페이지", () => {
     expect(readPageApiMock).toHaveBeenCalledExactlyOnceWith(
       "/api/ui/v1/account/tokens/tok-2",
     );
+    // 이름은 제목, 상태는 머리 배지에 한 번만 있다(사실에 되풀이하지 않는다).
     expect(Object.keys(pairs)).toEqual([
-      "이름",
       "토큰",
-      "상태",
       "권한",
       "만든 날",
       "마지막 사용",
       "만료",
       "해지",
     ]);
-    expect(pairs["이름"]).toBe("다른 것");
+    expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("다른 것");
+    expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("유효");
     expect(pairs["토큰"]).toBe(MASKED);
-    expect(pairs["상태"]).toBe("유효");
     expect(pairs["권한"]).toBe("config:read (설정 읽기)");
     expect(pairs["해지"]).toBe("해지되지 않음");
     // 날짜 셋은 TZ 를 타므로 **연도**로 붙든다 — 고정 시각이 정오(UTC)라 어떤 TZ 에서도
@@ -921,7 +986,7 @@ it("requires enrollment before rendering the user issue form", async () => {
 });
 
 it("shows scope labels and the immutable scope warning", () => {
-  const html = renderToStaticMarkup(<TokenForm kind="user" scopes={["config:write", "nginx:reload", "user:manage"]} action={noopIssue} basePath="/account/tokens" />);
+  const html = renderToStaticMarkup(<TokenForm hasPassword kind="user" scopes={["config:write", "nginx:reload", "user:manage"]} action={noopIssue} basePath="/account/tokens" />);
   expect(html).toContain("저장된 전체 변경사항 적용");
   expect(html).toContain("나중에 바꿀 수 없습니다.");
   expect(html).not.toContain("config:write는 설정 적용을 포함하지 않습니다.");

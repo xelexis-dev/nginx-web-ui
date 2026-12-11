@@ -14,6 +14,8 @@ it("requires current password and acknowledgement of invalidating old codes", ()
   expect(html).toMatch(/type="checkbox"[^>]*required=""/);
   expect(html).not.toContain('name="code"');
   expect(mocks.action).toHaveBeenCalledWith({ id: "account.regenerateBackupCodes", args: [] });
+  // B-05: the consequence Banner leads the form stack, outside the card.
+  expect(html.indexOf("새로 발급하면 기존 백업 코드는 쓸 수 없습니다.")).toBeLessThan(html.indexOf('id="two-factor-regenerate"'));
 });
 it("uses exactly-six-digit authenticator proof for passwordless accounts", () => {
   const html = renderToStaticMarkup(<RegenerateBackupCodesForm hasPassword={false} />);
@@ -38,5 +40,6 @@ it.each([true, false])("links server field errors and blocks duplicate requests 
   expect(html).toContain('aria-invalid="true"');
   expect(html).toContain("본인 확인 실패");
   expect(html).toContain('disabled=""');
-  expect(html).toContain("재발급 중...");
+  expect(html).toContain('data-pending="true"');
+  expect(html).toContain("재발급 중…");
 });

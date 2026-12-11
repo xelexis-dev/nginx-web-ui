@@ -3,16 +3,20 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 const meta = {
   title: "UI/ContextBar",
   component: ContextBar,
+  parameters: { layout: "fullscreen" },
+  // As shipped: a full-width band above the page column; the row lines up with the content.
   render: (args) => (
-    <div style={{ maxWidth: 1200, marginInline: "auto" }}>
-      <PageHeader title="노드 맥락" />
+    <>
       <ContextBar {...args} />
-    </div>
+      <div style={{ maxWidth: "calc(var(--size-content) + 2 * var(--page-x))", marginInline: "auto", paddingInline: "var(--page-x)" }}>
+        <PageHeader title="개요" />
+      </div>
+    </>
   ),
   args: {
     name: "서울 운영 노드",
-    facts: "nginx 1.28.0 · Linux",
-    status: <StatusBadge tone="success">연결됨</StatusBadge>,
+    facts: "v2.3.1",
+    status: <StatusBadge tone="success" size="sm">응답함</StatusBadge>,
   },
 } satisfies Meta<typeof ContextBar>;
 export default meta;
@@ -22,7 +26,8 @@ export const OnlineDark: Story = { globals: { theme: "dark" } };
 export const Offline: Story = {
   args: {
     offline: true,
-    status: <StatusBadge tone="error">연결할 수 없음</StatusBadge>,
+    facts: undefined,
+    status: <StatusBadge tone="error" size="sm">응답 없음</StatusBadge>,
   },
 };
 export const OfflineDark: Story = { ...Offline, globals: { theme: "dark" } };

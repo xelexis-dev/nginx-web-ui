@@ -13,6 +13,7 @@
     "./webhook": "./src/webhook/index.ts",
     "./webhook/*": "./src/webhook/*.ts",
     "./operations-target": "./src/operations-target.ts",
+    "./snapshot-label": "./src/snapshot-label.ts",
     "./time": "./src/time.ts"
   },
   "scripts": {

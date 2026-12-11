@@ -22,7 +22,7 @@
 use serde_json::{Value, json};
 
 use super::rbac::{parse_role, role_str};
-use super::session::Claims;
+use super::session::{Claims, SIGNED_IN_AT_CLAIM};
 use super::password::PasswordError;
 use super::totp;
 use crate::contracts::Role;
@@ -60,7 +60,9 @@ impl AuthorizedUser {
     /// `jwt` callback of `packages/auth/src/auth.config.ts`). `iat`/`exp`/`jti` come from encode.
     pub fn session_claims(&self) -> Claims {
         let mut claims = Claims::new();
-        claims.insert("authTime".into(), (super::principal::now_unix_ms() / 1000).into());
+        let now = super::principal::now_unix_ms() / 1000;
+        claims.insert("authTime".into(), now.into());
+        claims.insert(SIGNED_IN_AT_CLAIM.into(), now.into());
         claims.insert("sub".into(), self.id.clone().into());
         if let Some(email) = &self.email {
             claims.insert("email".into(), email.clone().into());

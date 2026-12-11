@@ -1,3 +1,4 @@
+import type { ChangeEvent, ComponentProps, ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Button, IconButton, TextLink, Checkbox, FileInput, Icon, TextArea, buttonClassName, linkClassName } from "@repo/ui";
@@ -65,4 +66,34 @@ it("marks button-styled links as controls without caller attributes", () => {
   const html = renderToStaticMarkup(<a href="/history" className={buttonClassName({ variant: "secondary", size: "sm" })}>보기</a>);
   expect(html).toContain('href="/history"');
   expect(html).not.toContain("data-size");
+});
+
+it("stacks idle and pending labels once pending is passed, and only then", () => {
+  expect(renderToStaticMarkup(<Button>저장</Button>)).toMatch(/^<button[^>]*>저장<\/button>$/);
+  const idle = renderToStaticMarkup(<Button pending={false} pendingLabel="저장 중…">저장</Button>);
+  expect(idle).not.toContain("disabled");
+  expect(idle).not.toContain("aria-busy");
+  expect(idle).toMatch(/<span class="[^"]*stack[^"]*"><span[^>]*>저장<\/span><span[^>]*><svg[^]*?<\/svg>저장 중…<\/span><\/span>/);
+  const busy = renderToStaticMarkup(<Button pending pendingLabel="저장 중…">저장</Button>);
+  expect(busy).toMatch(/^<button disabled="" aria-busy="true"/);
+  expect(busy).toContain('data-pending="true"');
+  // Without a pending label the spinner sits in front of the same children.
+  expect(renderToStaticMarkup(<Button pending>삭제</Button>)).toMatch(/<svg[^]*?<\/svg>삭제<\/span>/);
+  // A disabled reason survives an idle pending prop.
+  expect(renderToStaticMarkup(<Button pending={false} disabled>저장</Button>)).toContain('disabled=""');
+});
+
+it("draws the file loader as a secondary sm button and empties the input after onChange (C-32)", () => {
+  const html = renderToStaticMarkup(<FileInput accept=".pem" aria-label="인증서 파일에서 불러오기" />);
+  expect(html).toMatch(/^<label class="[^"]*nwui-btn[^"]*">/);
+  expect(html).toContain('aria-label="인증서 파일에서 불러오기"');
+  expect(html).toMatch(/<\/svg>파일에서 불러오기<\/label>$/);
+  expect(html).not.toContain("name=");
+  const seen: string[] = [];
+  const label = FileInput({ onChange: (event) => { seen.push(event.currentTarget.value); } });
+  const input = (label.props.children as ReactElement<ComponentProps<"input">>[])[0]!;
+  const target = { value: "C:\\fakepath\\a.pem" };
+  input.props.onChange!({ currentTarget: target } as unknown as ChangeEvent<HTMLInputElement>);
+  expect(seen).toEqual(["C:\\fakepath\\a.pem"]);
+  expect(target.value).toBe("");
 });

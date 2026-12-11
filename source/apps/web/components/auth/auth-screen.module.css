@@ -86,20 +86,6 @@
 .form label {
   color: var(--text-1);
 }
-.assetIcon {
-  display: inline-block;
-  width: var(--size-icon);
-  height: var(--size-icon);
-  flex-shrink: 0;
-  background: currentColor;
-  mask: var(--auth-icon) center / contain no-repeat;
-}
-.loginIcon {
-  --auth-icon: url("./assets/log-in.svg");
-}
-.keyIcon {
-  --auth-icon: url("./assets/key-round.svg");
-}
 .error {
   margin: 0;
   color: var(--danger-text);
@@ -163,19 +149,6 @@
 }
 .passkeyStatus.error {
   color: var(--danger-text);
-}
-.passkeyStatus button {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.passkeyStatus button:focus-visible {
-  outline: var(--bw-2) solid var(--focus);
-  outline-offset: var(--sp-0-5);
 }
 @media (max-width: 768px) {
   .panelFooter {

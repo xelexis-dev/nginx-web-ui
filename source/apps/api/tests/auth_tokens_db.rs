@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 fn actor(id: &str, role: Role) -> SessionPrincipal {
     SessionPrincipal {
         user_id: id.into(), email: Some(format!("{id}@example.test")), name: None, role, session_version: 3,
-        totp_enabled: true, requires_2fa: false, mfa_verified: true, expires_at: 0,
+        totp_enabled: true, requires_2fa: false, mfa_verified: true, signed_in_at: None, expires_at: 0,
     }
 }
 
@@ -39,7 +39,7 @@ async fn user_tokens_store_only_a_hash_and_audit_without_the_plaintext() {
     people(&db).await;
     let ed = actor("ed", Role::Editor);
     let expires = 1_900_000_000_000i64;
-    let issued = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, value("CI 배포용", &["config:read", "nginx:reload"], Some(expires))).await.unwrap();
+    let issued = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, None, value("CI 배포용", &["config:read", "nginx:reload"], Some(expires))).await.unwrap();
     assert!(issued.token.starts_with("nwu_u_") && issued.token.len() == 6 + 43, "{}", issued.token);
     assert!(issued.token[6..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
 
@@ -69,7 +69,7 @@ async fn scopes_are_bounded_by_vocabulary_kind_and_role() {
         let v = value("t", scopes, None);
         let who = who.clone();
         let state = db.state.clone();
-        async move { tokens::issue(&state, &who, &ctx(), kind, v).await }
+        async move { tokens::issue(&state, &who, &ctx(), kind, None, v).await }
     };
     assert_eq!(issue(&ed, TokenKind::User, &["bogus"]).await.unwrap_err(), rejected("알 수 없는 권한입니다: bogus"));
     assert_eq!(issue(&ed, TokenKind::User, &["config:read", "user:manage"]).await.unwrap_err(), rejected("이 토큰에 줄 수 없는 권한입니다: user:manage"));
@@ -86,7 +86,7 @@ async fn server_tokens_are_ownerless_audited_by_kind_only_and_pair() {
     let db = test_db().await;
     people(&db).await;
     let boss = actor("boss", Role::Admin);
-    let issued = tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, value("gw.example 연결용", &["node:pair"], Some(principal::now_unix_ms() + 86_400_000))).await.unwrap();
+    let issued = tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, None, value("gw.example 연결용", &["node:pair"], Some(principal::now_unix_ms() + 86_400_000))).await.unwrap();
     assert!(issued.token.starts_with("nwu_s_"));
     let owner: Option<String> = db.client.query_one("SELECT owner_user_id FROM access_tokens WHERE id = $1", &[&issued.id]).await.unwrap().get(0);
     assert_eq!(owner, None);
@@ -104,11 +104,11 @@ async fn lists_are_scoped_masked_and_carry_a_status() {
     people(&db).await;
     let (boss, ed) = (actor("boss", Role::Admin), actor("ed", Role::Editor));
     let now = principal::now_unix_ms();
-    let old = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, value("old", &["config:read"], Some(now + 60_000))).await.unwrap();
+    let old = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, None, value("old", &["config:read"], Some(now + 60_000))).await.unwrap();
     db.client.execute("UPDATE access_tokens SET created_at = now() - interval '1 day', expires_at = now() - interval '1 minute' WHERE id = $1", &[&old.id]).await.unwrap();
-    let mine = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, value("mine", &["config:read"], None)).await.unwrap();
-    tokens::issue(&db.state, &boss, &ctx(), TokenKind::User, value("boss's", &["config:read"], None)).await.unwrap();
-    tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, value("server", &["node:pair"], Some(principal::now_unix_ms() + 86_400_000))).await.unwrap();
+    let mine = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, None, value("mine", &["config:read"], None)).await.unwrap();
+    tokens::issue(&db.state, &boss, &ctx(), TokenKind::User, None, value("boss's", &["config:read"], None)).await.unwrap();
+    tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, None, value("server", &["node:pair"], Some(principal::now_unix_ms() + 86_400_000))).await.unwrap();
 
     let own = tokens::list(&db.state, &ed, &TokenScope::User { owner_user_id: "ed".into() }, now).await.unwrap();
     assert_eq!(own.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["mine", "old"], "own tokens only, newest first");
@@ -139,7 +139,7 @@ async fn list_views_keep_expired_tokens_and_details_keep_revoked_tokens() {
             ("expired and revoked", true, true),
         ] {
             let expires_at = principal::now_unix_ms() + 86_400_000;
-            let issued = tokens::issue(&db.state, actor, &ctx(), kind, value(name, &[permission], Some(expires_at))).await.unwrap();
+            let issued = tokens::issue(&db.state, actor, &ctx(), kind, None, value(name, &[permission], Some(expires_at))).await.unwrap();
             if expired {
                 db.client.execute(
                     "UPDATE access_tokens SET created_at = now() - interval '1 day', expires_at = now() - interval '1 minute' WHERE id = $1",
@@ -168,9 +168,9 @@ async fn revoke_is_scoped_once_and_never_says_whose() {
     let db = test_db().await;
     people(&db).await;
     let (boss, ed) = (actor("boss", Role::Admin), actor("ed", Role::Editor));
-    let bosses = tokens::issue(&db.state, &boss, &ctx(), TokenKind::User, value("b", &["config:read"], None)).await.unwrap();
-    let eds = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, value("e", &["config:read"], None)).await.unwrap();
-    let server = tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, value("s", &["node:pair"], Some(principal::now_unix_ms() + 86_400_000))).await.unwrap();
+    let bosses = tokens::issue(&db.state, &boss, &ctx(), TokenKind::User, None, value("b", &["config:read"], None)).await.unwrap();
+    let eds = tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, None, value("e", &["config:read"], None)).await.unwrap();
+    let server = tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, None, value("s", &["node:pair"], Some(principal::now_unix_ms() + 86_400_000))).await.unwrap();
     let ed_scope = TokenScope::User { owner_user_id: "ed".into() };
 
     assert_eq!(tokens::revoke(&db.state, &ed, &ctx(), &ed_scope, &bosses.id).await.unwrap_err(), TokenError::NothingToRevoke, "someone else's");
@@ -197,9 +197,9 @@ async fn revoke_is_scoped_once_and_never_says_whose() {
 #[ignore = "real DB"]
 async fn q3_w9_new_server_tokens_require_an_expiry() {
     let db=test_db().await; people(&db).await;
-    let result=tokens::issue(&db.state,&actor("boss",Role::Admin),&ctx(),TokenKind::Server,value("pair", &["node:pair"],None)).await;
+    let result=tokens::issue(&db.state,&actor("boss",Role::Admin),&ctx(),TokenKind::Server,None,value("pair", &["node:pair"],None)).await;
     assert!(result.is_err(),"new pairing tokens must expire");
-    assert!(tokens::issue(&db.state,&actor("ed",Role::Editor),&ctx(),TokenKind::User,value("user", &["config:read"],None)).await.is_ok());
+    assert!(tokens::issue(&db.state,&actor("ed",Role::Editor),&ctx(),TokenKind::User,None,value("user", &["config:read"],None)).await.is_ok());
 }
 
 #[tokio::test]
@@ -209,29 +209,70 @@ async fn issue_requires_current_enrollment_and_session_proof() {
     people(&db).await;
     let mut ed = actor("ed", Role::Editor);
     ed.mfa_verified = false;
-    assert_eq!(tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, value("unverified", &["config:read"], None)).await.unwrap_err(), TokenError::TwoFactorVerificationRequired);
+    let mut boss = actor("boss", Role::Admin);
+    boss.mfa_verified = false;
+    let expiry = Some(principal::now_unix_ms() + 60_000);
+    assert_eq!(
+        tokens::issue(&db.state, &boss, &ctx(), TokenKind::Server, None, value("unverified", &["node:pair"], expiry)).await.unwrap_err(),
+        TokenError::UnverifiedServerSession,
+    );
+    assert_eq!(tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, None, value("unverified", &["config:read"], None)).await.unwrap_err(), TokenError::TwoFactorVerificationRequired);
     db.client.execute("UPDATE users SET totp_enabled=false WHERE id='ed'", &[]).await.unwrap();
     ed.mfa_verified = true;
-    assert_eq!(tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, value("unenrolled", &["config:read"], None)).await.unwrap_err(), TokenError::TwoFactorRequired);
+    assert_eq!(tokens::issue(&db.state, &ed, &ctx(), TokenKind::User, None, value("unenrolled", &["config:read"], None)).await.unwrap_err(), TokenError::TwoFactorRequired);
     assert_eq!(db.client.query_one("SELECT count(*) FROM access_tokens", &[]).await.unwrap().get::<_, i64>(0), 0);
 }
 
 #[tokio::test]
 #[ignore = "real DB"]
-async fn issue_waits_for_user_lock_and_rechecks_security_changes() {
-    for change in ["enabled=false", "session_version=session_version+1", "role='viewer'", "totp_enabled=false", "approved=false"] {
-        let db = test_db().await;
-        people(&db).await;
-        let mut locker = db.state.db.get().await.unwrap();
-        let tx = locker.transaction().await.unwrap();
-        tx.query_one("SELECT id FROM users WHERE id='ed' FOR UPDATE", &[]).await.unwrap();
-        let state = db.state.clone();
-        let mut issuing = tokio::spawn(async move { tokens::issue(&state, &actor("ed", Role::Editor), &ctx(), TokenKind::User, value("raced", &["config:write"], None)).await });
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(80), &mut issuing).await.is_err(), "issue must wait for user lock");
-        tx.execute(&format!("UPDATE users SET {change} WHERE id='ed'"), &[]).await.unwrap();
-        tx.commit().await.unwrap();
-        assert!(issuing.await.unwrap().is_err(), "{change}");
-        assert_eq!(db.client.query_one("SELECT count(*) FROM access_tokens", &[]).await.unwrap().get::<_, i64>(0), 0);
+async fn issue_waits_for_user_lock_and_rechecks_security_changes_for_both_kinds() {
+    use std::time::Duration;
+
+    for kind in [TokenKind::User, TokenKind::Server] {
+        let mut changes = vec![
+            (None, "password_hash='new-hash'"),
+            (Some("old-hash"), "password_hash='reset-hash', session_version=session_version+1"),
+            (None, "role='viewer'"),
+            (None, "enabled=false"),
+            (None, "approved=false"),
+            (None, "session_version=session_version+1"),
+        ];
+        if kind == TokenKind::User {
+            changes.push((None, "totp_enabled=false"));
+        }
+        for (initial_hash, change) in changes {
+            let db = test_db().await;
+            insert_user(&db.client, UserRow { role: "admin", totp_enabled: true, ..Default::default() }, initial_hash).await;
+            let mut locker = db.state.db.get().await.unwrap();
+            let tx = locker.transaction().await.unwrap();
+            tx.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+            let pid: i32 = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+            let state = db.state.clone();
+            let issue = tokio::spawn(async move {
+                let expires = principal::now_unix_ms() + 60_000;
+                tokens::issue(&state, &actor("u1", Role::Admin), &ctx(), kind, initial_hash, value("raced", &["config:read"], Some(expires))).await
+            });
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let blocked: bool = db.client.query_one(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid)))",
+                        &[&pid],
+                    ).await.unwrap().get(0);
+                    if blocked { break; }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.expect("token issue waits for the actor row lock");
+            tx.execute(&format!("UPDATE users SET {change} WHERE id='u1'"), &[]).await.unwrap();
+            tx.commit().await.unwrap();
+            let expected = if change == "totp_enabled=false" {
+                TokenError::TwoFactorRequired
+            } else {
+                TokenError::SessionChanged
+            };
+            assert_eq!(issue.await.unwrap().unwrap_err(), expected, "{kind:?}: {change}");
+            assert_eq!(db.client.query_one("SELECT count(*) FROM access_tokens", &[]).await.unwrap().get::<_, i64>(0), 0);
+            assert!(audit_rows(&db.client, "token:issue").await.is_empty());
+        }
     }
 }
 
@@ -244,7 +285,7 @@ async fn admin_security_changes_revoke_atomically_and_never_revive_tokens() {
             let db = test_db().await;
             people(&db).await;
             db.client.execute("UPDATE users SET password_hash='old-hash' WHERE id='ed'", &[]).await.unwrap();
-            let token = tokens::issue(&db.state, &actor("ed", Role::Editor), &ctx(), TokenKind::User, value("retire", &["config:read"], None)).await.unwrap();
+            let token = tokens::issue(&db.state, &actor("ed", Role::Editor), &ctx(), TokenKind::User, Some("old-hash"), value("retire", &["config:read"], None)).await.unwrap();
             if reason == "pending-reject" { db.client.execute("UPDATE users SET approved=false WHERE id='ed'", &[]).await.unwrap(); }
             if fail_audit {
                 db.client.batch_execute("CREATE FUNCTION fail_token_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='token:revoke' THEN RAISE EXCEPTION 'forced token audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_token_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_token_audit()").await.unwrap();
@@ -281,8 +322,8 @@ async fn admin_security_changes_revoke_atomically_and_never_revive_tokens() {
 async fn repeated_security_revocation_has_no_extra_audit_and_preserves_other_token_kinds() {
     let db=test_db().await; people(&db).await;
     let ed=actor("ed",Role::Editor); let boss=actor("boss",Role::Admin);
-    let user=tokens::issue(&db.state,&ed,&ctx(),TokenKind::User,value("user",&["config:read"],None)).await.unwrap();
-    let server=tokens::issue(&db.state,&boss,&ctx(),TokenKind::Server,value("server",&["node:pair"],Some(principal::now_unix_ms()+60_000))).await.unwrap();
+    let user=tokens::issue(&db.state,&ed,&ctx(),TokenKind::User,None,value("user",&["config:read"],None)).await.unwrap();
+    let server=tokens::issue(&db.state,&boss,&ctx(),TokenKind::Server,None,value("server",&["node:pair"],Some(principal::now_unix_ms()+60_000))).await.unwrap();
     db.client.batch_execute("INSERT INTO gateway_tokens(id,name,token_hash,role,created_by_user_id) VALUES('gateway','fixture','gateway-hash','editor','ed')").await.unwrap();
     let mut client=db.state.db.get().await.unwrap();let tx=client.transaction().await.unwrap();
     tx.query_one("SELECT id FROM users WHERE id='ed' FOR UPDATE",&[]).await.unwrap();
@@ -312,6 +353,6 @@ fn provenance_protocol_is_typed_and_round_trips_without_relaxing_unknown_fields(
 async fn issue_does_not_return_plaintext_or_persist_a_token_when_audit_fails() {
     let db=test_db().await; people(&db).await;
     db.client.batch_execute("ALTER TABLE audit_logs ADD CONSTRAINT reject_token_issue CHECK(action <> 'token:issue')").await.unwrap();
-    assert_eq!(tokens::issue(&db.state,&actor("ed",Role::Editor),&ctx(),TokenKind::User,value("not-committed",&["config:read"],None)).await.unwrap_err(),TokenError::Unavailable);
+    assert_eq!(tokens::issue(&db.state,&actor("ed",Role::Editor),&ctx(),TokenKind::User,None,value("not-committed",&["config:read"],None)).await.unwrap_err(),TokenError::Unavailable);
     assert_eq!(db.client.query_one("SELECT count(*) FROM access_tokens",&[]).await.unwrap().get::<_,i64>(0),0);
 }

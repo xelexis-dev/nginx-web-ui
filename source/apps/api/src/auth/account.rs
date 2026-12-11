@@ -142,6 +142,10 @@ pub(super) fn reissue(
 /// The stored hash, or the TS refusal for an OAuth-only account (a password there would open a
 /// second door the provider does not control).
 async fn password_hash_of(state: &AppState, user_id: &str) -> Result<String, ApiError> {
+    stored_password_hash(state, user_id).await?.ok_or_else(|| refused("이 계정은 비밀번호를 사용하지 않습니다."))
+}
+
+async fn stored_password_hash(state: &AppState, user_id: &str) -> Result<Option<String>, ApiError> {
     let row = state
         .db
         .get()
@@ -151,7 +155,7 @@ async fn password_hash_of(state: &AppState, user_id: &str) -> Result<String, Api
         .await
         .map_err(|_| db_unavailable())?
         .ok_or_else(|| refused("사용자를 찾을 수 없습니다."))?;
-    row.get::<_, Option<String>>(0).ok_or_else(|| refused("이 계정은 비밀번호를 사용하지 않습니다."))
+    Ok(row.get(0))
 }
 
 // ─────────────────────────────── account ───────────────────────────────
@@ -201,27 +205,42 @@ async fn change_password(State(state): State<AppState>, Extension(ctx): Extensio
     if !errors.is_empty() {
         return Err(invalid(errors));
     }
-    // Re-authentication: a hijacked idle session cannot rotate the credentials.
-    check_current_password(&state, &principal.user_id, current).await?;
-    let hash = state.passwords.hash(next.to_owned()).await.map_err(|_| ApiError::internal())?;
-    let changed = state
-        .db
-        .get()
-        .await
-        .map_err(|_| db_unavailable())?
-        .execute(
-            "UPDATE users SET password_hash = $2, session_version = session_version + 1 WHERE id = $1 AND password_hash IS NOT NULL",
-            &[&principal.user_id, &hash],
-        )
-        .await
-        .map_err(|_| db_unavailable())?;
-    if changed == 0 {
-        return Err(refused("사용자를 찾을 수 없습니다."));
+    if principal.totp_enabled && !principal.mfa_verified {
+        return Err(refused("다시 로그인한 뒤 비밀번호를 바꾸세요."));
     }
-    write_audit(&state, &principal, &ctx, "user:change-own-password").await?;
+    let proof = check_current_password(&state, &principal.user_id, current).await?;
+    let hash = state.passwords.hash(next.to_owned()).await.map_err(|_| ApiError::internal())?;
+    commit_password_change(&state, &principal, &ctx, proof.as_deref(), &hash).await?;
+
     // Every session ended (sessionVersion); sign this device out too.
     let name = session::cookie_name(ctx.secure);
     with_cookies(redirect("/login"), session::clear_cookies(name, &session::request_cookies(&headers), ctx.secure))
+}
+
+async fn commit_password_change(
+    state: &AppState,
+    principal: &SessionPrincipal,
+    ctx: &RequestContext,
+    proved_hash: Option<&str>,
+    new_hash: &str,
+) -> Result<(), ApiError> {
+    let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
+    let tx = client.transaction().await.map_err(|_| db_unavailable())?;
+    let row = super::passkey_routes::lock_user(&tx, &principal.user_id).await?;
+    super::passkey_routes::same_account(&row, principal.session_version, proved_hash, principal.mfa_verified)?;
+    tx.execute(
+        "UPDATE users SET password_hash = $2, session_version = session_version + 1 WHERE id = $1",
+        &[&principal.user_id, &new_hash],
+    )
+    .await
+    .map_err(|_| db_unavailable())?;
+    audit::write(&*tx, &AuditEntry {
+        actor_id: Some(principal.user_id.clone()),
+        action: "user:change-own-password".into(),
+        ip: ctx.ip.clone(),
+        ..AuditEntry::default()
+    }).await.map_err(|_| db_unavailable())?;
+    tx.commit().await.map_err(|_| db_unavailable())
 }
 
 // ─────────────────────────────── 2FA ───────────────────────────────
@@ -231,10 +250,16 @@ async fn two_factor_view(State(state): State<AppState>, Extension(ctx): Extensio
     if principal.totp_enabled {
         return Ok(Json(json!({"enabled": true, "pending": null, "verificationRequired": !principal.mfa_verified})));
     }
+    let client = state.db.get().await.map_err(|_| db_unavailable())?;
+    let has_password: bool = client
+        .query_one("SELECT password_hash IS NOT NULL FROM users WHERE id = $1", &[&principal.user_id])
+        .await
+        .map_err(|_| db_unavailable())?
+        .get(0);
     // A fresh pending secret per view; persisted only once a code proves possession.
     let secret = totp::generate_secret();
     let uri = totp::otpauth_uri(&secret, principal.email.as_deref().unwrap_or("user"));
-    Ok(Json(json!({"enabled": false, "pending": {"secret": secret, "otpauthUri": uri}, "verificationRequired": false})))
+    Ok(Json(json!({"enabled": false, "pending": {"secret": secret, "otpauthUri": uri, "hasPassword": has_password}, "verificationRequired": false})))
 }
 
 async fn enable_two_factor(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Response, ApiError> {
@@ -251,6 +276,7 @@ async fn enable_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     if principal.totp_enabled {
         return Err(already());
     }
+    let proved_hash = prove_sensitive_action(&state, &principal, form.get("currentPassword")).await?;
     let codes = totp::generate_backup_codes(totp::BACKUP_CODE_COUNT);
     let to_hash = codes.clone();
     let hashes = state
@@ -267,8 +293,8 @@ async fn enable_two_factor(State(state): State<AppState>, Extension(ctx): Extens
         .await
         .map_err(|_| db_unavailable())?
         .query_opt(
-            "UPDATE users SET totp_secret = $2, totp_enabled = true, backup_codes = $3, totp_last_step = $4, session_version = session_version + 1 WHERE id = $1 AND NOT totp_enabled AND session_version = $5 AND enabled AND approved RETURNING session_version",
-            &[&principal.user_id, &sealed, &json!(hashes), &(matched.step as i64), &principal.session_version],
+            "UPDATE users SET totp_secret = $2, totp_enabled = true, backup_codes = $3, totp_last_step = $4, session_version = session_version + 1 WHERE id = $1 AND NOT totp_enabled AND session_version = $5 AND enabled AND approved AND password_hash IS NOT DISTINCT FROM $6 RETURNING session_version",
+            &[&principal.user_id, &sealed, &json!(hashes), &(matched.step as i64), &principal.session_version, &proved_hash],
         )
         .await
         .map_err(|_| db_unavailable())?;
@@ -301,25 +327,44 @@ async fn finish_two_factor_setup(State(state): State<AppState>, Extension(ctx): 
 
 /// Re-authentication with the current password, counted like a sign-in (10 per 15 minutes per
 /// account, on admission) so a stolen session cannot guess the password without limit.
-async fn check_current_password(state: &AppState, user_id: &str, current: &str) -> Result<(), ApiError> {
+pub(crate) async fn check_current_password(state: &AppState, user_id: &str, current: &str) -> Result<Option<String>, ApiError> {
     let stored = password_hash_of(state, user_id).await?;
-    check_password_against(state, user_id, current, stored).await
+    check_password_against(state, user_id, current, stored).await.map(Some)
+}
+
+/// Returns the password hash the write must recheck, or None for a recently signed-in password-less account.
+pub(crate) async fn prove_sensitive_action(
+    state: &AppState,
+    principal: &SessionPrincipal,
+    current: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    if let Some(hash) = stored_password_hash(state, &principal.user_id).await? {
+        let current = current.filter(|value| !value.is_empty())
+            .ok_or_else(|| one_field("currentPassword", "현재 비밀번호를 입력하세요."))?;
+        return check_password_against(state, &principal.user_id, current, hash).await.map(Some);
+    }
+
+    let now = now_unix_ms() / 1000;
+    if principal.signed_in_at.is_some_and(|time| (now - 10 * 60..=now).contains(&time)) {
+        return Ok(None);
+    }
+    Err(refused("본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요."))
 }
 
 /// [`check_current_password`] against a hash the caller already read (and will hold the row to).
-pub(crate) async fn check_password_against(state: &AppState, user_id: &str, current: &str, stored: String) -> Result<(), ApiError> {
+pub(crate) async fn check_password_against(state: &AppState, user_id: &str, current: &str, stored: String) -> Result<String, ApiError> {
     let throttle = &state.runtime.login_throttle;
     let key = format!("reauth:user:{user_id}");
     let attempt = throttle.begin_account(&key, now_unix_ms()).ok_or_else(|| {
         ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "실패가 잦아 잠시 차단되었습니다. 15분 뒤에 다시 시도하세요.")
     })?;
-    if !state.passwords.verify(current.to_owned(), stored).await {
+    if !state.passwords.verify(current.to_owned(), stored.clone()).await {
         attempt.keep();
         return Err(one_field("currentPassword", "현재 비밀번호가 올바르지 않습니다."));
     }
     drop(attempt);
     throttle.clear_account(&key);
-    Ok(())
+    Ok(stored)
 }
 
 /// A verified session only: an unverified one (an OAuth sign-in that has not passed the code)
@@ -337,11 +382,11 @@ async fn disable_two_factor(State(state): State<AppState>, Extension(ctx): Exten
         return Err(one_field("currentPassword", "현재 비밀번호를 입력하세요."));
     }
     let hash = password_hash_of(&state, &principal.user_id).await?;
-    check_password_against(&state, &principal.user_id, current, hash.clone()).await?;
+    let hash = check_password_against(&state, &principal.user_id, current, hash).await?;
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     let row = super::passkey_routes::lock_user(&tx, &principal.user_id).await?;
-    super::passkey_routes::same_account(&row, principal.session_version, &hash, principal.mfa_verified)?;
+    super::passkey_routes::same_account(&row, principal.session_version, Some(&hash), principal.mfa_verified)?;
     if !row.get::<_, bool>("totp_enabled") {
         return Err(refused(NOT_ENROLLED));
     }
@@ -395,7 +440,7 @@ async fn reset_two_factor(State(state): State<AppState>, Extension(ctx): Extensi
         return Err(one_field("currentPassword", "현재 비밀번호를 입력하세요."));
     }
     let hash = password_hash_of(&state, &principal.user_id).await?;
-    check_password_against(&state, &principal.user_id, current, hash.clone()).await?;
+    let hash = check_password_against(&state, &principal.user_id, current, hash).await?;
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     // Every user lock precedes credential locks, in the same order for reciprocal resets.
@@ -406,7 +451,7 @@ async fn reset_two_factor(State(state): State<AppState>, Extension(ctx): Extensi
             if id == target && error.status == StatusCode::UNAUTHORIZED { ApiError::not_found() } else { error }
         })?;
         if id == principal.user_id {
-            super::passkey_routes::same_account(&row, principal.session_version, &hash, principal.mfa_verified)?;
+            super::passkey_routes::same_account(&row, principal.session_version, Some(&hash), principal.mfa_verified)?;
         } else if !row.get::<_, bool>("totp_enabled") {
             return Err(refused(NOT_ENROLLED));
         }
@@ -616,4 +661,103 @@ async fn revoke_token(State(state): State<AppState>, Extension(ctx): Extension<R
     let (principal, scope) = me(&state, request.headers(), &ctx).await?;
     let form = read_form(request).await?;
     tokens::revoke_from_form(&state, &principal, &ctx, &scope, &form).await.map(Json)
+}
+
+#[cfg(test)]
+#[path = "../../tests/auth_support/mod.rs"]
+mod fixtures;
+
+#[cfg(test)]
+mod password_change_tests {
+    use super::*;
+    use crate::contracts::Role;
+    use fixtures::{TestDb, UserRow, audit_rows, ctx, insert_user, test_db};
+
+    const CURRENT: &str = "Current-passw0rd";
+    const RESET: &str = "Reset-passw0rd";
+    const AUDIT: &str = "user:change-own-password";
+
+    fn principal(id: &str, role: Role, session_version: i32) -> SessionPrincipal {
+        SessionPrincipal {
+            user_id: id.into(),
+            email: None,
+            name: None,
+            role,
+            session_version,
+            totp_enabled: false,
+            requires_2fa: false,
+            mfa_verified: false,
+            signed_in_at: None,
+            expires_at: i64::MAX,
+        }
+    }
+
+    async fn database() -> TestDb {
+        let db = test_db().await;
+        let hash = password::hash_password(CURRENT).unwrap();
+        insert_user(&db.client, UserRow::default(), Some(&hash)).await;
+        db
+    }
+
+    async fn stored_password(db: &TestDb) -> (String, i32) {
+        let row = db.client.query_one(
+            "SELECT password_hash, session_version FROM users WHERE id = 'u1'", &[],
+        ).await.unwrap();
+        (row.get(0), row.get(1))
+    }
+
+    #[tokio::test]
+    #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+    async fn concurrent_own_password_changes_commit_only_one_proof() {
+        let db = database().await;
+        let user = principal("u1", Role::Editor, 3);
+        let ctx = ctx();
+        let first_proof = check_current_password(&db.state, "u1", CURRENT).await.unwrap();
+        let second_proof = check_current_password(&db.state, "u1", CURRENT).await.unwrap();
+        let first_hash = password::hash_password("First-passw0rd").unwrap();
+        let second_hash = password::hash_password("Second-passw0rd").unwrap();
+        let (first, second) = tokio::join!(
+            commit_password_change(&db.state, &user, &ctx, first_proof.as_deref(), &first_hash),
+            commit_password_change(&db.state, &user, &ctx, second_proof.as_deref(), &second_hash),
+        );
+        let (winner, error) = match (first, second) {
+            (Ok(()), Err(error)) => (first_hash, error),
+            (Err(error), Ok(())) => (second_hash, error),
+            results => panic!("expected one committed password change, got {results:?}"),
+        };
+        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert_eq!(error.message, "인증 정보가 바뀌었거나 요청이 만료되었습니다. 다시 시작하세요.");
+        assert_eq!(stored_password(&db).await, (winner, 4));
+        assert_eq!(audit_rows(&db.client, AUDIT).await.len(), 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+    async fn admin_reset_requires_a_new_password_proof_for_own_change() {
+        let db = database().await;
+        let admin = principal("admin", Role::Admin, 3);
+        insert_user(&db.client, UserRow {
+            id: "admin", email: "admin@example.test", role: "admin", ..Default::default()
+        }, None).await;
+        let user = principal("u1", Role::Editor, 3);
+        let ctx = ctx();
+        let old_proof = check_current_password(&db.state, "u1", CURRENT).await.unwrap();
+        let new_hash = password::hash_password("New-own-passw0rd").unwrap();
+
+        crate::admin::users::reset_password(&db.state, &admin, &ctx, "u1", RESET, RESET, None)
+            .await.unwrap();
+        let after_reset = stored_password(&db).await;
+        let stale = commit_password_change(&db.state, &user, &ctx, old_proof.as_deref(), &new_hash)
+            .await.unwrap_err();
+        assert_eq!(stale.status, StatusCode::CONFLICT);
+        assert_eq!(stored_password(&db).await, after_reset);
+        assert!(audit_rows(&db.client, AUDIT).await.is_empty());
+
+        let fresh_user = principal("u1", Role::Editor, 4);
+        let fresh_proof = check_current_password(&db.state, "u1", RESET).await.unwrap();
+        commit_password_change(&db.state, &fresh_user, &ctx, fresh_proof.as_deref(), &new_hash)
+            .await.unwrap();
+        assert_eq!(stored_password(&db).await, (new_hash, 5));
+        assert_eq!(audit_rows(&db.client, AUDIT).await.len(), 1);
+    }
 }

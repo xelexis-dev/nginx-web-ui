@@ -48,7 +48,7 @@ export function AdminTwoFactor({
       actions={
         user.totpEnabled && !isSelf && canReset ? (
           <Button variant="dangerOutline" size="sm" onClick={() => setOpen(true)}>
-            2FA 초기화
+            2단계 인증 초기화
           </Button>
         ) : undefined
       }
@@ -72,7 +72,7 @@ export function AdminTwoFactor({
       ) : !canReset ? (
         <Banner
           tone="info"
-          title="외부 로그인 전용 관리자 계정은 2FA를 초기화할 수 없습니다."
+          title="외부 로그인 전용 관리자 계정은 2단계 인증을 초기화할 수 없습니다."
         >
           비밀번호를 사용하는 관리자에게 요청하세요.
         </Banner>
@@ -115,7 +115,7 @@ export function ResetDialog({
       open
       onClose={onClose}
       dismissible={!pending}
-      title={`${user.email ?? "이메일 없음"}의 2FA를 초기화하시겠습니까?`}
+      title={`${user.email ?? "이메일 없음"}의 2단계 인증을 초기화하시겠습니까?`}
       icon="danger"
       description={
         passkeyCount
@@ -131,10 +131,10 @@ export function ResetDialog({
             type="submit"
             form={id}
             variant="danger"
-            disabled={pending}
-            aria-busy={pending || undefined}
+            pending={pending}
+            pendingLabel="처리 중…"
           >
-            {pending ? "처리 중..." : "2FA 초기화"}
+            2단계 인증 초기화
           </Button>
         </>
       }

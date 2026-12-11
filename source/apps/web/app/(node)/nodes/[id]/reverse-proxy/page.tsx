@@ -155,17 +155,12 @@ export default async function NodeReverseProxyPage({
     <ServerList
       data={{ ...list, canApply }}
       basePath={basePath}
-      navigation={<SectionNav items={PROXY_TABS.filter(tab => tab.href !== "/reverse-proxy/templates").map(tab => ({ ...tab, href: `/nodes/${id}${tab.href}` }))} currentPath={basePath} label="프록시 구성" renderLink={link => <Link {...link} />} />}
-      // **템플릿 화면은 노드에 없다.** `(app)/reverse-proxy/templates` 는
-      // 게이트웨이 로컬 라우트이고(그 화면이 자기 DB 도 안 본다는 뜻이 아니라
-      // 노드 경로 아래에 같은 라우트가 없다는 뜻이다), 노드 경로로 링크를 만들면
-      // 404 다. `templatesHref: null` 이면 그 버튼만 사라진다.
+      navigation={<SectionNav items={PROXY_TABS.map(tab => ({ ...tab, href: `/nodes/${id}${tab.href}` }))} currentPath={basePath} label="프록시 구성" renderLink={link => <Link {...link} />} />}
       // 행 스위치는 상세 화면의 토글과 같은 명령을 **이 노드**로 묶어 보낸다.
       write={
         canWrite
           ? {
               newHref: `${basePath}/new`,
-              templatesHref: null,
               toggleAction: { id: "node.toggleNodeServer", args: [id] },
             }
           : null

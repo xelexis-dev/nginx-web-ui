@@ -247,7 +247,7 @@ async fn q3r1_pairing_token_reuse_and_cascade_revocation() {
     assert_eq!(statuses,[200,200]);
     let count:i64=db.client.query_one("SELECT count(*) FROM gateway_tokens",&[]).await.unwrap().get(0);
     assert_eq!(count,2);
-    let actor=nwui_api::auth::principal::SessionPrincipal{user_id:"u1".into(),email:None,name:None,role:nwui_api::contracts::Role::Admin,session_version:3,totp_enabled:false,requires_2fa:false,mfa_verified:true,expires_at:0};
+    let actor=nwui_api::auth::principal::SessionPrincipal{user_id:"u1".into(),email:None,name:None,role:nwui_api::contracts::Role::Admin,session_version:3,totp_enabled:false,requires_2fa:false,mfa_verified:true,signed_in_at:None,expires_at:0};
     nwui_api::auth::tokens::revoke(&db.state,&actor,&auth_support::ctx(),&nwui_api::auth::tokens::TokenScope::Server,"access-id").await.unwrap();
     let revoked:i64=db.client.query_one("SELECT count(*) FROM gateway_tokens WHERE revoked_at IS NOT NULL",&[]).await.unwrap().get(0);
     assert_eq!(revoked,2);
@@ -294,7 +294,7 @@ async fn q3_i5_viewers_do_not_receive_node_addresses_or_transport_errors() {
     use nwui_api::contracts::Role;
     let db=auth_support::test_db().await;
     db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_error) VALUES('n','Node','https://private-node.test','sealed','viewer','remote','private resolver error')",&[]).await.unwrap();
-    let mut actor=SessionPrincipal{user_id:"viewer".into(),email:None,name:None,role:Role::Viewer,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:false,expires_at:0};
+    let mut actor=SessionPrincipal{user_id:"viewer".into(),email:None,name:None,role:Role::Viewer,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:false,signed_in_at:None,expires_at:0};
     for path in ["nodes","nodes/n/layout"] {
         let value=nwui_api::nodes::views::view(&db.state, &(actor).clone().into(),path,&Default::default()).await.unwrap().unwrap();
         assert!(!value.to_string().contains("private-node.test"));
@@ -412,7 +412,9 @@ async fn q3r1_migration_preserves_legacy_pairing_and_orphan_gateways() {
 #[ignore="real DB"]
 async fn q3r1_ui_default_token_pairs_with_omitted_role_and_revokes_all_links() {
     let db=auth_support::test_db().await;
-    auth_support::insert_user(&db.client,auth_support::UserRow{role:"admin",totp_enabled:true,..Default::default()},None).await;
+    let password = "Pairing-passw0rd";
+    let hash = nwui_api::auth::password::hash_password(password).unwrap();
+    auth_support::insert_user(&db.client,auth_support::UserRow{role:"admin",totp_enabled:true,..Default::default()},Some(&hash)).await;
     nwui_api::nodes::service::ensure_instance_id(&db.state).await.unwrap();
     let now=nwui_api::auth::principal::now_unix_ms()/1000;
     let claims=json!({"id":"u1","sv":3,"mfaVerified":true,"totpEnabled":true});
@@ -424,7 +426,7 @@ async fn q3r1_ui_default_token_pairs_with_omitted_role_and_revokes_all_links() {
         .header("cookie",&cookie).header("content-type","application/x-www-form-urlencoded")
         .extension(ConnectInfo(SocketAddr::from(([127,0,0,1],40000))))
         .body(Body::from(payload.to_owned())).unwrap();
-    let response=app.clone().oneshot(browser("POST","/api/ui/v1/forms/admin.tokens.issue","name=UI-default&expiry=90d&scopes=node%3Apair&scopes=config%3Aread&scopes=config%3Awrite&scopes=nginx%3Areload")).await.unwrap();
+    let response=app.clone().oneshot(browser("POST","/api/ui/v1/forms/admin.tokens.issue",&format!("name=UI-default&expiry=90d&scopes=node%3Apair&scopes=config%3Aread&scopes=config%3Awrite&scopes=nginx%3Areload&currentPassword={password}"))).await.unwrap();
     assert_eq!(response.status(),StatusCode::OK);let issued=body(response).await;
     let token=issued["result"]["token"].as_str().unwrap();let id=issued["result"]["id"].as_str().unwrap();
     let legacy:bool=db.client.query_one("SELECT legacy_pairing FROM access_tokens WHERE id=$1",&[&id]).await.unwrap().get(0);assert!(!legacy);

@@ -110,14 +110,14 @@ export function OperationsOverview({ vm, notice }: { vm: OverviewVM; notice?: Re
                 <>
                   <Link
                     href="/audit"
-                    className={linkClassName({ variant: "back" })}
+                    className={linkClassName({ variant: "ink" })}
                   >
                     감사(24시간) {counts.audit24h.toLocaleString("ko-KR")}
                   </Link>
                   <span>
                     <Link
                       href="/history"
-                      className={linkClassName({ variant: "back" })}
+                      className={linkClassName({ variant: "ink" })}
                     >
                       마지막 적용
                     </Link>{" "}
@@ -441,7 +441,8 @@ function EventsPanel({ events }: { events: OverviewVM["events"] }) {
     <Surface
       variant="boxed"
       flush
-      title={<>최근 이벤트<ZoneLabel values={times} small /></>}
+      title="최근 이벤트"
+      tag={<ZoneLabel values={times} small />}
       actions={
         <Link href="/audit" className={linkClassName({ variant: "back" })}>
           감사 로그

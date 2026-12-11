@@ -52,8 +52,10 @@ export function RecipientDetailView({
         <Facts
           columns={2}
           items={[
-            { term: <>수신 주소</>, value: <>{recipient.address}</> },
-            { term: <>표시 이름</>, value: <>{recipient.label || "—"}</> },
+            // The title is the label, or the address when there is none: drop the fact it repeats.
+            recipient.label
+              ? { term: <>수신 주소</>, value: <>{recipient.address}</> }
+              : { term: <>표시 이름</>, value: <>—</> },
             {
               term: <>받을 사건</>,
               value: (

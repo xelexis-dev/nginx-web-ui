@@ -368,7 +368,7 @@ export function ServerForm({
                 cache: "프록시 캐시",
                 gzip: "gzip",
                 serverDirectives: "고급 — 추가 디렉티브 직접 입력",
-                locations: "위치",
+                locations: "경로",
               }[key.split(".")[0]!] ?? "서버"),
         value: message,
         onJump: () =>

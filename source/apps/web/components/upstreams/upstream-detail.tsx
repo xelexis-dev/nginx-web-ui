@@ -75,8 +75,8 @@ export function UpstreamDetail({
 
       <Surface title="설정 요약">
         <Facts
+          columns={2}
           items={[
-            { term: "이름", value: data.name },
             {
               term: "이름 확인",
               value: runtimeDnsModeLabel(data.resolveAtRuntime),

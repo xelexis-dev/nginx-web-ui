@@ -192,8 +192,9 @@ export function RouteEditor({
           </Field>
           {route.ipAccess ? (
             <Field
-              label="IP / CIDR (한 줄에 하나)"
+              label="IP / CIDR"
               htmlFor={`route-ip-entries-${index}`}
+              hint="한 줄에 하나"
               error={
                 route.ipAccess.mode === "whitelist" &&
                 route.ipAccess.entries.every((s) => !s.trim())

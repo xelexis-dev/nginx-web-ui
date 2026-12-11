@@ -1,8 +1,9 @@
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { StoryPathContext } from "./adapters/next-navigation";
 import { OperationsSectionNav } from "@/components/operations/operations-shell";
 import { PROXY_TABS } from "@/app/(app)/nav-links";
 import { ServerTemplates } from "@/components/reverse-proxy/server-templates";
-import { SERVER_TEMPLATES } from "@/app/(app)/reverse-proxy/server-templates";
+import { SERVER_TEMPLATES, templateFacts } from "@/app/(app)/reverse-proxy/server-templates";
 import { NodeErrorCard } from "@/components/node-error";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
@@ -19,7 +20,6 @@ import { ProductFrame, productViewports } from "./frame";
 
 const WRITE = {
   newHref: "/reverse-proxy/new",
-  templatesHref: "/reverse-proxy/templates",
   toggleAction: { id: "reverse-proxy.toggleServer", args: [] },
 };
 
@@ -84,7 +84,6 @@ export const Node: Story = {
     navigation: undefined,
     write: {
       newHref: "/nodes/node-a/reverse-proxy/new",
-      templatesHref: null,
       toggleAction: { id: "node.toggleNodeServer", args: ["node-a"] },
     },
   },
@@ -105,21 +104,91 @@ export const NodeOffline: Story = {
     </section>
   ),
 };
+// Stand-in for the API-rendered preview: one location block per proxy target.
+const storyConfig = (t: (typeof SERVER_TEMPLATES)[number]) =>
+  [
+    "server {",
+    `    listen ${t.defaults.listen};`,
+    `    server_name ${t.previewServerName};`,
+    ...templateFacts(t)[0]!.lines.flatMap((line) => {
+      const [path, target] = line.includes(" → ") ? line.split(" → ") : ["/", line];
+      return [`    location ${path} {`, `        proxy_pass ${target};`, "    }"];
+    }),
+    "}",
+  ].join("\n");
+
+const templatesRender = (args: { write?: unknown }) => (
+  <ServerTemplates
+    canWrite={!!args.write}
+    items={SERVER_TEMPLATES.map((t) => ({
+      id: t.id,
+      name: t.name,
+      summary: t.summary,
+      facts: templateFacts(t),
+      preview: { config: storyConfig(t), error: null },
+    }))}
+  />
+);
+
+const templateRows = (canvasElement: HTMLElement) =>
+  within(within(canvasElement).getByRole("list", { name: "템플릿" })).getAllByRole("button");
+
 export const Templates: Story = {
+  name: "템플릿 선택",
   args: { basePath: "/reverse-proxy/templates" },
-  render: (args) => (
-    <ServerTemplates
-      canWrite={!!args.write}
-      navigation={
-        <StoryPathContext.Provider value="/reverse-proxy/templates"><OperationsSectionNav items={PROXY_TABS} label="프록시 구성" /></StoryPathContext.Provider>
-      }
-      items={SERVER_TEMPLATES.map((t) => ({
-        id: t.id,
-        name: t.name,
-        tags: t.tags,
-      }))}
-    />
-  ),
+  render: templatesRender,
+  play: async ({ canvasElement }) => {
+    const rows = templateRows(canvasElement);
+    const pane = within(within(canvasElement).getByRole("region", { name: "미리보기" }));
+    await expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual(["true", null, null, null, null]);
+    await expect(pane.getByRole("heading", { level: 2, name: "Nexus Repository" })).toBeVisible();
+    await userEvent.click(rows[1]!);
+    await expect(rows[1]).toHaveAttribute("aria-current", "true");
+    await expect(rows[0]).not.toHaveAttribute("aria-current");
+    await expect(pane.getByRole("heading", { level: 2, name: "Nexus Docker 레지스트리" })).toBeVisible();
+    rows[2]!.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(rows[2]).toHaveAttribute("aria-current", "true");
+    await expect(rows[2]).toHaveFocus();
+    await expect(pane.getByRole("heading", { level: 2, name: "Nexus 통합" })).toBeVisible();
+    await expect(pane.getByRole("link", { name: "이 템플릿으로 생성" })).toHaveAttribute(
+      "href",
+      "/reverse-proxy/new?template=nexus-combined",
+    );
+    await expect(within(canvasElement).queryByRole("dialog")).toBeNull();
+  },
+};
+
+export const TemplatesNarrow: Story = {
+  name: "템플릿 선택 · 390",
+  args: { basePath: "/reverse-proxy/templates" },
+  globals: { viewport: { value: "p390", isRotated: false } },
+  render: templatesRender,
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(canvasElement.ownerDocument.defaultView!.matchMedia("(max-width: 768px)").matches).toBe(true);
+    const rows = templateRows(canvasElement);
+    // The first render matches the server (row 1 current); the width effect then drops it.
+    await waitFor(() => expect(rows.some((row) => row.hasAttribute("aria-current"))).toBe(false));
+    await userEvent.click(rows[1]!);
+    const dialog = await view.findByRole("dialog", { name: "Nexus Docker 레지스트리" });
+    await expect(dialog).toHaveAccessibleDescription("별도 도메인");
+    await expect(within(dialog).getByText("생성될 nginx 설정")).toBeVisible();
+    await expect(within(dialog).getByRole("link", { name: "이 템플릿으로 생성" })).toHaveAttribute(
+      "href",
+      "/reverse-proxy/new?template=nexus-docker",
+    );
+    await userEvent.click(within(dialog).getByText("닫기", { selector: "button" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(rows[1]).toHaveFocus());
+    rows[3]!.focus();
+    await userEvent.keyboard("{Enter}");
+    const gitlab = await view.findByRole("dialog", { name: "GitLab" });
+    // Header ×. Escape needs a trusted key press (synthetic keys do not close a <dialog>).
+    await userEvent.click(within(gitlab).getAllByRole("button", { name: "닫기" })[0]!);
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(rows[3]).toHaveFocus());
+  },
 };
 
 const LONG_REASON_DATA = {

@@ -14,7 +14,7 @@ beforeEach(() => vi.clearAllMocks());
 it("template gallery reads API previews and respects API write permission",async()=>{
   const previews=Object.fromEntries(["nexus","nexus-docker","nexus-combined","gitlab","gitlab-registry"].map(id=>[id,{config:`# api template ${id}`,error:null}]));
   mocks.read.mockResolvedValue({canWrite:false,previews});const html=renderToStaticMarkup(await TemplatesPage());
-  expect(mocks.read).toHaveBeenLastCalledWith("/reverse-proxy/templates");expect(html).toContain("# api template nexus-combined");expect(html).toContain("GitLab Container Registry");expect(html).not.toContain("이 템플릿으로 생성");
+  expect(mocks.read).toHaveBeenLastCalledWith("/reverse-proxy/templates");expect(html).toContain("# api template nexus</span>");expect(html).not.toContain("# api template nexus-combined");expect(html).toContain("GitLab Container Registry");expect(html).not.toContain("이 템플릿으로 생성");
 });
 it("local detail pages display API-rendered previews including target certificate paths", async () => {
   mocks.read.mockResolvedValueOnce({server:{id:"s",serverName:"example.test",listen:80,enabled:true,config:{},upstreamId:null,certificateId:null},upstreams:[],certificates:[],canWrite:false,selfProxyNotice:false,preview:{config:"ssl_certificate /api-instance/certs/c/fullchain.pem;",error:null}});

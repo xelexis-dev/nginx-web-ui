@@ -20,15 +20,19 @@ import type { TokenScope } from "@repo/contracts";
 type TokenKind = "user" | "server";
 import type { IssueTokenState } from "./form-types";
 import { useApiAction, type FormAction } from "@/lib/use-api-action";
+import { IdentityCheck } from "../identity-check";
 import { EXPIRY_PRESETS, SCOPE_LABELS, type ExpiryPreset } from "./tokens";
 import styles from "./tokens.module.css";
 
 const INITIAL: IssueTokenState = { ok: false };
 
-// Only non-secret inputs are present; success replaces this form with the one-time result panel.
 function preserveTokenForm(form: HTMLFormElement | null) {
   if (!form) return;
-  form.onreset = (event) => event.preventDefault();
+  form.onreset = (event) => {
+    event.preventDefault();
+    const password = form.querySelector<HTMLInputElement>('[name="currentPassword"]');
+    if (password) password.value = "";
+  };
   return () => {
     form.onreset = null;
   };
@@ -63,6 +67,7 @@ export interface TokenFormProps {
   /** 목록 경로 — 「취소」와 발급 후 「완료」가 가는 곳. */
   basePath: string;
   kind: TokenKind;
+  hasPassword: boolean;
   twoFactorEnabled?: boolean;
   /** 만료 기본 선택. 종류마다 알맞은 기본이 다를 수 있어 열어 둔다. */
   defaultPreset?: ExpiryPreset;
@@ -91,6 +96,7 @@ export function TokenForm({
   action,
   basePath,
   kind,
+  hasPassword,
   twoFactorEnabled = true,
   defaultPreset = "90d",
 }: TokenFormProps) {
@@ -118,6 +124,7 @@ export function TokenForm({
     return (
       <Surface
         title={<span id="token-issued-title">토큰을 발급했습니다</span>}
+        description={state.name}
         aria-labelledby="token-issued-title"
       >
         <div className={styles.secretContent}>
@@ -127,9 +134,6 @@ export function TokenForm({
             title="다시 볼 수 없습니다. 지금 복사해 보관하세요."
           />
           <CodePane title="토큰" variant="secret" code={state.token} />
-          <p className={styles.secretMeta}>
-            이름: {state.name}
-          </p>
           <div className={styles.secretActions}>
             <Link
               href={basePath}
@@ -177,29 +181,17 @@ export function TokenForm({
     >
       <FormErrors
         errors={state.fieldErrors}
-        targets={{ expiresAt: "token-expiry", scopes: "token-scopes" }}
+        targets={{ expiresAt: "token-expiry", scopes: "token-scopes", currentPassword: "token-current-password" }}
       />
       <FormStack>
         <Card
           id="access-token"
-          title={kind === "server" ? "새 서버 토큰" : "새 액세스 토큰"}
+          title="토큰"
           errorCount={
-            Object.values(state.fieldErrors ?? {}).filter(Boolean).length
+            [state.fieldErrors?.name, state.fieldErrors?.expiresAt, state.fieldErrors?.scopes].filter(Boolean).length
           }
         >
           <div className={formFieldsClassName({ columns: 2 })}>
-            {state.error ? (
-              <div data-wide>
-                <Banner
-                  tone="error"
-                  role="alert"
-                  title="토큰을 발급하지 못했습니다"
-                >
-                  {state.error}
-                </Banner>
-              </div>
-            ) : null}
-
             <Field
               label="이름"
               htmlFor="token-name"
@@ -282,15 +274,16 @@ export function TokenForm({
             </FieldGroup>
           </div>
         </Card>
-        <FormBar>
+        <IdentityCheck inputId="token-current-password" hasPassword={hasPassword} state={state} />
+        <FormBar note={hasPassword ? undefined : "로그인 후 10분 안에만 발급할 수 있습니다."}>
           <Link
             href={basePath}
             className={buttonClassName({ variant: "secondary" })}
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            {pending ? "발급하는 중..." : "토큰 발급"}
+          <Button type="submit" pending={pending} pendingLabel="발급 중…">
+            토큰 발급
           </Button>
         </FormBar>
       </FormStack>

@@ -48,8 +48,9 @@ describe.each(ROUTES)("ImportForm on $name", ({ action, certId, cancelHref, subm
     expect(files.map((f) => attr(f, "accept"))).toEqual([".pem,.crt,.cer,.txt", ".pem,.key,.txt"]);
   });
 
-  it("names each chooser for what it loads", () => {
-    expect(files.map((f) => attr(f, "aria-label"))).toEqual(["인증서 파일 선택", "개인키 파일 선택"]);
+  it("names each loader for what it loads (C-32)", () => {
+    expect(files.map((f) => attr(f, "aria-label"))).toEqual(["인증서 파일에서 불러오기", "개인키 파일에서 불러오기"]);
+    expect(html.match(/파일에서 불러오기<\/label>/g)).toHaveLength(2);
   });
 
   it("submits the PEM text only through the hidden fields", () => {
@@ -61,7 +62,7 @@ describe.each(ROUTES)("ImportForm on $name", ({ action, certId, cancelHref, subm
   it(certId ? "replaces that certificate" : "registers a new certificate", () => {
     const id = inputs.find((t) => attr(t, "name") === "id");
     expect(id ? attr(id, "value") : undefined).toBe(certId);
-    expect(html).toMatch(new RegExp(`<button[^>]*type="submit"[^>]*>${submit}</button>`));
+    expect(html).toMatch(new RegExp(`<button[^>]*type="submit"[^>]*><span[^>]*><span[^>]*>${submit}</span>`));
     expect(html).toContain(`href="${cancelHref}"`);
   });
 });

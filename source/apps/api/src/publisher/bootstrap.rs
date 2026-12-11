@@ -268,7 +268,7 @@ async fn guard_inner(config:&RuntimeConfig,nginx_conf:&Path,quarantine:&Path,mut
 #[cfg(test)]
 mod scheduler_tests {
     #[tokio::test(flavor = "current_thread")]
-    async fn boot_target_scan_does_not_park_the_async_executor() {
+    async fn boot_target_scan_isolates_unanswered_names_without_parking_the_async_executor() {
         use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
         let mut config = crate::config::RuntimeConfig::read(|key| match key {
             "DATABASE_URL" => Some("postgres://test:test@127.0.0.1/test".into()),
@@ -296,10 +296,10 @@ mod scheduler_tests {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             assert!(responsive.load(Ordering::SeqCst), "boot DNS scan blocked the async executor");
-            vec!["127.0.0.1".parse().unwrap()]
+            Vec::new()
         }).await.unwrap();
         task.await.unwrap();
-        assert!(scan.conf.contains("server-slow.conf"), "offloading must retain internal-target rejection");
+        assert!(scan.conf.contains("server-slow.conf"), "boot must isolate an unanswered internal-port name");
     }
 }
 

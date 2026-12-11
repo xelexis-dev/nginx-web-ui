@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "nginx-web-ui browser API",
-    "version": "2.3.1",
+    "version": "2.3.2",
     "description": "Use a user API token (Authorization: Bearer nwu_u_…) over HTTPS on operations under /api/ui/v1 that list userToken. The token needs both the listed scopes and the current owner role. A browser session uses a cookie and same-origin protection on writes. A user-token request does not need Origin, and cross-site Fetch Metadata is refused. No CORS access is provided.\n\nOn /api/ui/v1, 401 invalid_token means the user credential could not be accepted (with a Bearer challenge). On protected UI operations, 401 wrong_token_kind with a Bearer challenge means a server-shaped credential was supplied without a usable browser session. A request without a usable user token or browser session can receive 401 unauthorized with a Session challenge. On a valid user-token request, 403 two_factor_required means the owner needs to enroll in two-factor authentication, 403 insufficient_scope means the token lacks effective permission, 403 session_required_for_action means a web sign-in is required, and 403 invalid_origin indicates disallowed Fetch Metadata. HTTP 429 can include Retry-After.\n\nFor gateway-to-node calls under /api/v1, the gateway uses the credential returned by pairing and sends X-Gateway-Version. POST /api/v1/pair uses a server token with node:pair permission in the pairing body. Protected node calls return 401 unauthorized for missing or invalid gateway credentials, 403 forbidden for insufficient gateway role, and 409 version_mismatch for an incompatible or missing gateway version. Pairing can return 403 forbidden for an authenticated credential of the wrong kind, missing node:pair or an inactive issuer. Unknown and revoked credentials share the same rejection.\n\nForms accept multipart/form-data text parts or application/x-www-form-urlencoded. Examples show field names and values before form encoding. Encode each field as text, and repeat the key for any example array of form values. A value such as _apiArgs or ipAccess is itself JSON text in a single form field. JSON request bodies and multipart file parts are unsupported. redirectTo and refresh are optional UI hints in the JSON response.\n\nHTTP errors use error.code, error.message and optional error.fieldErrors (a map of field names to messages). A form can return HTTP 200 with result.ok=false, result.error and optional result.fieldErrors, which may be null. A relayed node failure can instead carry result.nodeError with nodeId, retryHref, listHref and a failure object with kind, message and nodeVersion. Control and relayed node form failures sent to user API tokens also carry result.code. Request errors can identify _form, _apiArgs, a specific argument or id using error.fieldErrors. Check both HTTP status and the documented result for the action. Some successful forms return only navigation or refresh hints.\n\n### Reverse proxy, certificate and apply workflow\n\nEach successful container start publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply.\n\n1. Select a reverse proxy from the /reverse-proxy view by exact serverName and confirm its ID if the name has multiple matches. For a new proxy, submit reverse-proxy.createServer with a direct target or an existing upstream ID.\n2. To add TLS, create a certificate using certificates.createCertificate, or import existing PEM material using certificates.importCertificate. Read the certificate detail view until issuance completes. For manual DNS-01, publish the shown TXT records and call certificates.submitDnsChallengeAction after they propagate.\n3. Read the current server settings and version, and submit reverse-proxy.patchServer with certificateId and the current revision. Use reverse-proxy.updateServer for a complete replacement. Stop and read again if the revision conflicts.\n4. Read preview in the server detail and pending in the list view. Call apply.applyConfig to activate saved changes. Check the HTTP status, result.ok and result.output. For a paired node, use the corresponding /nodes/<id> views and node.* commands, including node.applyNodeConfig.\n\nThe remaining form operations cover upstreams, streams, rollback, node status refresh, notifications, mail recipients, metrics settings and selected user-management tasks. The operation description marks workflows that require a browser session."
   },
   "paths": {
@@ -1584,7 +1584,14 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
-            "$ref": "#/components/responses/ApiError"
+            "description": "Password change refused because the account has no password, the login must be repeated to verify two-factor authentication, or the account or session changed before the password could be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/ApiError"
@@ -1738,6 +1745,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -1763,6 +1774,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -1798,7 +1813,8 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Invalid form fields, including a missing or incorrect current password."
           },
           "401": {
             "$ref": "#/components/responses/ApiError"
@@ -1810,7 +1826,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Action refused, including when a password-less account has no sign-in in the last 10 minutes."
           },
           "413": {
             "$ref": "#/components/responses/ApiError"
@@ -1822,7 +1839,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Too many incorrect current-password attempts."
           },
           "502": {
             "$ref": "#/components/responses/ApiError"
@@ -1964,6 +1982,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -1989,6 +2011,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -2024,7 +2050,8 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Invalid form fields, including a missing or incorrect current password."
           },
           "401": {
             "$ref": "#/components/responses/ApiError"
@@ -2036,7 +2063,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Action refused, including when a password-less account has no sign-in in the last 10 minutes."
           },
           "413": {
             "$ref": "#/components/responses/ApiError"
@@ -2048,7 +2076,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Too many incorrect current-password attempts."
           },
           "502": {
             "$ref": "#/components/responses/ApiError"
@@ -2077,6 +2106,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -2102,6 +2135,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -2137,7 +2174,8 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Invalid form fields, including a missing or incorrect current password."
           },
           "401": {
             "$ref": "#/components/responses/ApiError"
@@ -2149,7 +2187,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Action refused, including when a password-less account has no sign-in in the last 10 minutes."
           },
           "413": {
             "$ref": "#/components/responses/ApiError"
@@ -2161,7 +2200,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Too many incorrect current-password attempts."
           },
           "502": {
             "$ref": "#/components/responses/ApiError"
@@ -4734,6 +4774,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -4759,6 +4803,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "description": "Required for an account with a password; omit for a password-less account."
+                  },
                   "_apiArgs": {
                     "type": "string",
                     "description": "JSON array of static command arguments, at most 8 strings of at most 2048 UTF-8 bytes; never an API URL, function name or SQL.",
@@ -4794,7 +4842,8 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Invalid form fields, including a missing or incorrect current password."
           },
           "401": {
             "$ref": "#/components/responses/ApiError"
@@ -4806,7 +4855,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Action refused, including when a password-less account has no sign-in in the last 10 minutes."
           },
           "413": {
             "$ref": "#/components/responses/ApiError"
@@ -4818,7 +4868,8 @@
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
-            "$ref": "#/components/responses/ApiError"
+            "$ref": "#/components/responses/ApiError",
+            "description": "Too many incorrect current-password attempts."
           },
           "502": {
             "$ref": "#/components/responses/ApiError"
@@ -13208,7 +13259,7 @@
           }
         ],
         "summary": "nodes.updateNode",
-        "description": "Browser workflow only. User API tokens cannot call this action. Connection management requires a signed-in administrator. Explicit browser command. Origin is required even for anonymous setup/login. Roles, MFA, ownership and field rules are enforced by the API. Unknown form fields are ignored. redirectTo, if present, is a local UI path.",
+        "description": "Browser workflow only. User API tokens cannot call this action. Connection management requires a signed-in administrator. Explicit browser command. Origin is required even for anonymous setup/login. Roles, MFA, ownership and field rules are enforced by the API. Unknown form fields are ignored. redirectTo, if present, is a local UI path. To change the URL scheme, host or effective port, unpair the node and pair it again at the new address.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -37096,7 +37147,8 @@
                 "additionalProperties": false,
                 "required": [
                   "secret",
-                  "otpauthUri"
+                  "otpauthUri",
+                  "hasPassword"
                 ],
                 "properties": {
                   "secret": {
@@ -37104,6 +37156,9 @@
                   },
                   "otpauthUri": {
                     "type": "string"
+                  },
+                  "hasPassword": {
+                    "type": "boolean"
                   }
                 }
               },

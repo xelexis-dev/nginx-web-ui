@@ -21,10 +21,10 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>사용자 수정</>} />
+      <PageHeader title={<>사용자 수정</>} description={user.email ?? undefined} />
 
       <div>
-        <EditUserForms id={user.id} email={user.email} currentRole={user.role} hasPassword={user.hasPassword} />
+        <EditUserForms id={user.id} currentRole={user.role} hasPassword={user.hasPassword} />
       </div>
     </section>
   );

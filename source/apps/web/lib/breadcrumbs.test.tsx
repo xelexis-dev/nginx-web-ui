@@ -100,7 +100,7 @@ it("mirrors every real page in every shell, without slot catch-alls or extra pag
     }
   }
   expect(Object.keys(breadcrumbRoutes).sort()).toEqual(patterns.sort());
-  expect(patterns).toHaveLength(104);
+  expect(patterns).toHaveLength(106);
 });
 
 const modules = import.meta.glob("../app/**/page.tsx");
@@ -166,7 +166,7 @@ it.each([
     { upstream: { name: "backend" } },
     "backend",
   ],
-  ["/stream/[id]", { stream: { listen: 5432 } }, "listen 5432"],
+  ["/stream/[id]", { stream: { listen: 5432, protocol: "udp" } }, "5432/UDP"],
   [
     "/certificates/[id]",
     { data: { alias: "운영 인증서", domains: { primary: "api.test" } } },
@@ -177,7 +177,6 @@ it.each([
     { certificate: { alias: "", domains: ["api.test"] } },
     "api.test",
   ],
-  ["/history/[id]", { snapshot: { label: "배포 전" } }, "배포 전"],
   ["/audit/[id]", { log: { action: "설정 적용" } }, "설정 적용"],
   ["/admin/oauth/[id]", { name: "회사 OIDC" }, "회사 OIDC"],
   [
@@ -212,6 +211,22 @@ it.each([
     expect(state.reads).toHaveLength(1);
   },
 );
+it.each([
+  ["/history/[id]", { snapshot: { label: "배포 전" }, iso: "2026-11-11T09:00:00Z" }],
+  ["/history/[id]", { snapshot: { label: "apply @ 2026-11-11T09:00:01.250Z" }, iso: "2026-11-11T09:00:00Z" }],
+  ["/history/[id]", { snapshot: { label: null }, iso: "2026-11-11T09:00:00Z" }],
+  ["/admin/backups/[id]", { createdAt: "2026-11-11T09:00:00Z" }],
+] as const)("names %s by its time without a zone label", async (pattern, value) => {
+  state.value = value;
+  const html = renderToStaticMarkup(
+    await renderBreadcrumbs(pattern, { params: Promise.resolve(params) }),
+  );
+  expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+  expect(html).toMatch(/<time[^>]*>2026-11-11 18:00:00<\/time>/);
+  expect(html).not.toContain("배포 전");
+  expect(html).not.toContain("apply @");
+  expect(state.reads).toHaveLength(1);
+});
 it("reuses node layout metadata and the node page's nested response without a second name endpoint", async () => {
   state.value = {
     ok: true,
@@ -230,15 +245,24 @@ it("reuses node layout metadata and the node page's nested response without a se
   ]);
 });
 it.each([
-  "/certificates/[id]/replace",
-  "/nodes/[id]/certificates/[cid]/replace",
-] as const)("keeps certificate replacement nameless at %s", async (pattern) => {
+  [
+    "/certificates/[id]/replace",
+    { data: { alias: "운영 인증서", domains: { primary: "api.test" } } },
+    '<a title="운영 인증서" href="/certificates/item-1">',
+  ],
+  [
+    "/nodes/[id]/certificates/[cid]/replace",
+    { ok: true, data: { certificate: { certificate: { alias: "", domains: ["node.test"] } } } },
+    '<a title="node.test" href="/nodes/item-1/certificates/cert-1">',
+  ],
+] as const)("names the certificate between 인증서 and 교체 at %s", async (pattern, value, link) => {
+  state.value = value;
   const html = renderToStaticMarkup(
     await renderBreadcrumbs(pattern, { params: Promise.resolve(params) }),
   );
-  expect(html).toContain("교체");
+  expect(html).toContain(link);
+  expect(html).toMatch(/<span aria-current="page"[^>]*>교체<\/span>/);
   expect(html).not.toContain("상세");
-  expect(state.reads.every((r) => r.path.endsWith("/layout"))).toBe(true);
 });
 it("reads certificate query parameters only where the page itself sends them", async () => {
   state.value = { data: { alias: "인증서" } };
@@ -283,6 +307,13 @@ it("renders the separate password page breadcrumb without any data read", async 
   expect(html).toContain('href="/account"');
   expect(html).toContain('aria-current="page"');
   expect(html).toContain("비밀번호 변경");
+  expect(state.reads).toEqual([]);
+});
+
+it("names the new backup key page 「새 키」 like its title, without an API read", async () => {
+  const html = renderToStaticMarkup(await renderBreadcrumbs("/admin/backups/keys/new"));
+  expect(html).toContain('aria-current="page" title="새 키">새 키</span>');
+  expect(html).not.toContain("새 키 만들기");
   expect(state.reads).toEqual([]);
 });
 

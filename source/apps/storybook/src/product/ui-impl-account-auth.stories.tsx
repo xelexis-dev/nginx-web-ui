@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PageHeader } from "@repo/ui";
 import { AccountOverview } from "@/app/(app)/account/account-overview";
 import { AccountTokensView } from "@/app/(app)/account/tokens/token-list";
@@ -46,7 +47,7 @@ type Kind =
   | "global"
   | "api"
   | "roles";
-function AccountPreview({ kind }: { kind: Kind }) {
+function AccountPreview({ kind, hasPassword = true }: { kind: Kind; hasPassword?: boolean }) {
   if (kind === "account")
     return (
       <AccountOverview
@@ -101,13 +102,14 @@ function AccountPreview({ kind }: { kind: Kind }) {
     kind.startsWith("token-new")
       ? "새 액세스 토큰"
       : kind === "enroll"
-        ? "2단계 인증 (2FA) 설정"
+        ? "2단계 인증"
         : "2단계 인증 확인";
   return (
     <section className={layout.page}>
       <PageHeader title={title} />
       {kind.startsWith("token-new") ? (
         <TokenForm
+          hasPassword={hasPassword}
           kind="user"
           twoFactorEnabled={kind !== "token-new-off"}
           scopes={["config:read", "config:write", "nginx:reload"]}
@@ -116,6 +118,7 @@ function AccountPreview({ kind }: { kind: Kind }) {
         />
       ) : kind === "enroll" ? (
         <TwoFactorEnroll
+          hasPassword
           secret="PREVIEW-KEY-NOT-A-REAL-SECRET"
           qrDataUrl="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Crect width='220' height='220' fill='white'/%3E%3Ctext x='20' y='110'%3EQR preview%3C/text%3E%3C/svg%3E"
         />
@@ -154,6 +157,51 @@ type Story = StoryObj<typeof meta>;
 export const Account: Story = {};
 export const Tokens: Story = { args: { kind: "tokens" } };
 export const NewToken: Story = { args: { kind: "token-new" } };
+export const NewTokenPasswordless: Story = { args: { kind: "token-new", hasPassword: false } };
+
+function tokenFailure(hasPassword: boolean, message: string, fieldError = false): Story {
+  return {
+    args: { kind: "token-new", hasPassword },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const name = canvas.getByLabelText("이름");
+      const password = canvas.queryByLabelText("현재 비밀번호");
+      const scope = canvas.getAllByRole("checkbox")[0]!;
+      const expiry = canvas.getByLabelText("만료");
+      const prior = window.__NWUI_PREVIEW_ACTION__;
+      window.__NWUI_PREVIEW_ACTION__ = async (action, _, form) => {
+        await expect(action?.id).toBe("account.tokens.issue");
+        await expect(form.get("currentPassword")).toBe(hasPassword ? "fixture" : null);
+        await expect(form.get("name")).toBe("내 토큰");
+        await expect(form.get("expiry")).toBe("30d");
+        await expect(form.getAll("scopes")).toEqual(["config:read"]);
+        return fieldError
+          ? { ok: false, error: "입력값이 올바르지 않습니다.", fieldErrors: { currentPassword: message } }
+          : { ok: false, error: message };
+      };
+      try {
+        await userEvent.type(name, "내 토큰");
+        await userEvent.click(expiry);
+        within(canvas.getByRole("option", { name: "30일" })).getByRole("button").click();
+        await waitFor(() => expect(expiry).toHaveTextContent("30일"));
+        await userEvent.click(scope);
+        if (password) await userEvent.type(password, "fixture");
+        await userEvent.click(canvas.getByRole("button", { name: "토큰 발급" }));
+        await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
+        if (password) await expect(password).toHaveValue("");
+        await expect(name).toHaveValue("내 토큰");
+        await expect(expiry).toHaveTextContent("30일");
+        await expect(scope).toBeChecked();
+      } finally {
+        window.__NWUI_PREVIEW_ACTION__ = prior;
+      }
+    },
+  };
+}
+
+export const NewTokenWrongPassword: Story = tokenFailure(true, "현재 비밀번호가 올바르지 않습니다.", true);
+export const NewTokenBlocked: Story = tokenFailure(true, "실패가 잦아 잠시 차단되었습니다. 15분 뒤에 다시 시도하세요.");
+export const NewTokenPasswordlessExpired: Story = tokenFailure(false, "본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요.");
 export const NewTokenNeedsTwoFactor: Story = { args: { kind: "token-new-off" } };
 export const Token: Story = { args: { kind: "token-detail" } };
 export const Enroll: Story = { args: { kind: "enroll" } };

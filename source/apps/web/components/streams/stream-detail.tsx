@@ -62,18 +62,17 @@ export function StreamDetail({
             Stream 목록
           </Link>
         }
-        title={`listen ${data.listen}`}
+        title={`${data.listen}/${data.protocol.toUpperCase()}`}
         status={
           <StatusBadge tone={data.enabled ? "success" : "neutral"}>
             {data.enabled ? "활성" : "비활성"}
           </StatusBadge>
         }
-        description={data.protocol.toUpperCase()}
         actions={
           canWrite ? (
             <StreamDetailActions
               id={data.id}
-              targetName={`listen ${data.listen} · ${data.protocol.toUpperCase()}`}
+              targetName={`${data.listen}/${data.protocol.toUpperCase()}`}
               enabled={data.enabled}
               toggleAction={toggleAction}
               deleteAction={deleteAction}
@@ -92,15 +91,15 @@ export function StreamDetail({
       <div className={layout.page}>
         <Surface title="설정 요약">
           <Facts
+            columns={2}
             items={[
               { term: "listen", value: String(data.listen) },
-              { term: "protocol", value: data.protocol },
+              { term: "protocol", value: data.protocol.toUpperCase() },
               { term: "proxy_pass", value: data.proxyPass, mono: true },
               {
                 term: "이름 확인",
                 value: runtimeDnsModeLabel(data.resolveAtRuntime),
               },
-              { term: "상태", value: data.enabled ? "활성" : "비활성" },
             ]}
           />
         </Surface>

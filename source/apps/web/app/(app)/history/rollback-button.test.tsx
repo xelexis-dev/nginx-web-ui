@@ -18,3 +18,9 @@ it("shows a transport failure without claiming any nginx state change",async()=>
   renderToStaticMarkup(<RollbackButton snapshotId="snap-id" confirmLabel="saved"/>);mocks.fetch.mockRejectedValue(new Error("offline"));mocks.result=await mocks.actions[0]!(null,new FormData());
   const html=renderToStaticMarkup(<RollbackButton snapshotId="snap-id" confirmLabel="saved"/>);expect(html).toContain("롤백 요청 실패");expect(html).toContain("API 서버에 요청을 전달하지 못했습니다");expect(html).not.toContain("이전 설정을 유지합니다");expect(mocks.refresh).not.toHaveBeenCalled();
 });
+it("announces a failed rollback as an alert and a finished one as a status (B-02)",()=>{
+  mocks.result={ok:false,output:"nginx -t failed"};
+  expect(renderToStaticMarkup(<RollbackButton snapshotId="snap-id" confirmLabel="saved"/>)).toMatch(/data-tone="error"[^>]*role="alert"/);
+  mocks.result={ok:true,output:"reload passed"};
+  expect(renderToStaticMarkup(<RollbackButton snapshotId="snap-id" confirmLabel="saved"/>)).toMatch(/data-tone="success"[^>]*role="status"/);
+});

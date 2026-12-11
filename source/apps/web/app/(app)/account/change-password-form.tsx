@@ -33,7 +33,7 @@ export function ChangePasswordForm() {
       <FormStack>
         <Card
           id="account-password"
-          title="비밀번호 변경"
+          title="비밀번호"
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
@@ -61,8 +61,9 @@ export function ChangePasswordForm() {
               />
             </Field>
             <Field
-              label="새 비밀번호 (8자 이상, 영문·숫자 포함)"
+              label="새 비밀번호"
               htmlFor={`${uid}-new`}
+              hint="8자 이상, 영문·숫자 포함"
               error={state.fieldErrors?.newPassword}
             >
               <TextInput
@@ -91,8 +92,8 @@ export function ChangePasswordForm() {
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            {pending ? "변경 중..." : "비밀번호 변경"}
+          <Button type="submit" pending={pending} pendingLabel="변경 중…">
+            비밀번호 변경
           </Button>
         </FormBar>
       </FormStack>

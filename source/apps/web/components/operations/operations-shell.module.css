@@ -47,7 +47,7 @@
 }
 .crumbs [aria-current="page"] {
   color: var(--text-1);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .pendingLink,
 .pendingState {
@@ -56,10 +56,12 @@
   gap: var(--sp-1-5);
   color: var(--text-3);
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   white-space: nowrap;
 }
 .pendingLink {
   font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--warning-text);
 }
 .headerDivider {
@@ -75,15 +77,6 @@
   margin-inline: auto;
   padding-inline: var(--page-x);
 }
-.nodeContextBand {
-  background: var(--bg-selected);
-  border-bottom: 1px solid var(--line-selected);
-}
-.nodeContextBand section {
-  min-height: calc(var(--size-ctl-lg) - var(--bw));
-  padding-inline: 0;
-  border-bottom: 0;
-}
 @media (max-width: 768px) {
   .crumbs li:not(:last-child) {
     display: none;
@@ -98,7 +91,7 @@
 
 .pendingBand {
   background: var(--warning-bg);
-  border-bottom: 1px solid var(--warning-line);
+  border-bottom: var(--bw) solid var(--warning-line);
 }
 .pendingBand [role="status"] {
   padding-inline: 0;

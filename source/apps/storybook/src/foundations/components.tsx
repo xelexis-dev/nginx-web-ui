@@ -91,9 +91,9 @@ export function UsageTable({
 }
 
 /** A labelled box for layout and spacing demos. */
-export function Box({ children, style }: { children?: ReactNode; style?: CSSProperties }) {
+export function Box({ children, style, "data-span": span }: { children?: ReactNode; style?: CSSProperties; "data-span"?: string }) {
   return (
-    <div className="nwui-found-box" style={style}>
+    <div className="nwui-found-box" style={style} data-span={span}>
       {children}
     </div>
   );

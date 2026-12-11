@@ -41,11 +41,14 @@ it.each([true, false])(
     expect(html).toMatch(/<table\b[^>]*data-density="comfortable"/);
     expect(html).toMatch(/<table\b[^>]*data-narrow="summary"/);
     expect(html.match(/data-current=""/g)).toHaveLength(1);
-    expect(html).toContain("현재");
+    // C13: the 「현재」 tag keeps the info tone; no class repaints it cobalt.
+    expect(html).toMatch(/<span class="[^" ]*badge[^" ]*" data-tone="info" data-size="md" data-variant="soft" data-tag="">현재<\/span>/);
     expect(html).toContain(">적용 이력</h1>");
     expect(html.indexOf('data-current=""')).toBeLessThan(html.indexOf("first"));
+    expect(html).toMatch(/<th[^>]*>시간<span[^>]*> UTC\+9<\/span><\/th><th[^>]*>라벨<\/th>/);
+    expect(html).toMatch(/data-label="라벨"[^>]*>first<\/td>/);
     if (showDetails) {
-      expect(html).toContain('href="/history/first"');
+      expect(html).toMatch(/href="\/history\/first"[^>]*><time[^>]*>2026-11-11 18:00:00<span[^>]*> UTC\+9<\/span><\/time><\/a>/);
       expect(html).toContain("system");
       expect(html).toMatch(/<th[^>]*>Servers<\/th><th[^>]*>Upstreams<\/th><th[^>]*>Streams<\/th>/);
       expect(html).toMatch(/data-label="Servers"[^>]*>3<\/td><td[^>]*data-label="Upstreams"[^>]*>2<\/td><td[^>]*data-label="Streams"[^>]*>4<\/td>/);
@@ -190,19 +193,23 @@ const nodeDetail: NodeHistoryDetailData = {
   canRollback: true,
 };
 
-it("links node labels to the gateway detail and keeps the list free of row actions", async () => {
+it("links node snapshots by time to the gateway detail and keeps the list free of row actions", async () => {
   mocks.read.mockResolvedValueOnce({ ok: true, node, data: { snapshots: [
     { id: "a/b", label: "이전", createdAt: rows[0]!.iso },
     { id: "unlabelled", label: null, createdAt: "2026-11-11T09:00:01Z" },
     { id: "blank", label: "", createdAt: "2026-11-11T09:00:02Z" },
+    { id: "via", label: "apply via gateway:gw-seoul", createdAt: "2026-11-11T09:00:03Z" },
+    { id: "rb", label: "rollback ← rollback ← apply @ 2026-11-11T08:59:58.120Z", createdAt: "2026-11-11T09:00:04Z" },
+    { id: "local", label: "apply @ 2026-11-11T09:00:05.300Z", createdAt: "2026-11-11T09:00:05Z" },
   ] } });
   const html = renderToStaticMarkup(await NodeHistoryPage({ params }));
   expect(mocks.read).toHaveBeenCalledWith(nodeListPath, {});
   expect(html).not.toContain("최근 100건을 표시하며");
-  expect(html).toContain('href="/nodes/node-a/history/a%2Fb"');
-  expect(html).toMatch(/aria-label="이전 · 2026-11-11 18:00:00"[^>]*>이전<\/a>/);
-  expect(html).toMatch(/aria-label="— · 2026-11-11 18:00:01"[^>]*>—<\/a>/);
-  expect(html).toMatch(/aria-label="— · 2026-11-11 18:00:02"[^>]*>—<\/a>/);
+  const body = html.match(/<tbody>(.*?)<\/tbody>/s)?.[1] ?? "";
+  expect(body).toMatch(/href="\/nodes\/node-a\/history\/a%2Fb"[^>]*><time[^>]*>2026-11-11 18:00:00<span[^>]*> UTC\+9<\/span><\/time><\/a>/);
+  expect(body).not.toContain("aria-label");
+  expect([...body.matchAll(/data-label="라벨"[^>]*>(.*?)<\/td>/g)].map((m) => m[1]))
+    .toEqual(["이전", "—", "—", "적용 · gw-seoul", "롤백 ← 롤백 ← 2026-11-11 17:59", "적용"]);
 
   expect(html).not.toContain("스냅샷 내용은 노드에서만 볼 수 있습니다.");
   expect(html).not.toContain("노드에서 열기");
@@ -226,6 +233,14 @@ it.each([
   expect(html).not.toContain("노드에서 열기");
   expect(html.indexOf("<form")).toBeLessThan(html.indexOf("</header>"));
   expect(mocks.actions).toHaveBeenCalledWith({ id: "node.rollbackNodeSnapshot", args: [node.id, "snapshot-a"] });
+});
+
+it("names a node snapshot by its time and reads its label in the 라벨 fact", async () => {
+  mocks.read.mockResolvedValueOnce({ ok: true, node, data: { ...nodeDetail, snapshot: { id: "snapshot-a", label: "apply via gateway:gw-seoul" } } });
+  const html = renderToStaticMarkup(await NodeHistoryDetailPage({ params }));
+  expect(html).toMatch(/<h1[^>]*>(?:<[^>]+>)*<time[^>]*>2026-11-11 18:00:00<\/time>/);
+  expect(html).toMatch(/<dd[^>]*>적용 · gw-seoul<\/dd>/);
+  expect(html).not.toContain("apply via");
 });
 
 it("renders a node diff with raw snapshots for a user who cannot roll back", async () => {
@@ -314,6 +329,21 @@ it.each(["", "config.apply"])(
     );
   },
 );
+
+it.each([
+  ["rollback ← apply @ 2026-11-11T08:59:58.120Z", "롤백 ← 2026-11-11 17:59"],
+  ["배포 전 점검", "배포 전 점검"],
+  [null, "—"],
+])("names a gateway snapshot by its time whatever its label; label=%s", (label, fact) => {
+  const html = renderToStaticMarkup(<HistoryDetail data={{
+    snapshot: { id: "snapshot-a", label, actorId: null, actorEmail: null, createdAt: rows[0]!.iso, data: { upstreams: [], servers: [], streams: [] } },
+    iso: rows[0]!.iso, upstreams: [], servers: [], streams: [], isFirst: false, canRollback: true,
+    diff: { hasChanges: false, upstreams: [], servers: [], streams: [] },
+  }} />);
+  expect(html).toMatch(/<h1[^>]*>(?:<[^>]+>)*<time[^>]*>2026-11-11 18:00:00<\/time>/);
+  expect(html).toMatch(new RegExp(`<dd[^>]*>${fact}</dd>`));
+  if (label) expect(html.match(/<h1.*?<\/h1>/s)?.[0]).not.toContain(label);
+});
 
 it("renders the shared history diff table with explicit missing values", () => {
   const html = renderToStaticMarkup(<HistoryDetail data={{

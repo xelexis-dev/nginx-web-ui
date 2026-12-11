@@ -1,5 +1,6 @@
 import { Meta, Subtitle, Title } from "@storybook/addon-docs/blocks";
 import { DocExample, DocTable } from "../docs";
+import { Facts } from "@repo/ui";
 import { Box } from "./components";
 import { mediaQueries, shellLayout } from "./source";
 
@@ -30,55 +31,57 @@ import { mediaQueries, shellLayout } from "./source";
 ## 폭을 채우는 규칙
 
 - 폼 480, 카드 640, 섹션 720 같은 **좁은 고정 `max-width`를 쓰지 않는다.** 넓은 화면에서 내용이 왼쪽에 몰리고 오른쪽이 비지 않게 한다.
-- 대신 아래 세 그리드로 폭을 채우고, 좁은 화면에서는 한 열로 접는다.
+- **그리드는 12열**이다. 간격은 폭과 관계없이 폼 20(`--gap-field`), 두 열 섹션 32(`--gap-cols`)다. 카드 안에서는 카드 안쪽 폭을 채우고, 필드 폭은 3·4·6·8·12칸이다.
 - 로그나 설정 원문처럼 한 줄을 읽어야 하는 곳은 억지로 늘리지 않는다.
+
+<DocTable
+  columns={["폭", "사이드 메뉴", "그리드", "--page-x", "바뀌는 것"]}
+  rows={[
+    ["≥ 1280", "펼침 216", "12", "32", "기준"],
+    ["1024–1279", "접힘 56", "12", "32", "메뉴 이름은 툴팁"],
+    ["769–1023", "접힘 56", "12, 3·4칸 → 6, 8·9칸 → 12", "24", "지표 3개씩, 두 열 섹션은 쌓임, 미터 2개씩"],
+    ["≤ 768", "숨김(서랍)", "한 열", "16", "표는 정한 좁은 모드, 경로는 현재 페이지만, 저장 줄 버튼 전폭, 카드 안쪽 16·카드 사이 12"],
+  ]}
+/>
 
 아래 예제는 이 문서의 폭에 반응한다. 좁은 화면(모바일 뷰포트)에서 보면 접힌 모습을 볼 수 있다.
 
-<DocExample label="상세 정보: 넓은 화면에서 항목·값 두 쌍을 한 줄에">
-  <dl className="nwui-found-detail">
-    <dt>server_name</dt>
-    <dd>app.example.test</dd>
-    <dt>listen</dt>
-    <dd>80</dd>
-    <dt>대상</dt>
-    <dd>http://10.0.0.5:3000</dd>
-    <dt>상태</dt>
-    <dd>적용됨</dd>
-  </dl>
+<DocExample label="상세 정보(Facts): 라벨 200, 값은 남은 폭">
+  <Facts columns={2} items={[
+    { term: "server_name", value: "app.example.test" },
+    { term: "listen", value: "80" },
+    { term: "대상", value: "http://10.0.0.5:3000" },
+    { term: "마지막 변경", value: "2026-09-27 10:02" },
+  ]} />
 </DocExample>
 
-```css
-grid-template-columns: minmax(120px, max-content) 1fr minmax(120px, max-content) 1fr;
-/* ≤768px: minmax(120px, max-content) 1fr */
-```
-
-<DocExample label="폼: 필드는 두 열, 긴 입력·동작·폼 오류는 전폭">
+<DocExample label="폼: 12열에 필드 폭 6·6·8·4·12">
   <div className="nwui-found-form">
-    <Box>server_name</Box>
-    <Box>listen</Box>
-    <Box>proxy_pass</Box>
-    <Box>인증서</Box>
-    <Box style={{ gridColumn: "1 / -1", minHeight: 72 }}>추가 디렉티브(전폭)</Box>
-    <Box style={{ gridColumn: "1 / -1" }}>저장 · 취소(전폭)</Box>
+    <Box data-span="6">server_name</Box>
+    <Box data-span="6">listen</Box>
+    <Box data-span="8">proxy_pass</Box>
+    <Box data-span="4">인증서</Box>
+    <Box data-span="12" style={{ minHeight: 72 }}>추가 디렉티브</Box>
   </div>
 </DocExample>
 
 ```css
-grid-template-columns: 1fr 1fr;      /* ≤768px: 1fr */
-.fullWidth { grid-column: 1 / -1; }  /* textarea, 동작 줄, 폼 오류 */
+grid-template-columns: repeat(12, minmax(0, 1fr));
+gap: var(--gap-field);
+/* 769–1023: 3·4칸 → 6, 8·9칸 → 12 · ≤768: 한 열 */
 ```
 
-<DocExample label="반복 패널: 폭에 맞춰 개수가 바뀐다">
-  <div className="nwui-found-panels">
+<DocExample label="두 열 섹션: 간격 32, 1023 이하에서 쌓인다">
+  <div className="nwui-found-cols">
     <Box>변경 전</Box>
     <Box>변경 후</Box>
-    <Box>스냅샷</Box>
   </div>
 </DocExample>
 
 ```css
-grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+grid-template-columns: repeat(2, minmax(0, 1fr));
+gap: var(--gap-cols);
+/* ≤1023: 1fr */
 ```
 
 ## 페이지 구성
@@ -89,6 +92,6 @@ grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 
 ## 현재 코드의 화면 폭 기준
 
-CSS에 선언된 폭 기준 `@media` 조건과 그 수다. 새 화면은 <code>{shellLayout.narrowQuery}</code> 하나로 접는 것을 기본으로 한다.
+CSS에 선언된 폭 기준 `@media` 조건과 그 수다. 새 화면은 위 표의 폭 기준(1280·1024·769)에서 `@media`로 바꾼다.
 
 <DocTable columns={["조건", "선언 수"]} rows={mediaQueries().filter(([condition]) => condition.includes("width")).map(([condition, count]) => [<code>{condition}</code>, String(count)])} />

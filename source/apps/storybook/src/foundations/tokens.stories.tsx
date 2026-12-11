@@ -18,7 +18,8 @@ function TokenRoles() {
         {typeRoles.map((role) => (
           <div className="nwui-found-type-row" key={role}>
             <span className="nwui-found-type-meta">{role} · {token(`--fs-${role}`)}</span>
-            <span className="nwui-found-type-sample" style={{ fontSize: `var(--fs-${role})` }}>리버스 프록시 설정을 확인하세요</span>
+            {/* Each sample renders its own pair; the title sizes (16/24 and up) are 600. */}
+            <span className="nwui-found-type-sample" style={{ fontSize: `var(--fs-${role})`, lineHeight: `var(--lh-${role})`, fontWeight: ["lg", "xl", "2xl"].includes(role) ? 600 : undefined }}>리버스 프록시 설정을 확인하세요</span>
           </div>
         ))}
       </div>

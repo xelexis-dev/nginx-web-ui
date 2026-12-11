@@ -13,7 +13,7 @@ const meta = {
   parameters: { layout: "fullscreen", viewport: { options: productViewports } },
   decorators: [productFrame(() => ({ path: "/account/2fa/backup-codes/new", label: "백업 코드 재발급", role: "editor" }))],
   render: args => <section className={styles.page}>
-    <PageHeader eyebrow={<Link href="/account/2fa" className={linkClassName({ variant: "back" })}>2FA 관리로</Link>} title="백업 코드 재발급" info="인증 앱 설정은 유지하고 백업 코드만 새로 발급합니다." />
+    <PageHeader eyebrow={<Link href="/account/2fa" className={linkClassName({ variant: "back" })}>2단계 인증으로</Link>} title="백업 코드 재발급" info="인증 앱 설정은 유지하고 백업 코드만 새로 발급합니다." />
     <RegenerateBackupCodesForm {...args} />
   </section>,
   args: { hasPassword: true },

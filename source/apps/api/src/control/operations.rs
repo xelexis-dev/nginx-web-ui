@@ -475,6 +475,7 @@ pub(crate) mod publisher_caller_tests {
             totp_enabled: false,
             requires_2fa: false,
             mfa_verified: false,
+            signed_in_at: None,
             expires_at: i64::MAX,
         }.into();
         let actual = view(&fixture.state, &session, "/history", &BTreeMap::new())

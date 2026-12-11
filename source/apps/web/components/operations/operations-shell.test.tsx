@@ -145,7 +145,7 @@ it("section navigation keeps links and marks only the longest matching resource"
       items={[
         { href: "/nodes/a", label: "노드 요약" },
         { href: "/nodes/a/reverse-proxy", label: "리버스 프록시" },
-        { href: "/nodes/a/reverse-proxy/upstreams", label: "Upstreams" },
+        { href: "/nodes/a/reverse-proxy/upstreams", label: "Upstream" },
       ]}
     />,
   );
@@ -237,8 +237,8 @@ it("keeps the admin navigation out of a viewer's global rail", () => {
 
 it("uses a success all-applied indicator in the shell", () => {
   const html = render({ data: { ...data, pendingCount: 0 } });
-  const status = html.slice(html.indexOf('aria-label="모두 적용됨"'));
-  expect(status.slice(0, status.indexOf("</span>") + 7)).toMatch(
-    /data-tone="success"/,
+  // A-25: the StatusBadge (13/20, success dot), not a hand-made 12px span.
+  expect(html).toMatch(
+    /<span role="status" title="모두 적용됨" class="[^"]*badge[^"]*" data-tone="success" data-size="sm"[^>]*><span[^>]*aria-hidden="true"><\/span>모두 적용됨<\/span>/,
   );
 });

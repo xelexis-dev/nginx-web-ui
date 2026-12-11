@@ -62,7 +62,7 @@ export default async function NodeUpstreamsPage({
   if (!loaded.ok)
     return (
       <section className={layout.page}>
-        <PageHeader title="Upstreams" />
+        <PageHeader title="Upstream" />
         {loaded.render}
       </section>
     );
@@ -78,6 +78,6 @@ export default async function NodeUpstreamsPage({
   const canWrite = can(loaded.effectiveRole, "config:write");
 
   return (
-    <UpstreamList navigation={<SectionNav items={PROXY_TABS.filter(tab => tab.href !== "/reverse-proxy/templates").map(tab => ({ ...tab, href: `/nodes/${id}${tab.href}` }))} currentPath={basePath} label="프록시 구성" renderLink={link => <Link {...link} />} />} data={{ items: loaded.data, canWrite }} basePath={basePath} />
+    <UpstreamList navigation={<SectionNav items={PROXY_TABS.map(tab => ({ ...tab, href: `/nodes/${id}${tab.href}` }))} currentPath={basePath} label="프록시 구성" renderLink={link => <Link {...link} />} />} data={{ items: loaded.data, canWrite }} basePath={basePath} />
   );
 }

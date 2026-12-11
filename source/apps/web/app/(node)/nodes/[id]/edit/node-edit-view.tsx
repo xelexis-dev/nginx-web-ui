@@ -22,7 +22,7 @@ export function NodeEditView({ node }: { node: NodeView }) {
     <section className={layout.page}>
       {/* Template F exception: the unpair form sits in the header, outside the settings form. */}
       <PageHeader
-        title={<>{node.name} 수정</>}
+        title="연결 설정"
         actions={<UnpairButton id={node.id} name={node.name} />}
       />
 
@@ -34,8 +34,6 @@ export function NodeEditView({ node }: { node: NodeView }) {
             baseUrl: node.baseUrl,
             allowInsecureTls: node.allowInsecureTls,
           }}
-          tokenRole={node.tokenRole}
-          registeredGatewayName={node.gatewayName}
         />
       </FormStack>
     </section>

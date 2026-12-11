@@ -65,7 +65,7 @@ fn w13_view_releases_single_connection_before_optional_blocking_notices() {
         let session = nwui_api::auth::principal::SessionPrincipal {
             user_id:"viewer".into(), email:None, name:None, role:Role::Editor,
             session_version:0, totp_enabled:false, requires_2fa:false,
-            mfa_verified:true, expires_at:i64::MAX,
+            mfa_verified:true, signed_in_at: None, expires_at:i64::MAX,
         };
         let principal = session.into();
         let edit = tokio::time::timeout(Duration::from_secs(1),

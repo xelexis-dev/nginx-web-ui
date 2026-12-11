@@ -19,8 +19,8 @@ import { loadNodePageAll } from "@/lib/node-page";
 // 그대로 들어가 **어디도 가리키지 않는 참조**가 된다.
 //
 // **템플릿 프리필(`?template=`)은 없다.** 템플릿 갤러리(`/reverse-proxy/templates`)
-// 가 게이트웨이 로컬 라우트라 노드 목록 화면은 그 버튼을 아예 그리지 않는다
-// (`ServerListWrite.templatesHref = null`) — 들어올 링크가 없는 질의 파라미터를
+// 가 게이트웨이 로컬 라우트라 노드 화면은 그 탭을 그리지 않는다
+// — 들어올 링크가 없는 질의 파라미터를
 // 읽으면 「어디서도 닿을 수 없는 분기」가 하나 늘 뿐이다.
 export const runtime = "nodejs";
 

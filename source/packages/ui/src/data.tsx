@@ -1,4 +1,4 @@
-import type { ReactNode, HTMLAttributes, CSSProperties } from "react";
+import type { ReactNode, HTMLAttributes } from "react";
 import type { Tone } from "./tone";
 import styles from "./data.module.css";
 
@@ -61,6 +61,16 @@ export interface KpiRowProps {
   ruled?: boolean;
 }
 
+/** Length bucket for the value's size steps; `@container` rules cannot read a `var()`. */
+function kpiValueLength(value: ReactNode): "s" | "m" | "l" | "xl" | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const chars = String(value).length;
+  if (chars <= 3) return undefined;
+  if (chars <= 7) return "s";
+  if (chars <= 11) return "m";
+  return chars <= 15 ? "l" : "xl";
+}
+
 /** Readouts with optional decorative context; one column on narrow screens. */
 export function KpiRow({ label, items, columns, ruled = true }: KpiRowProps) {
   return (
@@ -84,15 +94,7 @@ export function KpiRow({ label, items, columns, ruled = true }: KpiRowProps) {
             <dd>
               <span
                 className={styles.kpiValue}
-                style={
-                  {
-                    "--value-chars":
-                      typeof item.value === "string" ||
-                      typeof item.value === "number"
-                        ? String(item.value).length
-                        : 1,
-                  } as CSSProperties
-                }
+                data-len={kpiValueLength(item.value)}
               >
                 {item.value}
               </span>

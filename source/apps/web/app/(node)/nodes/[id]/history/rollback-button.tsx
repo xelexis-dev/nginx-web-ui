@@ -17,13 +17,12 @@ interface NodeRollbackProps {
   nodeId: string;
   nodeName: string;
   snapshotId: string;
-  label: string | null;
   iso: string;
   retryHref: string;
   listHref: string;
 }
 
-export function NodeRollbackButton({ nodeId, nodeName, snapshotId, label, iso, retryHref, listHref }: NodeRollbackProps) {
+export function NodeRollbackButton({ nodeId, nodeName, snapshotId, iso, retryHref, listHref }: NodeRollbackProps) {
   const rollbackAction = useApiAction<RollbackState>({ id: "node.rollbackNodeSnapshot", args: [nodeId, snapshotId] });
 
   const [result, formAction, pending] = useActionState<RollbackState, FormData>(rollbackAction, null);
@@ -33,7 +32,7 @@ export function NodeRollbackButton({ nodeId, nodeName, snapshotId, label, iso, r
   useEffect(() => { if (result !== null) setConfirmOpen(false); }, [result]);
 
   const zone = useTimeZone();
-  const snapshotLabel = label ?? formatTimeWithZone(iso, zone);
+  const snapshotLabel = formatTimeWithZone(iso, zone);
 
   return (
     <div className={historyStyles.rollbackCell}>
@@ -42,9 +41,9 @@ export function NodeRollbackButton({ nodeId, nodeName, snapshotId, label, iso, r
         ref={formRef}
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
       >
-        <Button type="submit" variant="secondary" disabled={pending}>
+        <Button type="submit" variant="secondary" pending={pending} pendingLabel="롤백 중…">
           <Icon name="rotateCcw" size={16} />
-          {pending ? "롤백 중..." : "이 스냅샷으로 롤백"}
+          이 스냅샷으로 롤백
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="이 스냅샷으로 롤백"

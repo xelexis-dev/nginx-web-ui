@@ -27,3 +27,13 @@
 .back:hover {
   text-decoration: underline;
 }
+/* Ink: a navigation link in a meta or foot row, 13/20 --text-1, underlined on hover. */
+.ink {
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  text-decoration: none;
+}
+.ink:hover {
+  text-decoration: underline;
+}

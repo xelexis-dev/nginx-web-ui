@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import Link from "next/link";
 import { PageHeader, SectionNav } from "@repo/ui";
 import { PROXY_TABS } from "@/app/(app)/nav-links";
-import { SERVER_TEMPLATES } from "@/app/(app)/reverse-proxy/server-templates";
+import { SERVER_TEMPLATES, templateFacts } from "@/app/(app)/reverse-proxy/server-templates";
 import { ServerList } from "@/components/reverse-proxy/server-list";
 import { ServerDetail } from "@/components/reverse-proxy/server-detail";
 import { ServerTemplates } from "@/components/reverse-proxy/server-templates";
@@ -33,10 +33,10 @@ function ProxyPages(args: Props) {
   const action = (local: string, remote: string): NodeFormAction => args.failure
     ? async () => node ? { ok: false, nodeError: { nodeId: nodeTarget.id, retryHref: path(args), listHref: b, failure: { kind: "conflict", message: FAILURE } } } : { ok: false, error: FAILURE }
     : { id: node ? `node.${remote}` : local, args: node ? [nodeTarget.id] : [] };
-  const navigation = kind !== "stream" ? <SectionNav items={PROXY_TABS.filter(item => !node || item.href !== "/reverse-proxy/templates").map(item => ({ ...item, href: `${node ? "/nodes/node-a" : ""}${item.href}` }))} currentPath={b} label="프록시 구성" renderLink={link => <Link {...link} />} /> : undefined;
-  if (kind === "templates") return <ServerTemplates canWrite={!viewer} navigation={navigation} items={SERVER_TEMPLATES.map(item => ({ ...item, preview: { config: "server {\n    listen 80;\n}\n", error: null } }))} />;
+  const navigation = kind !== "stream" ? <SectionNav items={PROXY_TABS.map(item => ({ ...item, href: `${node ? "/nodes/node-a" : ""}${item.href}` }))} currentPath={b} label="프록시 구성" renderLink={link => <Link {...link} />} /> : undefined;
+  if (kind === "templates") return <ServerTemplates canWrite={!viewer} items={SERVER_TEMPLATES.map(item => ({ ...item, facts: templateFacts(item), preview: { config: "server {\n    listen 80;\n}\n", error: null } }))} />;
   if (mode === "list") {
-    if (kind === "proxy") return <ServerList basePath={b} navigation={navigation} data={{ ...SERVER_LIST_LOCATIONS, items: empty ? [] : SERVER_LIST_LOCATIONS.items }} write={viewer ? null : { newHref: `${b}/new`, templatesHref: node ? null : `${b}/templates`, toggleAction: action("reverse-proxy.toggleServer", "toggleNodeServer") }} />;
+    if (kind === "proxy") return <ServerList basePath={b} navigation={navigation} data={{ ...SERVER_LIST_LOCATIONS, items: empty ? [] : SERVER_LIST_LOCATIONS.items }} write={viewer ? null : { newHref: `${b}/new`, toggleAction: action("reverse-proxy.toggleServer", "toggleNodeServer") }} />;
     if (kind === "upstream") return <UpstreamList basePath={b} navigation={navigation} data={{ items: empty ? [] : [upstream], canWrite: !viewer }} />;
     return <StreamList basePath={b} data={{ items: empty ? [] : [stream, { ...stream, id: "dns", listen: 15353, protocol: "udp", enabled: false }], canWrite: !viewer }} />;
   }

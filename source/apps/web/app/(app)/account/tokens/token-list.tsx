@@ -9,7 +9,6 @@ import {
   Th,
   Td,
   Tr,
-  Facts,
   PageHeader,
   Icon,
   buttonClassName,
@@ -142,28 +141,13 @@ export function AccountTokensView({ rows, revokedName }: TokensViewProps) {
                 href="/account/tokens/new"
                 className={buttonClassName({ variant: "primary" })}
               >
-                <Icon name="plus" />새 토큰
+                <Icon name="plus" />새 액세스 토큰
               </Link>
             </div>{" "}
           </>
         }
       />
       <RevokedTokenBanner name={revokedName} />
-
-      <Facts
-        layout="strip"
-        items={[
-          { term: "토큰", value: rows.length },
-          {
-            term: STATUS_LABELS.active,
-            value: rows.filter((row) => row.status === "active").length,
-          },
-          {
-            term: STATUS_LABELS.expired,
-            value: rows.filter((row) => row.status === "expired").length,
-          },
-        ]}
-      />
       <TokenList
         rows={rows}
         basePath="/account/tokens"
@@ -177,7 +161,7 @@ export function ServerTokensView({ rows, revokedName }: TokensViewProps) {
   return (
     <section className={layout.page}>
       <PageHeader
-        title={<>서버 액세스 토큰</>}
+        title={<>서버 토큰</>}
         actions={
           <>
             {" "}

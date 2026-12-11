@@ -36,8 +36,8 @@ export function SetupForm() {
         </p>
       ) : null}
 
-      <Button type="submit" className={styles.submit} disabled={pending}>
-        {pending ? "생성 중..." : "관리자 계정 만들기"}
+      <Button type="submit" className={styles.submit} pending={pending} pendingLabel="생성 중…">
+        관리자 계정 만들기
       </Button>
     </form>
   );

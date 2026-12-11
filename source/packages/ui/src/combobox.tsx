@@ -187,7 +187,8 @@ export function Combobox({
 
       {open ? (
         <div className={styles.popover}>
-          <ul className={styles.list} role="listbox" id={listId}>
+          {/* Not a tab stop (a scrollable list would be one): focus stays in the input. */}
+          <ul className={styles.list} role="listbox" id={listId} tabIndex={-1}>
             {filtered.length === 0 ? (
               <li className={styles.empty}>제안 없음</li>
             ) : (

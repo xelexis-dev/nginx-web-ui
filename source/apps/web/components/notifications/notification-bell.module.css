@@ -28,7 +28,7 @@
   /* Header actions stay on one line; notification text must not inherit that. */
   white-space: normal;
   background: var(--bg-raised);
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-1);
   z-index: var(--z-pop);
@@ -58,7 +58,7 @@
   margin: 0;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-1);
 }
 

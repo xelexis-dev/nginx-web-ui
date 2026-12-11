@@ -1,5 +1,6 @@
 import {
   Card,
+  CardFoot,
   FormStack,
   Block,
   Blocks,
@@ -228,6 +229,27 @@ function DisabledExample() {
   );
 }
 export const Disabled: Story = { render: () => <DisabledExample /> };
+/** A card that saves on its own (a settings page with several cards): its button sits in CardFoot. */
+function CardFootExample() {
+  const id = useId();
+  return (
+    <form onSubmit={(event) => event.preventDefault()}>
+      <FormStack>
+        <Card
+          id={`${id}-retention`}
+          title="보존 기간"
+          footer={<CardFoot><Button type="submit" variant="secondary">저장</Button></CardFoot>}
+        >
+          <Field label="감사 로그(일)" htmlFor={`${id}-audit`}>
+            <TextInput id={`${id}-audit`} name="audit" defaultValue="365" inputMode="numeric" />
+          </Field>
+        </Card>
+      </FormStack>
+    </form>
+  );
+}
+export const CardFootStory: Story = { name: "Card Foot", render: () => <CardFootExample /> };
+export const CardFootDark: Story = { name: "Card Foot Dark", render: () => <CardFootExample />, globals: { theme: "dark" } };
 function LongExample() {
   const id = useId();
   return (
@@ -301,7 +323,7 @@ function CardStatesExample() {
           </Card>
           <Card
             id={`${uid}-action`}
-            title="위치"
+            title="경로"
             description="같은 카테고리 안의 반복 항목"
             actions={
               <Button type="button" variant="secondary">

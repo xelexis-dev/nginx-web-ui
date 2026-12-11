@@ -28,13 +28,6 @@
   flex-wrap: wrap;
 }
 
-.youTag {
-  margin-left: var(--sp-2);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-2);
-}
-
 /* Wide fields (textarea) plus the actions row and any form-level error span
    both columns; simple fields flow two-up to use the page width. */
 
@@ -53,21 +46,22 @@
 /* 승인 대기 — 활성/비활성과 다른 축이라 색도 따로 준다(주의를 끌되 오류는 아님). */
 
 /* OAuth 계정은 이름이 주 식별자이고 이메일은 "누구인지 알아보라"고 붙는 보조줄이다. */
+/* The top bar's avatar (profile-menu.module.css): 24, 12/16 500 initial. */
 .avatar {
   display: grid;
   place-items: center;
-  width: var(--size-ctl-sm);
-  height: var(--size-ctl-sm);
+  width: var(--size-avatar);
+  height: var(--size-avatar);
   border-radius: var(--r-full);
   background: var(--bg-active);
   color: var(--text-1);
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: var(--fw-medium);
 }
 
 .methods {
   color: var(--text-2);
-  font-size: var(--fs-md);
 }
 
 /* Table owns the border, scrolling and narrow reflow. */

@@ -1,6 +1,6 @@
 import { PROXY_RESOURCES, type NavCategory } from "../../../(app)/nav-links";
 
-/** Existing node sections; the four proxy resources share the local resource list. */
+/** Existing node sections; the proxy resources share the local resource list. */
 export function nodeNavCategories(nodeId: string): NavCategory[] {
   const base = `/nodes/${nodeId}`;
   return [
@@ -9,13 +9,12 @@ export function nodeNavCategories(nodeId: string): NavCategory[] {
       label: "개요",
       items: [{ href: base, label: "노드 요약" }],
     },
-    // 로컬 PROXY_RESOURCES 의 "프록시" 카테고리와 같은 자리(개요 다음)·같은
-    // 라벨·같은 순서(Reverse Proxy → Upstreams → Stream → Certificates).
-    // 계획 4b 가 리소스를 하나씩 채웠고 이제 넷이 다 있다.
+    // Same three resources as the gateway side menu (nav-links.ts NAV_CATEGORIES):
+    // Upstreams is reached through the reverse proxy's own 서버 | Upstreams row.
     {
       id: "proxy",
       label: "프록시",
-      items: PROXY_RESOURCES.map((item) => ({
+      items: [PROXY_RESOURCES[0]!, PROXY_RESOURCES[2]!, PROXY_RESOURCES[3]!].map((item) => ({
         ...item,
         href: base + item.href,
       })),

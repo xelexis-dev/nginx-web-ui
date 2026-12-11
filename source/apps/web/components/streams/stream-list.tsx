@@ -132,14 +132,14 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
         </Banner>
       ) : null}
 
-      <Surface title="Stream" flush>
+      <Surface flush>
         <Table density="comfortable" narrow="stacked" label="Stream">
           <thead>
             <tr>
-              <Th>listen</Th>
-              <Th>protocol</Th>
-              <Th>proxy_pass</Th>
+              <Th>포트</Th>
               <Th>상태</Th>
+              <Th>프로토콜</Th>
+              <Th>대상</Th>
             </tr>
           </thead>
           <tbody>
@@ -160,14 +160,14 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
                       <p className={styles.rowWarning}>{conflict}</p>
                     ) : null}
                   </Td>
-                  <Td label="protocol">{s.protocol}</Td>
-                  <Td mono wrap label="proxy_pass">
-                    {s.proxyPass}
-                  </Td>
                   <Td cell="status" label="상태">
                     <StatusBadge tone={s.enabled ? "success" : "neutral"}>
                       {s.enabled ? "활성" : "비활성"}
                     </StatusBadge>
+                  </Td>
+                  <Td label="프로토콜">{s.protocol.toUpperCase()}</Td>
+                  <Td mono wrap label="대상">
+                    {s.proxyPass}
                   </Td>
                 </Tr>
               );

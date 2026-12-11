@@ -33,6 +33,7 @@ export default async function NewAccountTokenPage() {
 
       <TokenForm
         kind="user"
+        hasPassword={account.hasPassword}
         twoFactorEnabled={account.totpEnabled}
         scopes={scopes}
         action={{ id: "account.tokens.issue", args: [] }}

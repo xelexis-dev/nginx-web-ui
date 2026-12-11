@@ -53,6 +53,8 @@ function names(serverName: string): { primary: string; extra: number } {
 }
 
 export interface ServerTableWrite {
+  /** 빈 목록의 「새 서버」가 갈 곳. */
+  newHref: string;
   /** 행 스위치가 보낼 명령(상세 화면의 토글과 같은 것). */
   toggleAction: NodeFormAction;
 }
@@ -122,8 +124,8 @@ export function ServerTable({
       <Table density="comfortable" narrow="stacked" label="리버스 프록시 서버">
         <thead>
           <tr>
-            <Th>상태</Th>
             <Th>서버</Th>
+            <Th>상태</Th>
             <Th align="end">포트</Th>
             <Th>대상</Th>
             <Th>TLS</Th>
@@ -147,7 +149,7 @@ export function ServerTable({
                     action={
                       write ? (
                         <Link
-                          href={`${basePath}/new`}
+                          href={write.newHref}
                           className={buttonClassName({
                             variant: "secondary",
                             size: "sm",
@@ -182,11 +184,6 @@ export function ServerTable({
             const { primary, extra } = names(s.serverName);
             return (
               <Tr key={s.id} pending={s.pending}>
-                <Td cell="status" label="상태">
-                  <StatusBadge tone={s.health.tone}>
-                    {s.health.label}
-                  </StatusBadge>
-                </Td>
                 <Td
                   cell="primary"
                   className={styles.opsServerCell}
@@ -212,6 +209,11 @@ export function ServerTable({
                       </StatusBadge>
                     ) : null}
                   </span>
+                </Td>
+                <Td cell="status" label="상태">
+                  <StatusBadge tone={s.health.tone}>
+                    {s.health.label}
+                  </StatusBadge>
                 </Td>
                 <Td numeric label="포트">
                   {s.listen}

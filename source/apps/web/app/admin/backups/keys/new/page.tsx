@@ -9,6 +9,6 @@ export default async function RotateBackupKeyPage() {
     readPageApi<ProofOptions>(`${API}/proof`),
   ]);
   const current = keys.find((key) => key.current);
-  return <BackupOperation command={{ action: "rotate" }} options={options} back={`${BACKUPS}/keys`}
+  return <BackupOperation command={{ action: "rotate" }} title="새 키" options={options} back={`${BACKUPS}/keys`}
     description={current ? `지금 키 ${current.id} · 이 서버의 백업 ${current.archiveCount}개` : undefined} />;
 }

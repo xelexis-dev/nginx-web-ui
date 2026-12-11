@@ -34,7 +34,7 @@ export function BackupCreate() {
         </Card>
         <FormBar>
           <Link className={buttonClassName({ variant: "secondary" })} href={BACKUPS}>취소</Link>
-          <Button type="submit" disabled={pending} aria-busy={pending}>{pending ? "요청 중…" : "지금 백업"}</Button>
+          <Button type="submit" pending={pending} pendingLabel="요청 중…">지금 백업</Button>
         </FormBar>
       </FormStack>
     </form>

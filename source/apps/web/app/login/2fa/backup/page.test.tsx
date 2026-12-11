@@ -149,7 +149,7 @@ describe("after a wrong backup code", () => {
     expect(input(html, "totp")).toMatch(new RegExp(`aria-describedby="[^"]*${alertId}`));
     expect(html).not.toContain("이메일 또는 비밀번호가 올바르지 않습니다.");
     expect(html).not.toContain("인증 앱의 6자리 코드를 다시 입력하세요.");
-    expect(html).toContain("백업 코드도 없다면 관리자에게 2FA 초기화를 요청하세요.");
+    expect(html).toContain("백업 코드도 없다면 관리자에게 2단계 인증 초기화를 요청하세요.");
   });
 
   it.each([{}, { error: "something-else" }])("no wrong code, no message: %o", async (params) => {

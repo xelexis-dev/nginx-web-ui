@@ -2,24 +2,14 @@
   position: relative;
   min-width: 0;
 }
+/* IconButton sm (28, ghost, focus ring); round, ink avatar. */
 .trigger {
-  display: grid;
-  place-items: center;
-  width: var(--size-ctl-sm);
-  height: var(--size-ctl-sm);
-  padding: 0;
-  border: 0;
   border-radius: var(--r-full);
-  background: transparent;
   color: var(--text-1);
-  cursor: pointer;
 }
-.trigger:hover,
 .trigger[aria-expanded="true"] {
   background: var(--bg-hover);
 }
-.trigger:focus-visible,
-.signOut:focus-visible,
 .links a:focus-visible {
   outline: var(--bw-2) solid var(--focus);
   outline-offset: var(--sp-0-5);
@@ -27,13 +17,14 @@
 .avatar {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
   border-radius: var(--r-full);
   background: var(--bg-active);
   color: var(--text-1);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  line-height: var(--lh-xs);
+  font-weight: var(--fw-medium);
 }
 .panel {
   box-sizing: border-box;
@@ -41,11 +32,11 @@
   top: calc(100% + var(--sp-2));
   right: 0;
   z-index: var(--z-pop);
-  width: 280px;
+  width: var(--size-rail);
   max-width: calc(100vw - var(--sp-8));
   background: var(--bg-raised);
   color: var(--text-1);
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-1);
   white-space: normal;
@@ -63,13 +54,13 @@
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .headerEmail {
   margin: 0;
   color: var(--text-1);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-sm);
   overflow-wrap: anywhere;
 }
@@ -99,17 +90,18 @@
   display: grid;
   gap: var(--sp-1);
   padding: var(--sp-1);
-  border-top: 1px solid var(--line);
+  border-top: var(--bw) solid var(--line);
 }
 .links a,
 .signOut {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--sp-2);
   box-sizing: border-box;
   width: 100%;
   min-height: var(--size-ctl);
-  padding: var(--sp-1-5) var(--sp-3);
+  padding: var(--sp-1-5) var(--sp-2);
   border: 0;
   border-radius: var(--r-1);
   color: var(--text-2);
@@ -129,16 +121,18 @@
   justify-content: space-between;
   align-items: center;
   padding: var(--sp-1) var(--sp-4);
-  border-top: 1px solid var(--line);
+  border-top: var(--bw) solid var(--line);
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
 .action {
   padding: var(--sp-1);
-  border-top: 1px solid var(--line);
+  border-top: var(--bw) solid var(--line);
 }
+/* The shared option rule above outranks the Button's zero-specificity variant, so restate it. */
 .signOut {
   color: var(--danger-text);
+  font-weight: var(--fw-regular);
 }
 .signOut:hover {
   background: var(--danger-bg);

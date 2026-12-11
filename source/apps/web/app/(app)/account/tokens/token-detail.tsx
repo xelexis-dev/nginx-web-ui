@@ -109,7 +109,7 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
                 : "해지하면 되돌릴 수 없습니다."}
               target={`${view.name} · ${view.masked}`}
               confirmLabel="토큰 해지"
-              pendingLabel="해지하는 중..."
+              pendingLabel="해지 중…"
               pending={pending}
               onConfirm={() => {
                 const form = formRef.current;
@@ -145,19 +145,9 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
       />
       <Surface as="div">
         <Facts
+          columns={2}
           items={[
-            { term: <>이름</>, value: <>{view.name}</> },
             { term: <>토큰</>, value: <>{view.masked}</> },
-            {
-              term: <>상태</>,
-              value: (
-                <>
-                  <StatusBadge tone={BADGE_TONE[view.status]} size="sm">
-                    {STATUS_LABELS[view.status]}
-                  </StatusBadge>
-                </>
-              ),
-            },
             {
               term: <>권한</>,
               value: (

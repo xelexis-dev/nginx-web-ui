@@ -147,7 +147,7 @@ export function StreamForm({
                 max={65535}
                 value={listen}
                 onChange={(event) => setListen(event.target.value)}
-                placeholder="예: 15432"
+                placeholder="15432"
                 required
               />
             </Field>
@@ -162,8 +162,8 @@ export function StreamForm({
                 value={protocol}
                 onChange={(value) => setProtocol(value === "udp" ? "udp" : "tcp")}
                 options={[
-                  { value: "tcp", label: "tcp" },
-                  { value: "udp", label: "udp" },
+                  { value: "tcp", label: "TCP" },
+                  { value: "udp", label: "UDP" },
                 ]}
                 aria-label="protocol"
               />
@@ -191,15 +191,15 @@ export function StreamForm({
 
           </div>
         </Card>
+        <FormBar note={target?.kind === "node" ? <>저장 대상: {targetLabel(target)}</> : undefined}>
+          <Link href={cancelHref} className={buttonClassName({ variant: "secondary" })}>
+            취소
+          </Link>
+          <Button type="submit" pending={pending} pendingLabel="저장 중…">
+            {submitLabel}
+          </Button>
+        </FormBar>
       </FormStack>
-      <FormBar note={target?.kind === "node" ? <>저장 대상: {targetLabel(target)}</> : undefined}>
-        <Link href={cancelHref} className={buttonClassName({ variant: "secondary" })}>
-          취소
-        </Link>
-        <Button type="submit" disabled={pending}>
-          {pending ? "저장 중..." : submitLabel}
-        </Button>
-      </FormBar>
     </form>
   );
 }

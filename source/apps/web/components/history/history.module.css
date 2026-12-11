@@ -32,8 +32,3 @@
   width: 480px;
 }
 
-.label .current[data-tag] {
-  color: var(--accent-text);
-  background: var(--bg-selected);
-  border-color: var(--line-selected);
-}

@@ -23,7 +23,7 @@ const meta = {
           '- ghost는 메뉴가 열린 트리거(`aria-expanded="true"`)와 켜진 토글(`aria-pressed="true"`)에서 누른 면을 유지한다.',
           "- 기본 규칙은 특이도가 0이라, 넘긴 `className`이 항상 이기고 `style`은 그 위에서 이긴다.",
           "- **폼 안에서는 `type`을 적는다.** 네이티브 버튼의 기본값은 `submit`이다.",
-          "- 처리 중에는 `disabled`로 막고 문구로 진행 상태를 알린다(예: 「저장 중…」). 문구는 무엇이 일어나는지 동사로 쓴다.",
+          "- 처리 중에는 `pending`을 켠다. 버튼이 비활성·`aria-busy`가 되고 회전 아이콘과 `pendingLabel`(예: 「저장 중…」)을 보인다. `pending`을 넘긴 버튼은 두 문구 중 넓은 쪽 폭을 늘 유지한다.",
         ].join("\n"),
       },
     },
@@ -195,7 +195,7 @@ export const LongLabel: Story = {
 
 /** 요청을 처리하는 동안: 비활성화하고 진행 문구를 보여 중복 제출을 막는다. */
 export const Busy: Story = {
-  args: { children: <><Icon name="loaderCircle" />저장 중…</>, "aria-busy": true, disabled: true },
+  args: { children: "저장", pending: true, pendingLabel: "저장 중…" },
 };
 
 /**
@@ -283,7 +283,7 @@ function ActionStates() {
     {["default", "hover", "active", "focus", "disabled", "busy"].map((state) => <section key={state} data-action-state={state}>
       <h2>{({ default: "기본", hover: "마우스 올림", active: "누름", focus: "키보드 포커스", disabled: "비활성", busy: "처리 중" })[state]}</h2>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16, padding: 8 }}>
-        {variants.map((variant) => <Button key={variant} data-variant={variant} type="button" variant={variant} aria-busy={state === "busy" || undefined} disabled={state === "disabled" || state === "busy"}>{state === "busy" ? "저장 중…" : variant === "danger" ? "서버 삭제" : variant === "primary" ? "설정 적용" : variant === "secondary" ? "미리보기" : "편집"}</Button>)}
+        {variants.map((variant) => <Button key={variant} data-variant={variant} type="button" variant={variant} pending={state === "busy" || undefined} pendingLabel="저장 중…" disabled={state === "disabled"}>{variant === "danger" ? "서버 삭제" : variant === "primary" ? "설정 적용" : variant === "secondary" ? "미리보기" : "편집"}</Button>)}
       </div>
     </section>)}
     <h2>작은 크기·링크·긴 문구</h2>
@@ -304,16 +304,25 @@ export const DangerQuiet: Story = { args: { variant: "dangerQuiet", children: "�
 function LoadingWidth() {
   const [busy, setBusy] = useState(false);
   return <main style={{ display: "flex", flexWrap: "wrap", gap: "var(--gap-actions)", fontFamily: "var(--font)" }}>
-    <Button type="button" aria-busy={busy || undefined} disabled={busy} onClick={() => setBusy(true)}>
-      <Icon name={busy ? "loaderCircle" : "check"} />
-      <span style={{ display: "grid" }}>
-        <span aria-hidden="true" style={{ gridArea: "1 / 1", visibility: "hidden" }}>변경 사항 저장</span>
-        <span style={{ gridArea: "1 / 1" }}>{busy ? "저장 중…" : "변경 사항 저장"}</span>
-      </span>
-    </Button>
+    <Button type="button" pending={busy} pendingLabel="저장 중…" onClick={() => setBusy(true)}>변경 사항 저장</Button>
     <Button type="button" variant="secondary" onClick={() => setBusy(false)}>작업 완료</Button>
   </main>;
 }
-export const LoadingStableWidth: Story = { render: () => <LoadingWidth /> };
+export const LoadingStableWidth: Story = {
+  render: () => <LoadingWidth />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "변경 사항 저장" });
+    await document.fonts.load(getComputedStyle(button).font); // measure in the web font, not the fallback it swaps from
+    const idle = button.getBoundingClientRect().width;
+    await userEvent.click(button);
+    const busy = canvas.getByRole("button", { name: "저장 중…" });
+    await expect(busy).toBeDisabled();
+    await expect(busy).toHaveAttribute("aria-busy", "true");
+    await expect(Math.abs(busy.getBoundingClientRect().width - idle)).toBeLessThanOrEqual(0.5);
+    await userEvent.click(canvas.getByRole("button", { name: "작업 완료" }));
+    await expect(canvas.getByRole("button", { name: "변경 사항 저장" })).toBeEnabled();
+  },
+};
 
 export const DangerOutline: Story = { args: { variant: "dangerOutline", children: "토큰 해지" } };

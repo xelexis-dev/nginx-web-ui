@@ -61,7 +61,8 @@ function render() {
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap((child) => elements(child));
   if (!isValidElement<Record<string, unknown>>(node)) return [];
-  return [node, ...elements(node.props.children as ReactNode)];
+  // The Raw view is a CodePane: its rows and copy button arrive as element props, not children.
+  return [node, ...["children", "body", "actions", "tag"].flatMap((key) => elements(node.props[key] as ReactNode))];
 }
 function find(type: unknown, prop: string, value: unknown) {
   return elements(tree).find((node) => node.type === type && node.props[prop] === value)!;
@@ -425,11 +426,14 @@ it.each([
   expect(html()).not.toContain("업스트림 연결 시간");
 });
 
-it("puts the zone label once in the Raw pane head, not on each gutter time or the foot", () => {
+it("puts the zone label once in the Raw pane head, outside the heading, not on each gutter time or the foot", () => {
   errorStream(); send(errorLine("18:40:14", "one"), errorLine("18:40:15", "two"));
   change(SegmentedControl, "label", "보기 모드", "raw");
-  const head = html().match(/<h2>error\.log(.*?)<\/h2>/)?.[1] ?? "";
-  expect(head).toMatch(/^<span class="[^"]*zone[^"]*"> UTC\+9<\/span>$/);
+  // A-18 / A-10 (c): the heading holds only the file name; the 12/16 zone label follows it.
+  expect(html()).toMatch(/<h2 class="[^"]*paneTitle[^"]*">error\.log<\/h2><span class="[^"]*zone[^"]*" data-small=""> UTC\+9<\/span>/);
+  // The line count is meta in the one-row head, after the zone label (C16: head 40).
+  expect(html()).toMatch(/ UTC\+9<\/span><span class="[^"]*rawCount[^"]*">원문 2줄<\/span>/);
+  expect(html()).not.toContain("paneDescription");
   const gutters = elements(tree).filter((node) => node.type === "time" && node.props["aria-hidden"] === "true");
   expect(gutters).toHaveLength(2);
   for (const gutter of gutters) expect(renderToStaticMarkup(gutter)).not.toContain("UTC");

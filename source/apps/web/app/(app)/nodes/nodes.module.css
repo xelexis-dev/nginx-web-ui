@@ -50,7 +50,8 @@
 
 .hintWarning {
   margin: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--warning-text);
 }
 
@@ -84,4 +85,27 @@
   display: grid;
   gap: var(--gap-card);
   min-width: 0;
+}
+
+/* A status tag with its version qualifier (C12): 12/16 --text-2, gap 8, no dot. */
+.cellValue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+}
+
+/* A value's qualifier line in Facts (C11): 12/16 --text-3, 2 below the value. */
+.valueQualifier {
+  display: block;
+  margin-top: var(--sp-0-5);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.cellQualifier {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }

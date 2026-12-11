@@ -10,9 +10,10 @@ import resourceStyles from "@/components/resource-layout.module.css";
 const INITIAL: ActionState = { ok: false };
 
 /**
- * Detail-page action row for one user: 활성/비활성 토글 + 삭제. 본인 계정은 두 파괴적
- * 액션(자기 비활성화·자기 삭제)이 서버에서 막히므로, 클라이언트에서도 비활성화·삭제
- * 버튼을 비활성 처리한다(활성화는 자신에게 해당 없음 — 로그인=활성).
+ * Detail-page action row for one user: 활성/비활성 토글 + 삭제. 비활성화와 삭제는
+ * 확인 창을 거친다. 본인 계정은 두 파괴적 액션(자기 비활성화·자기 삭제)이 서버에서
+ * 막히므로, 클라이언트에서도 비활성화·삭제 버튼을 비활성 처리한다(활성화는 자신에게
+ * 해당 없음 — 로그인=활성).
  */
 export function UserDetailActions({
   id,
@@ -50,11 +51,18 @@ export function UserDetailActions({
           >
             비활성화
           </Button>
+        ) : enabled ? (
+          <DeactivateUserForm
+            id={id}
+            targetName={targetName}
+            action={toggleAction}
+            pending={togglePending}
+          />
         ) : (
           <form action={toggleAction}>
             <input type="hidden" name="id" value={id} />
             <Button type="submit" variant="secondary" disabled={togglePending}>
-              {enabled ? "비활성화" : "활성화"}
+              활성화
             </Button>
           </form>
         )}
@@ -114,5 +122,54 @@ export function UserDetailActions({
         <Banner tone="error" role="alert" title={deleteState.error} />
       ) : null}
     </div>
+  );
+}
+
+/** 「비활성화」 revokes every API token of the user and cannot be undone, so it confirms first. */
+export function DeactivateUserForm({
+  id,
+  targetName,
+  action,
+  pending,
+}: {
+  id: string;
+  targetName: string;
+  action: (formData: FormData) => void;
+  pending: boolean;
+}) {
+  const form = useRef<HTMLFormElement>(null);
+  const approvedId = useRef<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  return (
+    <>
+      <form ref={form} action={action} onSubmit={(event) => {
+        if (pending || approvedId.current !== id) {
+          event.preventDefault();
+          if (!pending) setConfirmId(id);
+        }
+        approvedId.current = null;
+      }}>
+        <input type="hidden" name="id" value={id} />
+        <Button type="submit" variant="secondary" disabled={pending}>
+          비활성화
+        </Button>
+      </form>
+      <ConfirmDialog
+        open={confirmId === id}
+        onClose={() => setConfirmId(null)}
+        title="비활성화"
+        description="비활성화하면 이 사용자의 API 토큰이 모두 폐기됩니다."
+        target={targetName}
+        confirmLabel="비활성화"
+        pending={pending}
+        onConfirm={() => {
+          if (confirmId !== id || pending) return;
+          approvedId.current = id;
+          setConfirmId(null);
+          form.current?.requestSubmit();
+        }}
+      />
+    </>
   );
 }

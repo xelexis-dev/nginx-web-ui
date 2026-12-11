@@ -31,7 +31,7 @@ export default async function UserDetailPage({
   const isSelf = user.id === session.user.id;
   const resultMessage = [
     query?.twoFactorReset === "1"
-      ? "2FA를 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다."
+      ? "2단계 인증을 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다."
       : null,
     query?.passkeysRemoved === "1" ? adminPasskeyRemovedMessage(isSelf) : null,
   ]

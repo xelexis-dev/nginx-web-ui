@@ -19,6 +19,7 @@ fn admin() -> SessionPrincipal {
         totp_enabled: false,
         requires_2fa: false,
         mfa_verified: false,
+        signed_in_at: None,
         expires_at: i64::MAX,
     }
 }

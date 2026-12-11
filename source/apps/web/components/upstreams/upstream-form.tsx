@@ -139,8 +139,9 @@ export function UpstreamForm({
             </Field>
 
             <Field
-              label="서버 목록 (한 줄에 하나씩)"
+              label="서버 목록"
               htmlFor="upstream-servers"
+              hint="한 줄에 하나"
               error={state.fieldErrors?.servers}
               wide
             >
@@ -164,15 +165,15 @@ export function UpstreamForm({
 
           </div>
         </Card>
+        <FormBar note={target?.kind === "node" ? <>저장 대상: {targetLabel(target)}</> : undefined}>
+          <Link href={cancelHref} className={buttonClassName({ variant: "secondary" })}>
+            취소
+          </Link>
+          <Button type="submit" pending={pending} pendingLabel="저장 중…">
+            {submitLabel}
+          </Button>
+        </FormBar>
       </FormStack>
-      <FormBar note={target?.kind === "node" ? <>저장 대상: {targetLabel(target)}</> : undefined}>
-        <Link href={cancelHref} className={buttonClassName({ variant: "secondary" })}>
-          취소
-        </Link>
-        <Button type="submit" disabled={pending}>
-          {pending ? "저장 중..." : submitLabel}
-        </Button>
-      </FormBar>
     </form>
   );
 }

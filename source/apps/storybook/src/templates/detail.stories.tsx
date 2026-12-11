@@ -71,10 +71,6 @@ function DetailTemplate({ pending }: { pending: boolean }) {
             <Facts
               columns={2}
               items={[
-                {
-                  term: "상태",
-                  value: <StatusBadge tone="success">사용 중</StatusBadge>,
-                },
                 { term: "부하 분산", value: "least_conn" },
                 { term: "실패 기준", value: "3회 · 10초", mono: true },
                 { term: "마지막 변경", value: "2026-09-27 10:02" },

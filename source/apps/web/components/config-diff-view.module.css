@@ -11,17 +11,17 @@
   gap: var(--sp-2);
   margin: 0;
   padding: var(--sp-2) 0;
-  border-bottom: 1px solid var(--line-strong);
+  border-bottom: var(--bw) solid var(--line-strong);
   background: var(--bg-raised);
   font-size: var(--fs-md);
   line-height: var(--lh-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .groupTitle > span {
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .diffGroups[data-variant="inline"] .groupTitle {
   position: sticky;
@@ -45,7 +45,7 @@
   line-height: var(--lh-sm);
 }
 .diffItem + .diffItem {
-  border-top: 1px solid var(--line);
+  border-top: var(--bw) solid var(--line);
 }
 .marker {
   text-align: center;
@@ -72,7 +72,7 @@
   gap: 0 var(--sp-3);
 }
 .name {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--text-1);
   overflow-wrap: anywhere;
   word-break: normal;
@@ -87,13 +87,14 @@
 }
 .excluded {
   color: var(--warning-text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .reason {
   color: var(--text-1);
 }
 .consequence {
   font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--text-3);
 }
 .consequence a {
@@ -117,26 +118,26 @@
   padding: var(--sp-1) 0;
   overflow-wrap: anywhere;
   vertical-align: top;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .fields thead {
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-weight: 500;
-  border-bottom: 1px solid var(--line);
+  font-weight: var(--fw-medium);
+  border-bottom: var(--bw) solid var(--line);
 }
 .fields td {
   color: var(--text-2);
 }
 .fields td:last-child {
   color: var(--text-1);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .missing,
 .separator {
   color: var(--text-3);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .expander {
   display: flex;
@@ -150,7 +151,7 @@
 .full {
   margin: 0;
   padding-top: var(--sp-2);
-  border-top: 1px solid var(--line);
+  border-top: var(--bw) solid var(--line);
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -216,7 +217,10 @@
     content: attr(data-l);
     color: var(--text-3);
     font-size: var(--fs-xs);
-    font-weight: 400;
+    line-height: var(--lh-xs);
+    /* 16px text centred in the value's first 20px line, so the label stays on the value's baseline. */
+    padding-block: var(--sp-0-5);
+    font-weight: var(--fw-regular);
   }
   .full dl > div {
     display: flex;
@@ -233,7 +237,7 @@
   margin: 0;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .full dl {
   margin: 0;

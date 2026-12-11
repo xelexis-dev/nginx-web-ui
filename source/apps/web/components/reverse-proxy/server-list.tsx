@@ -24,7 +24,7 @@ import type { ServerOpsRowVM } from "./server-status";
  * **불변식: 공유 컴포넌트는 라우트 그룹의 CSS 모듈은 가져다 써도 TS/TSX 는 절대 가져오지 않는다**
  * (`components/upstreams/upstream-list.tsx` 헤더).
  *
- * **`basePath` 하나로 화면 안의 모든 링크가 결정된다** — 행 링크·Upstreams·「+ 새 서버」·접속 지표가
+ * **`basePath` 하나로 화면 안의 모든 링크가 결정된다** — 행 링크·Upstream·「+ 새 서버」·접속 지표가
  * 전부 여기서 갈린다. 노드 경로가 `/nodes/<id>/reverse-proxy`(로컬 `/reverse-proxy` 와 같은 꼬리)여야
  * 하는 이유가 이것이다.
  */
@@ -54,11 +54,6 @@ export interface ServerListVM {
 export interface ServerListWrite {
   /** 「+ 새 서버」가 갈 곳. */
   newHref: string;
-  /**
-   * 「템플릿으로 생성」이 갈 곳. **노드에는 템플릿 화면이 없다**(로컬 전용
-   * `(app)/reverse-proxy/templates`) — 그때는 `null` 이고 버튼이 사라진다.
-   */
-  templatesHref: string | null;
   /** 행 스위치가 보낼 명령 — 로컬 `reverse-proxy.toggleServer`, 노드 `node.toggleNodeServer`. */
   toggleAction: NodeFormAction;
 }
@@ -70,7 +65,7 @@ export interface ServerListProps {
   basePath: string;
   /**
    * 쓰기 UI. **등급이 모자라거나(viewer) 아직 쓰기 경로가 없는 화면이면 `null`** 이고 그때는
-   * 「+ 새 서버」·「템플릿으로 생성」·행 스위치·「수정」을 그리지 않는다.
+   * 「+ 새 서버」·행 스위치·「수정」을 그리지 않는다.
    */
   write: ServerListWrite | null;
 }
@@ -95,15 +90,7 @@ export function ServerList({
                 href={`${basePath}/upstreams`}
                 className={buttonClassName({ variant: "secondary" })}
               >
-                Upstreams 관리
-              </Link>
-            ) : null}
-            {write?.templatesHref ? (
-              <Link
-                href={write.templatesHref}
-                className={buttonClassName({ variant: "secondary" })}
-              >
-                템플릿으로 생성
+                Upstream 관리
               </Link>
             ) : null}
             {write ? (
@@ -138,7 +125,7 @@ export function ServerList({
       <ServerTable
         servers={items}
         basePath={basePath}
-        write={write ? { toggleAction: write.toggleAction } : null}
+        write={write}
 
       />
     </div>

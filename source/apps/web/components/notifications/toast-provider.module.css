@@ -21,7 +21,7 @@
   padding: var(--sp-3) var(--sp-4);
   background: var(--bg-raised);
   color: var(--text-1);
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-2);
   box-shadow: var(--shadow-1);
   pointer-events: auto;
@@ -50,7 +50,7 @@
 .title {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-sm);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -71,7 +71,7 @@
   padding: var(--sp-2);
   max-height: min(160px, 25dvh);
   overflow: auto;
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-1);
   background: var(--bg-sunken);
   color: var(--text-1);
@@ -117,7 +117,7 @@
   gap: var(--sp-2);
   padding: var(--sp-2);
   background: var(--bg-raised);
-  border: 1px solid var(--line-strong);
+  border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-2);
   pointer-events: auto;
 }

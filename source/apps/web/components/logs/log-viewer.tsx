@@ -27,6 +27,7 @@ import {
   SegmentedControl,
   Checkbox,
   Banner,
+  CodePane,
   PageHeader,
   Surface,
 } from "@repo/ui";
@@ -645,18 +646,16 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
       {connection === "lost" ? <div className={styles.banner}><Banner tone="warning"
         title={retriesExhausted ? "연결이 끊어져 자동 재연결을 멈췄습니다." : "연결이 끊어졌습니다. 자동으로 다시 연결하는 중입니다…"}
         action={retriesExhausted ? <Button size="sm" variant="secondary" onClick={handleManualReconnect}><Icon name="refresh" />다시 연결</Button> : undefined} /></div> : null}
-      {view === "raw" ? <section className={styles.rawPane} aria-label="원문 로그">
-        <div className={styles.rawHead}><div><h2>{file}.log<ZoneSuffix text={headZone} /></h2><p>원문 {number(shown.length)}줄</p></div>
-          <Button size="sm" variant="secondary" onClick={() => copy(shown.map((line) => line.text).join("\n"))}><Icon name="copy" />보이는 줄 복사</Button></div>
-        <div className={styles.rawViewport} data-log-view="raw" ref={viewportRef} onScroll={handleScroll} tabIndex={0} aria-label="원문 로그 줄">
+      {view === "raw" ? <CodePane title={`${file}.log`} tag={<><ZoneSuffix text={headZone} small /><span className={styles.rawCount}>원문 {number(shown.length)}줄</span></>} copyLabel={false}
+        actions={<Button size="sm" variant="secondary" onClick={() => copy(shown.map((line) => line.text).join("\n"))}><Icon name="copy" />보이는 줄 복사</Button>}
+        body={<div className={styles.rawViewport} data-log-view="raw" ref={viewportRef} onScroll={handleScroll} tabIndex={0} aria-label="원문 로그 줄">
           {shown.length === 0 ? empty : shown.map((line) => <div key={line.id} className={styles.line}>
             <time aria-hidden="true" className={styles.rawTime}>{line.rec.kind === "raw" ? "—" : headZone === undefined
               ? <>{formatAt(line.rec, "timeSeconds")}<ZoneSuffix text={zoneOf(line.rec)} /></> : formatAt(line.rec, "timeSeconds")}</time>
             <span aria-hidden="true" data-tone={recordTone(line.rec)} className={styles.rawLevel}>{line.rec.kind === "error" ? line.rec.level : line.rec.kind === "access" ? line.rec.statusRaw : "원문"}</span>
             <span className={styles.rawMessage}>{line.text}</span>
           </div>)}
-        </div>
-      </section> : <>
+        </div>} /> : <>
         {connection === "connecting" && !lines.length ? <div className={styles.progress} role="progressbar" aria-label="로그에 연결하는 중" /> : null}
         <div className={styles.viewport} aria-busy={connection === "connecting" && !lines.length} data-log-view="table" ref={viewportRef} onScroll={handleScroll}>
           <Table label={`${file}.log`} layout="fixed">

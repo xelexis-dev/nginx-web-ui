@@ -56,7 +56,7 @@
 .nwui-found-usage {
   color: var(--text-2);
   font-size: var(--fs-sm);
-  line-height: 1.4;
+  line-height: var(--lh-sm);
 }
 
 /* Pass and fail are said in words (✓/✗ 충족/미달); the colour only repeats it. */
@@ -111,51 +111,32 @@ div.nwui-found-wrap .nwui-found-nowrap code {
 }
 
 /* Layout demos: the same grids DESIGN.md prescribes, folding at the app's narrow breakpoint. */
-.nwui-found-detail {
-  display: grid;
-  grid-template-columns: minmax(120px, max-content) 1fr minmax(120px, max-content) 1fr;
-  gap: 8px 16px;
-  width: 100%;
-  margin: 0;
-}
-
-.nwui-found-detail dt {
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-
-.nwui-found-detail dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .nwui-found-form {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 16px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--gap-field);
   width: 100%;
 }
+.nwui-found-form > [data-span="4"] { grid-column: span 4; }
+.nwui-found-form > [data-span="6"] { grid-column: span 6; }
+.nwui-found-form > [data-span="8"] { grid-column: span 8; }
+.nwui-found-form > [data-span="12"] { grid-column: 1 / -1; }
 
-.nwui-found-span {
-  grid-column: 1 / -1;
-}
-
-.nwui-found-panels {
+.nwui-found-cols {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-cols);
   width: 100%;
+}
+
+@media (max-width: 1023px) {
+  .nwui-found-form > [data-span="4"] { grid-column: span 6; }
+  .nwui-found-form > [data-span="8"] { grid-column: 1 / -1; }
+  .nwui-found-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 768px) {
-  .nwui-found-detail {
-    grid-template-columns: minmax(120px, max-content) 1fr;
-  }
-
-  .nwui-found-form {
-    grid-template-columns: 1fr;
-  }
+  .nwui-found-form > [data-span] { grid-column: 1 / -1; }
 }
 
 .nwui-found-scale {
@@ -218,12 +199,13 @@ div.nwui-found-wrap .nwui-found-nowrap code {
 }
 
 .nwui-found-role-page { max-width: 1200px; margin-inline: auto; }
-.nwui-found-role-page > h1 { font-size: var(--fs-2xl); font-weight: 750; letter-spacing: -0.035em; }
+.nwui-found-role-page > h1 { font-size: var(--fs-2xl); line-height: var(--lh-2xl); font-weight: var(--fw-semibold); letter-spacing: var(--ls-tight); }
+.nwui-found-role-page > p { line-height: var(--lh-sm); }
 .nwui-found-role-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
 .nwui-found-role-code {
   padding: var(--sp-4); background: var(--bg-sunken); color: var(--text-1);
   border: 1px solid var(--line); border-radius: var(--r-3);
-  font-size: var(--fs-sm); line-height: 1.8; overflow-wrap: anywhere;
+  font-size: var(--fs-sm); line-height: var(--lh-sm); overflow-wrap: anywhere;
 }
 .nwui-found-role-add { color: var(--success-text); }
 .nwui-found-role-remove { color: var(--danger-text); }

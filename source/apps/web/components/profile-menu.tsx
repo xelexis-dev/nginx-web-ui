@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Icon } from "@repo/ui";
+import { Button, Icon, IconButton } from "@repo/ui";
 import Link from "next/link";
 import { ThemeToggle } from "./theme-sync";
 import type { Role } from "@repo/contracts";
@@ -69,11 +69,11 @@ export function ProfileMenu({
         if (next && !e.currentTarget.contains(next)) setOpen(false);
       }}
     >
-      <button
+      <IconButton
         ref={triggerRef}
-        type="button"
+        size="sm"
         className={styles.trigger}
-        aria-label={`계정 메뉴: ${email}`}
+        label={`계정 메뉴: ${email}`}
         title={email}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -83,7 +83,7 @@ export function ProfileMenu({
         <span className={styles.avatar} aria-hidden>
           {initial}
         </span>
-      </button>
+      </IconButton>
 
       <section
         id={panelId}
@@ -135,10 +135,10 @@ export function ProfileMenu({
           </div>
           <div className={styles.action}>
             <ApiForm action={{ id: "session.signOut", args: [] }}>
-              <button type="submit" className={styles.signOut}>
+              <Button type="submit" variant="dangerQuiet" className={styles.signOut}>
                 <Icon name="signOut" size={16} />
                 <span>모든 기기에서 로그아웃</span>
-              </button>
+              </Button>
             </ApiForm>
           </div>
         </div>

@@ -60,7 +60,9 @@ describe("certificate delete confirmation", () => {
     hooks.refs[0]!.current = { requestSubmit };
     (view.dialog.props.onConfirm as () => void)();
     expect(requestSubmit).not.toHaveBeenCalled();
-    expect(submit(view.form)).toHaveBeenCalledOnce();
+    // A linked certificate has no delete form at all (A-27).
+    if ("linkedCount" in over) expect(view.form).toBeUndefined();
+    else expect(submit(view.form)).toHaveBeenCalledOnce();
   });
 });
 
@@ -71,14 +73,12 @@ it("keeps delete outlined on the page and danger inside its existing confirmatio
   expect(dialog.props.confirmLabel).toBe("삭제");
 });
 
-it("keeps the linked certificate's delete outlined and disabled", () => {
+it("hides the linked certificate's delete instead of disabling it (A-27)", () => {
   const { form } = render({ linkedCount: 1 });
-  const button = elements(form.props.children as ReactNode).find(e => e.type === Button);
-  expect(button?.props).toMatchObject({
-    variant: "dangerOutline",
-    disabled: true,
-    children: "삭제 (연결 해제 필요)",
-  });
+  expect(form).toBeUndefined();
+  hooks.cursor = 0;
+  const buttons = elements(CertificateDetailActions({ ...props, linkedCount: 1 })).filter((e) => e.type === Button);
+  expect(buttons.some((b) => String(b.props.children).startsWith("삭제"))).toBe(false);
 });
 
 it("orders ACME actions before delete and keeps edit last", () => {

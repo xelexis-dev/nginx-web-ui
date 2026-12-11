@@ -21,7 +21,7 @@ const pages = {
   security: { path: "/admin/security", title: "보안" },
   smtp: { path: "/admin/settings/smtp", title: "SMTP 설정" },
   general: { path: "/admin/settings/general", title: "일반" },
-  oauth: { path: "/admin/oauth/new", title: "로그인 공급자 추가" },
+  oauth: { path: "/admin/oauth/new", title: "새 공급자" },
   oauthEdit: { path: "/admin/oauth/example/edit", title: "로그인 공급자 수정" },
   mail: { path: "/admin/notifications/mail/new", title: "메일 수신자 추가" },
   webhook: { path: "/admin/notifications/webhooks/new", title: "웹후크 추가" },

@@ -63,6 +63,12 @@ for (const node of [false, true])
           ),
         );
         expect(html.match(/<footer\b/g)).toHaveLength(1);
+        // A-20: 「(선택)」 comes from the optional prop, 「한 줄에 하나」 is help text, placeholders hold the value only.
+        expect(html).toMatch(/for="cert-alias">별칭<span class="[^"]*optional[^"]*">\(선택\)<\/span><\/label>/);
+        expect(html).toMatch(/for="cert-domains">도메인<\/label>/);
+        expect(html).toContain(">한 줄에 하나</");
+        expect(html).toContain('placeholder="운영 API"');
+        expect(html).not.toContain("예: ");
         expect(html).toContain(
           'aria-labelledby="certificate-verification-heading"',
         );

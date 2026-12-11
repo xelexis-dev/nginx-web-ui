@@ -9,7 +9,7 @@ import { AccountTokensView } from "@/app/(app)/account/tokens/token-list";
 import { productFrame, productViewports } from "./frame";
 
 const pages = {
-  upstream: { path: "/reverse-proxy/upstreams", title: "Upstreams" },
+  upstream: { path: "/reverse-proxy/upstreams", title: "Upstream" },
   certificate: { path: "/certificates", title: "인증서" },
   audit: { path: "/audit", title: "감사 로그" },
   token: { path: "/account/tokens", title: "액세스 토큰" },

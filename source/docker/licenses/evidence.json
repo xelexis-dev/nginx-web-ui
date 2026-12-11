@@ -1,19 +1,19 @@
 {
   "schemaVersion": 2,
   "inputs": {
-    "apps/api/Cargo.lock": "2a998011bcae3c4c88853a10e26a0bec55b86871d8f8430bafd12bdb26d42ff5",
+    "apps/api/Cargo.lock": "0b113b5f204f682bcceb24e408e23930b5a59c793179d7ede066d0dbe3ba8da4",
     "docker/licenses/spdx-lock.json": "bb7bc66d0b482f11e0d66ea76f3967ffc47995c48803536d70c2f2e23bfb28ed",
-    "docker/pins/inventory/api-builder-amd64.tsv": "b1d23e5fcfc9649e48f9f3ce5206a0f2c83ef0bd9c328a8e6261f65166b91718",
-    "docker/pins/inventory/api-builder-arm64.tsv": "a6fa1c0f1095b95e1640b299c15344e00c3733513b43305284b7772e4527bafe",
-    "docker/pins/inventory/keyring-amd64.tsv": "fcd29d49c794ab030492cf0d59b568fbefe7e07b6f9d262fe7f34a69c33b10d8",
-    "docker/pins/inventory/keyring-arm64.tsv": "30f4189f30257813c50f72e84013f2836ec5aa4967218b3a42080fdf06275614",
-    "docker/pins/inventory/runtime-amd64.tsv": "a6d284ce805efcc9263fe536fc41e54348f2b2c3ac0a9b95c42c668f2eb9d143",
-    "docker/pins/inventory/runtime-arm64.tsv": "af17fa290528fab1a5ecf36417dce863883f1b04a32ce78324eeb6458152471d",
+    "docker/pins/inventory/api-builder-amd64.tsv": "90f977d457690f5e74dac9d044522f262ed00e255e3f4ecabca0987eedbbe38c",
+    "docker/pins/inventory/api-builder-arm64.tsv": "53cc266055923c7b2f8d9e3ef426dd4dfc558799dae453e7c973faf94aff883b",
+    "docker/pins/inventory/keyring-amd64.tsv": "7fe44ea74e9946d368c1565c1ca38ec660b9c7d3b6efc7a9a3fbab124c3e4724",
+    "docker/pins/inventory/keyring-arm64.tsv": "9d16b802e95cde2aabeb51db434ee020564347fb37a1e58160ef2bd8d08a96d5",
+    "docker/pins/inventory/runtime-amd64.tsv": "7ea3433856aa5903741a5e87952727d4d38a347fdb972ac0b6c244d6f81965b0",
+    "docker/pins/inventory/runtime-arm64.tsv": "ccf36c34d4cbba7d90073da38a6617b12075a6fba26145c5e81902a3d85fea2f",
     "docker/turbo/package-lock.json": "90541d8aac02c8edc1506278f64156743e6bc4f4278be7bb0ecb28a7b3e82254",
-    "package.json": "bd870e054dfe87a839f7320e649a58e6d1bc0aaa35787e0b7159c30b52397aa3",
-    "yarn.lock": "705cf65c2f394a01c7e98f72d7073885b6b85256fbd1e5d6dc542f1c2a4de270",
+    "package.json": "c8d669874cc3c0f44f498b8d066075cc1c806285a5d4249ca1ab08f88f735667",
+    "yarn.lock": "74eb9b9cdc3ec60cc37045e192dd7aa26911226d0f0d96398a7716c805e60a74",
     ".yarn/patches/node-gyp-13.0.1-tar8.patch": "641d04152de3aa89cd923c86cd8a996ba585ff337877afee657428fff0ea099f",
-    "Dockerfile:ARG": "bbe1c2fa04e2eea5388d74388eb4533c15e8ee97968aec01754b53f4c4164bac"
+    "Dockerfile:ARG": "786b30bc715a9ffc2c3bda42ba55c6bc96b48af69b562887c47ab3da5e14289f"
   },
   "entries": [
     {
@@ -13834,47 +13834,47 @@
       ]
     },
     {
-      "id": "cargo:serde_json=1.0.151",
+      "id": "cargo:serde_json=1.0.157",
       "name": "serde_json",
-      "version": "1.0.151",
+      "version": "1.0.157",
       "ecosystem": "cargo",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
-      "lockedChecksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+      "lockedChecksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
       "spdx": "MIT OR Apache-2.0",
-      "archiveSha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+      "archiveSha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
       "upstreamArchives": [],
       "encodings": [
         {
-          "archiveSha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-          "source": "serde_json-1.0.151/Cargo.toml",
+          "archiveSha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "source": "serde_json-1.0.157/Cargo.toml",
           "encoding": "utf-8",
-          "sha256": "00b920255c320a278bf25b962b491263a19d8c90e12e4a91c1d823db71eabb2f",
+          "sha256": "eb2ec9a4646cb8f29a48474fdcf89a88db77934ffc8ecc137dde42c0487b337a",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-          "source": "serde_json-1.0.151/LICENSE-APACHE",
+          "archiveSha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "source": "serde_json-1.0.157/LICENSE-APACHE",
           "encoding": "utf-8",
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-          "source": "serde_json-1.0.151/LICENSE-MIT",
+          "archiveSha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "source": "serde_json-1.0.157/LICENSE-MIT",
           "encoding": "utf-8",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "aec926cffc3949eb5aaea208de112a0b3174c4c630ce6e665041722496ea1b0a",
+      "textSha256": "334ec319b16d3779f0e6eed74646035f6a11e2524f6ed5b8726ecee3ef5057c1",
       "parts": [
         {
-          "source": "serde_json-1.0.151/LICENSE-APACHE",
+          "source": "serde_json-1.0.157/LICENSE-APACHE",
           "sha256": "b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e"
         },
         {
-          "source": "serde_json-1.0.151/LICENSE-MIT",
+          "source": "serde_json-1.0.157/LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ]
@@ -19272,9 +19272,9 @@
       ]
     },
     {
-      "id": "component:DEBIAN_COMMON_LICENSES=node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0",
+      "id": "component:DEBIAN_COMMON_LICENSES=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
       "name": "DEBIAN_COMMON_LICENSES",
-      "version": "node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0",
+      "version": "node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
       "ecosystem": "component",
       "arch": "amd64/arm64",
       "coverage": "build/runtime",
@@ -19463,7 +19463,7 @@
           "replacementCharacters": 0
         }
       ],
-      "archiveSha256": "af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0",
+      "archiveSha256": "dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
       "textSha256": "9f983224ce394a717ad203457f210bbe46e1da9fbee25ddd7a4a50c7636cc566",
       "parts": [
         {
@@ -19573,42 +19573,42 @@
       ]
     },
     {
-      "id": "component:NODE_IMAGE=node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0",
+      "id": "component:NODE_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
       "name": "NODE_IMAGE",
-      "version": "node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0",
+      "version": "node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
       "ecosystem": "component",
       "arch": "amd64/arm64",
       "coverage": "build/runtime",
       "spdx": "LicenseRef-Node-distribution",
       "encodings": [
         {
-          "archiveSha256": "6e20136fc8663db90e247dde58ef7b953168a172d433918c705eb704cddba84d",
+          "archiveSha256": "34707bad718fa1715ca37c2129a103e8dccc2ad88017ce62cb689f26c790e518",
           "source": "usr/local/LICENSE",
           "encoding": "utf-8",
-          "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+          "sha256": "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "6e20136fc8663db90e247dde58ef7b953168a172d433918c705eb704cddba84d",
+          "archiveSha256": "34707bad718fa1715ca37c2129a103e8dccc2ad88017ce62cb689f26c790e518",
           "source": "usr/local/lib/node_modules/corepack/LICENSE.md",
           "encoding": "utf-8",
           "sha256": "30a7b8ba5c4483d97d6123f5634da2362d578fb81f42ed6e1dfbb84fb1cd8fe4",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "6e20136fc8663db90e247dde58ef7b953168a172d433918c705eb704cddba84d",
+          "archiveSha256": "34707bad718fa1715ca37c2129a103e8dccc2ad88017ce62cb689f26c790e518",
           "source": "usr/local/lib/node_modules/npm/LICENSE",
           "encoding": "utf-8",
           "sha256": "7610d223851f421d315df5e77974f1c68a04b97e02060e5bbbcf13d95e3ca257",
           "replacementCharacters": 0
         }
       ],
-      "archiveSha256": "af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0",
-      "textSha256": "e0dc48ad7b49d66140f0111411a39d9de11aa3b756579be6564b0cd1ca1f26f3",
+      "archiveSha256": "dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
+      "textSha256": "3c7743c3e5b97893ae888bf2511467f370f2a9d5de2baf4eb4ffcda7ea5aa76e",
       "parts": [
         {
           "source": "usr/local/LICENSE",
-          "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace"
+          "sha256": "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b"
         },
         {
           "source": "usr/local/lib/node_modules/npm/LICENSE",
@@ -30170,19 +30170,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:libc-bin=2.41-12+deb13u5",
+      "id": "deb:api-builder-amd64.tsv:libc-bin=2.41-12+deb13u6",
       "name": "libc-bin",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -30198,19 +30198,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:libc-dev-bin=2.41-12+deb13u5",
+      "id": "deb:api-builder-amd64.tsv:libc-dev-bin=2.41-12+deb13u6",
       "name": "libc-dev-bin",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -30226,19 +30226,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:libc6-dev=2.41-12+deb13u5",
+      "id": "deb:api-builder-amd64.tsv:libc6-dev=2.41-12+deb13u6",
       "name": "libc6-dev",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -30254,19 +30254,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:libc6=2.41-12+deb13u5",
+      "id": "deb:api-builder-amd64.tsv:libc6=2.41-12+deb13u6",
       "name": "libc6",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -32291,19 +32291,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:libssl-dev=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-amd64.tsv:libssl-dev=3.5.10-1~deb13u1",
       "name": "libssl-dev",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -32319,19 +32319,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:libssl3t64=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-amd64.tsv:libssl3t64=3.5.10-1~deb13u1",
       "name": "libssl3t64",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -32963,19 +32963,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:openssl-provider-legacy=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-amd64.tsv:openssl-provider-legacy=3.5.10-1~deb13u1",
       "name": "openssl-provider-legacy",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -32991,19 +32991,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-amd64.tsv:openssl=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-amd64.tsv:openssl=3.5.10-1~deb13u1",
       "name": "openssl",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -34979,19 +34979,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:libc-bin=2.41-12+deb13u5",
+      "id": "deb:api-builder-arm64.tsv:libc-bin=2.41-12+deb13u6",
       "name": "libc-bin",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -35007,19 +35007,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:libc-dev-bin=2.41-12+deb13u5",
+      "id": "deb:api-builder-arm64.tsv:libc-dev-bin=2.41-12+deb13u6",
       "name": "libc-dev-bin",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -35035,19 +35035,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:libc6-dev=2.41-12+deb13u5",
+      "id": "deb:api-builder-arm64.tsv:libc6-dev=2.41-12+deb13u6",
       "name": "libc6-dev",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -35063,19 +35063,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:libc6=2.41-12+deb13u5",
+      "id": "deb:api-builder-arm64.tsv:libc6=2.41-12+deb13u6",
       "name": "libc6",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -37072,19 +37072,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:libssl-dev=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-arm64.tsv:libssl-dev=3.5.10-1~deb13u1",
       "name": "libssl-dev",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -37100,19 +37100,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:libssl3t64=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-arm64.tsv:libssl3t64=3.5.10-1~deb13u1",
       "name": "libssl3t64",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -37744,19 +37744,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:openssl-provider-legacy=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-arm64.tsv:openssl-provider-legacy=3.5.10-1~deb13u1",
       "name": "openssl-provider-legacy",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -37772,19 +37772,19 @@
       ]
     },
     {
-      "id": "deb:api-builder-arm64.tsv:openssl=3.5.7-1~deb13u3",
+      "id": "deb:api-builder-arm64.tsv:openssl=3.5.10-1~deb13u1",
       "name": "openssl",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -38360,19 +38360,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:base-files=13.8+deb13u7",
+      "id": "deb:keyring-amd64.tsv:base-files=13.8+deb13u8",
       "name": "base-files",
       "arch": "amd64",
-      "version": "13.8+deb13u7",
+      "version": "13.8+deb13u8",
       "source": "base-files",
-      "sourceVersion": "13.8+deb13u7",
+      "sourceVersion": "13.8+deb13u8",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-1b0ea267a8d5100d5c4f3a23",
-      "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+      "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
       "encodings": [
         {
-          "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+          "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
           "source": "base-files/debian/copyright",
           "encoding": "utf-8",
           "sha256": "c84c664bce3a83eaa327bb9e354c0df588bc535b5e95474aab7ca3cce74937cd",
@@ -39368,19 +39368,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:libc-bin=2.41-12+deb13u5",
+      "id": "deb:keyring-amd64.tsv:libc-bin=2.41-12+deb13u6",
       "name": "libc-bin",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -39396,19 +39396,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:libc6=2.41-12+deb13u5",
+      "id": "deb:keyring-amd64.tsv:libc6=2.41-12+deb13u6",
       "name": "libc6",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -40866,19 +40866,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:libssl3t64=3.5.7-1~deb13u3",
+      "id": "deb:keyring-amd64.tsv:libssl3t64=3.5.10-1~deb13u1",
       "name": "libssl3t64",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -41314,19 +41314,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:openssl-provider-legacy=3.5.7-1~deb13u3",
+      "id": "deb:keyring-amd64.tsv:openssl-provider-legacy=3.5.10-1~deb13u1",
       "name": "openssl-provider-legacy",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -41342,19 +41342,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:openssl=3.5.7-1~deb13u3",
+      "id": "deb:keyring-amd64.tsv:openssl=3.5.10-1~deb13u1",
       "name": "openssl",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -41650,19 +41650,19 @@
       ]
     },
     {
-      "id": "deb:keyring-amd64.tsv:zlib1g=1:1.3.dfsg+really1.3.1-1+b1",
+      "id": "deb:keyring-amd64.tsv:zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1",
       "name": "zlib1g",
       "arch": "amd64",
-      "version": "1:1.3.dfsg+really1.3.1-1+b1",
+      "version": "1:1.3.dfsg+really1.3.1-1+deb13u1",
       "source": "zlib",
-      "sourceVersion": "1:1.3.dfsg+really1.3.1-1",
+      "sourceVersion": "1:1.3.dfsg+really1.3.1-1+deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-d8bafcaeba384a3766b00758",
-      "archiveSha256": "9ed525955ce9fb0c1b39be8ff98f73450dbfc6305a9a27e6149c8972d38a0a9e",
+      "archiveSha256": "4e99de80447700cf16ecf8ed3e77fabb39f085a5fffc66713466ccf07397cc04",
       "encodings": [
         {
-          "archiveSha256": "9ed525955ce9fb0c1b39be8ff98f73450dbfc6305a9a27e6149c8972d38a0a9e",
+          "archiveSha256": "4e99de80447700cf16ecf8ed3e77fabb39f085a5fffc66713466ccf07397cc04",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6",
@@ -41734,19 +41734,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:base-files=13.8+deb13u7",
+      "id": "deb:keyring-arm64.tsv:base-files=13.8+deb13u8",
       "name": "base-files",
       "arch": "arm64",
-      "version": "13.8+deb13u7",
+      "version": "13.8+deb13u8",
       "source": "base-files",
-      "sourceVersion": "13.8+deb13u7",
+      "sourceVersion": "13.8+deb13u8",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-1b0ea267a8d5100d5c4f3a23",
-      "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+      "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
       "encodings": [
         {
-          "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+          "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
           "source": "base-files/debian/copyright",
           "encoding": "utf-8",
           "sha256": "c84c664bce3a83eaa327bb9e354c0df588bc535b5e95474aab7ca3cce74937cd",
@@ -42742,19 +42742,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:libc-bin=2.41-12+deb13u5",
+      "id": "deb:keyring-arm64.tsv:libc-bin=2.41-12+deb13u6",
       "name": "libc-bin",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -42770,19 +42770,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:libc6=2.41-12+deb13u5",
+      "id": "deb:keyring-arm64.tsv:libc6=2.41-12+deb13u6",
       "name": "libc6",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -44240,19 +44240,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:libssl3t64=3.5.7-1~deb13u3",
+      "id": "deb:keyring-arm64.tsv:libssl3t64=3.5.10-1~deb13u1",
       "name": "libssl3t64",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -44688,19 +44688,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:openssl-provider-legacy=3.5.7-1~deb13u3",
+      "id": "deb:keyring-arm64.tsv:openssl-provider-legacy=3.5.10-1~deb13u1",
       "name": "openssl-provider-legacy",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -44716,19 +44716,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:openssl=3.5.7-1~deb13u3",
+      "id": "deb:keyring-arm64.tsv:openssl=3.5.10-1~deb13u1",
       "name": "openssl",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -45024,19 +45024,19 @@
       ]
     },
     {
-      "id": "deb:keyring-arm64.tsv:zlib1g=1:1.3.dfsg+really1.3.1-1+b1",
+      "id": "deb:keyring-arm64.tsv:zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1",
       "name": "zlib1g",
       "arch": "arm64",
-      "version": "1:1.3.dfsg+really1.3.1-1+b1",
+      "version": "1:1.3.dfsg+really1.3.1-1+deb13u1",
       "source": "zlib",
-      "sourceVersion": "1:1.3.dfsg+really1.3.1-1",
+      "sourceVersion": "1:1.3.dfsg+really1.3.1-1+deb13u1",
       "ecosystem": "deb",
       "coverage": "build",
       "spdx": "LicenseRef-d8bafcaeba384a3766b00758",
-      "archiveSha256": "9ed525955ce9fb0c1b39be8ff98f73450dbfc6305a9a27e6149c8972d38a0a9e",
+      "archiveSha256": "4e99de80447700cf16ecf8ed3e77fabb39f085a5fffc66713466ccf07397cc04",
       "encodings": [
         {
-          "archiveSha256": "9ed525955ce9fb0c1b39be8ff98f73450dbfc6305a9a27e6149c8972d38a0a9e",
+          "archiveSha256": "4e99de80447700cf16ecf8ed3e77fabb39f085a5fffc66713466ccf07397cc04",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6",
@@ -45080,19 +45080,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:base-files=13.8+deb13u7",
+      "id": "deb:runtime-amd64.tsv:base-files=13.8+deb13u8",
       "name": "base-files",
       "arch": "amd64",
-      "version": "13.8+deb13u7",
+      "version": "13.8+deb13u8",
       "source": "base-files",
-      "sourceVersion": "13.8+deb13u7",
+      "sourceVersion": "13.8+deb13u8",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-1b0ea267a8d5100d5c4f3a23",
-      "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+      "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
       "encodings": [
         {
-          "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+          "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
           "source": "base-files/debian/copyright",
           "encoding": "utf-8",
           "sha256": "c84c664bce3a83eaa327bb9e354c0df588bc535b5e95474aab7ca3cce74937cd",
@@ -45780,19 +45780,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:libc-bin=2.41-12+deb13u5",
+      "id": "deb:runtime-amd64.tsv:libc-bin=2.41-12+deb13u6",
       "name": "libc-bin",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -45808,19 +45808,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:libc-l10n=2.41-12+deb13u5",
+      "id": "deb:runtime-amd64.tsv:libc-l10n=2.41-12+deb13u6",
       "name": "libc-l10n",
       "arch": "all",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -45836,19 +45836,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:libc6=2.41-12+deb13u5",
+      "id": "deb:runtime-amd64.tsv:libc6=2.41-12+deb13u6",
       "name": "libc6",
       "arch": "amd64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -47306,19 +47306,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:libssl3t64=3.5.7-1~deb13u3",
+      "id": "deb:runtime-amd64.tsv:libssl3t64=3.5.10-1~deb13u1",
       "name": "libssl3t64",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -47670,19 +47670,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:locales=2.41-12+deb13u5",
+      "id": "deb:runtime-amd64.tsv:locales=2.41-12+deb13u6",
       "name": "locales",
       "arch": "all",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -47894,26 +47894,26 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:nginx=1.30.8-1~trixie",
+      "id": "deb:runtime-amd64.tsv:nginx=1.30.9-1~trixie",
       "name": "nginx",
       "arch": "amd64",
-      "version": "1.30.8-1~trixie",
+      "version": "1.30.9-1~trixie",
       "source": "nginx",
-      "sourceVersion": "1.30.8-1~trixie",
+      "sourceVersion": "1.30.9-1~trixie",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-e9a3a92b84c88d7cc39a9503",
-      "archiveSha256": "923cb6e3b49bc2b6af9aac5d951eb0ba0441f76b40c51ba0986d581a08aa9af4",
+      "archiveSha256": "a1ab4bde00007c0f3799306e264c401c0db0f85a03b77e8d41399250e1814e34",
       "encodings": [
         {
-          "archiveSha256": "4e4d4bc2fcaff8501fa0b93c28c26d5655b7c22931b4cc7e17de5e908656e00a",
+          "archiveSha256": "f0ad2041a514f29c6d9cdc98901fa66fab6f0fafa47299d404fd8bded35df3bb",
           "source": "./control",
           "encoding": "utf-8",
-          "sha256": "907df24b831db3c2f2e0b38afaac54731361544ee6cdbd9f5e026b12a207a272",
+          "sha256": "c57d6ec43b6a6126d077d72803661d8f8c9c8c1381522cad3862e81e6c46620b",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "f62a99b5a1ca5f2ee80296c883c4fb4983e952bbbb9ae2a1329b208eca4f13cc",
+          "archiveSha256": "59a64353397583ce2fbed34a4ad281864453ecd66268e9f2dda3084170387ca6",
           "source": "./usr/share/doc/nginx/copyright",
           "encoding": "utf-8",
           "sha256": "4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a",
@@ -47929,19 +47929,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:openssl-provider-legacy=3.5.7-1~deb13u3",
+      "id": "deb:runtime-amd64.tsv:openssl-provider-legacy=3.5.10-1~deb13u1",
       "name": "openssl-provider-legacy",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -47957,19 +47957,19 @@
       ]
     },
     {
-      "id": "deb:runtime-amd64.tsv:openssl=3.5.7-1~deb13u3",
+      "id": "deb:runtime-amd64.tsv:openssl=3.5.10-1~deb13u1",
       "name": "openssl",
       "arch": "amd64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -48657,19 +48657,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:base-files=13.8+deb13u7",
+      "id": "deb:runtime-arm64.tsv:base-files=13.8+deb13u8",
       "name": "base-files",
       "arch": "arm64",
-      "version": "13.8+deb13u7",
+      "version": "13.8+deb13u8",
       "source": "base-files",
-      "sourceVersion": "13.8+deb13u7",
+      "sourceVersion": "13.8+deb13u8",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-1b0ea267a8d5100d5c4f3a23",
-      "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+      "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
       "encodings": [
         {
-          "archiveSha256": "be32803b9408ac9aa46b96f68c83ee45e88d04d89854a87999986efc4cb34c69",
+          "archiveSha256": "a86beb649384499dfa575d52dca5cc8418a51b60b4ea081dd00a68c1abd792c2",
           "source": "base-files/debian/copyright",
           "encoding": "utf-8",
           "sha256": "c84c664bce3a83eaa327bb9e354c0df588bc535b5e95474aab7ca3cce74937cd",
@@ -49357,19 +49357,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:libc-bin=2.41-12+deb13u5",
+      "id": "deb:runtime-arm64.tsv:libc-bin=2.41-12+deb13u6",
       "name": "libc-bin",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -49385,19 +49385,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:libc-l10n=2.41-12+deb13u5",
+      "id": "deb:runtime-arm64.tsv:libc-l10n=2.41-12+deb13u6",
       "name": "libc-l10n",
       "arch": "all",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -49413,19 +49413,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:libc6=2.41-12+deb13u5",
+      "id": "deb:runtime-arm64.tsv:libc6=2.41-12+deb13u6",
       "name": "libc6",
       "arch": "arm64",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -50883,19 +50883,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:libssl3t64=3.5.7-1~deb13u3",
+      "id": "deb:runtime-arm64.tsv:libssl3t64=3.5.10-1~deb13u1",
       "name": "libssl3t64",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -51247,19 +51247,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:locales=2.41-12+deb13u5",
+      "id": "deb:runtime-arm64.tsv:locales=2.41-12+deb13u6",
       "name": "locales",
       "arch": "all",
-      "version": "2.41-12+deb13u5",
+      "version": "2.41-12+deb13u6",
       "source": "glibc",
-      "sourceVersion": "2.41-12+deb13u5",
+      "sourceVersion": "2.41-12+deb13u6",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-dc3f0699be7b4f3b6c701e83",
-      "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+      "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
       "encodings": [
         {
-          "archiveSha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6",
+          "archiveSha256": "04dbed3792de0b90cef921e4c52720f62b1706703943dc3883d8249ecc2bf1e0",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d",
@@ -51471,26 +51471,26 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:nginx=1.30.8-1~trixie",
+      "id": "deb:runtime-arm64.tsv:nginx=1.30.9-1~trixie",
       "name": "nginx",
       "arch": "arm64",
-      "version": "1.30.8-1~trixie",
+      "version": "1.30.9-1~trixie",
       "source": "nginx",
-      "sourceVersion": "1.30.8-1~trixie",
+      "sourceVersion": "1.30.9-1~trixie",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-e9a3a92b84c88d7cc39a9503",
-      "archiveSha256": "2b8d7b7478a19d09a93c3beec957ddab7312f564af605eef29b933b0894e55f1",
+      "archiveSha256": "68044e755bd5a724736066d65c99301ced1fad21d6c6d8c0029c7af7b7002f78",
       "encodings": [
         {
-          "archiveSha256": "a7c4f885759b786d2904ccbe9d5862e2e5db79dc5604364d481355f3db1a077f",
+          "archiveSha256": "a369cb3df64270b6a30d17f2addc2e6d83bc0d446335a4efb21e32b3ecee4249",
           "source": "./control",
           "encoding": "utf-8",
-          "sha256": "3d07520fe75d2e7574deb9a8fe72ae53093835007544ffa799b6540af026ed3a",
+          "sha256": "2e8c5ff824075674ece91fec7aa298e08843b0bc9478085874fac426c79db84a",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "ba65287e9cdfaf9f55c9f626f5ef6a9c1382c80909b057b9b006fcf023c9f779",
+          "archiveSha256": "1f9bc16b16d1d8a8fc40f208ff9df1f79e85b445036982a672dbbf22853db637",
           "source": "./usr/share/doc/nginx/copyright",
           "encoding": "utf-8",
           "sha256": "4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a",
@@ -51506,19 +51506,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:openssl-provider-legacy=3.5.7-1~deb13u3",
+      "id": "deb:runtime-arm64.tsv:openssl-provider-legacy=3.5.10-1~deb13u1",
       "name": "openssl-provider-legacy",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -51534,19 +51534,19 @@
       ]
     },
     {
-      "id": "deb:runtime-arm64.tsv:openssl=3.5.7-1~deb13u3",
+      "id": "deb:runtime-arm64.tsv:openssl=3.5.10-1~deb13u1",
       "name": "openssl",
       "arch": "arm64",
-      "version": "3.5.7-1~deb13u3",
+      "version": "3.5.10-1~deb13u1",
       "source": "openssl",
-      "sourceVersion": "3.5.7-1~deb13u3",
+      "sourceVersion": "3.5.10-1~deb13u1",
       "ecosystem": "deb",
       "coverage": "runtime",
       "spdx": "LicenseRef-221f4853da853c1c7cde702c",
-      "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+      "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
       "encodings": [
         {
-          "archiveSha256": "0a427fdc3e773f4119a7dd5b36d1f0903a163cf4ea15d812bb823b251ff1cbc5",
+          "archiveSha256": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
           "source": "debian/copyright",
           "encoding": "utf-8",
           "sha256": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
@@ -78028,28 +78028,28 @@
       ]
     },
     {
-      "id": "npm:cross-spawn=7.1.0",
+      "id": "npm:cross-spawn=7.1.1",
       "name": "cross-spawn",
-      "version": "7.1.0",
+      "version": "7.1.1",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "45f2ecc5c1000c8043132b2b69fede0148a67d90ff07ce3eac8da7c74c2d3aa2",
+      "archiveSha256": "362828f7bf26b4140738209c146c9ba65aa9e1ffa9005a289ac9e24b26fc7c05",
       "upstreamArchives": [],
       "encodings": [
         {
-          "archiveSha256": "45f2ecc5c1000c8043132b2b69fede0148a67d90ff07ce3eac8da7c74c2d3aa2",
+          "archiveSha256": "362828f7bf26b4140738209c146c9ba65aa9e1ffa9005a289ac9e24b26fc7c05",
           "source": "package/LICENSE",
           "encoding": "utf-8",
           "sha256": "aaa78451b6fecd1b9c4594c796c133c0e90cad100372ff8bc6de615e9ef9adf1",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "45f2ecc5c1000c8043132b2b69fede0148a67d90ff07ce3eac8da7c74c2d3aa2",
+          "archiveSha256": "362828f7bf26b4140738209c146c9ba65aa9e1ffa9005a289ac9e24b26fc7c05",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "d52ca1a499ad77b112979897e31b7f225cffde5bba73eab925dddb8eecd33c30",
+          "sha256": "80e326ff59f86b09a9bab36800cdc1b40f5e796539c966103c5305d7990b7be1",
           "replacementCharacters": 0
         }
       ],
@@ -81763,28 +81763,28 @@
       ]
     },
     {
-      "id": "npm:minimatch=11.0.8",
+      "id": "npm:minimatch=11.0.10",
       "name": "minimatch",
-      "version": "11.0.8",
+      "version": "11.0.10",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "BlueOak-1.0.0",
-      "archiveSha256": "1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a",
+      "archiveSha256": "d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258",
       "upstreamArchives": [],
       "encodings": [
         {
-          "archiveSha256": "1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a",
+          "archiveSha256": "d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258",
           "source": "package/LICENSE.md",
           "encoding": "utf-8",
           "sha256": "2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a",
+          "archiveSha256": "d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "e041e4eea42d4e631dcc9ec8d3e0a1ee7a29a2873f6be55ad92b5567ef0d4177",
+          "sha256": "61fb2aeeb35887e9235d34ac6826005ee347406b93cc859e16d223bfdd2c8cca",
           "replacementCharacters": 0
         }
       ],

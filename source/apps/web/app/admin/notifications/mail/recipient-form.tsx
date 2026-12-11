@@ -168,14 +168,15 @@ export function MailRecipientForm({
               </Field>
 
               <Field
-                label="표시 이름 (선택)"
+                label="표시 이름"
                 htmlFor="mr-label"
+                optional
               >
                 <TextInput
                   name="label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  placeholder="예: 인프라 운영팀"
+                  placeholder="인프라 운영팀"
                 />
               </Field>
 
@@ -219,16 +220,18 @@ export function MailRecipientForm({
           >
             취소
           </Link>
-          <Button type="submit" formAction={save} disabled={pending}>
-            {savePending ? "저장 중..." : "저장"}
+          <Button type="submit" formAction={save} disabled={pending} pending={savePending} pendingLabel="저장 중…">
+            저장
           </Button>
           <Button
             type="submit"
             formAction={test}
             disabled={pending}
             variant="secondary"
+            pending={testPending}
+            pendingLabel="보내는 중…"
           >
-            {testPending ? "보내는 중..." : "테스트 발송"}
+            테스트 발송
           </Button>
         </FormBar>
       </FormStack>

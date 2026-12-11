@@ -159,22 +159,31 @@ describe("saving the file", () => {
   });
 });
 
+/** B-17: 「파일로 받기」 is a plain button in the pane head, above the codes; the status line sits under the pane. */
+function expectSaveInPaneHead(html: string) {
+  const save = html.match(/<button[^>]*type="button"[^>]*>(?:(?!<\/button>)[^])*?파일로 받기(?:(?!<\/button>)[^])*?<\/button>/)?.[0];
+  expect(save).toBeDefined();
+  expect(save).toContain("<svg");
+  expect(html.indexOf("파일로 받기")).toBeLessThan(html.indexOf(CODES[0]!));
+  expect(html.search(/<p[^>]*role="status"/)).toBeGreaterThan(html.indexOf(CODES.at(-1)!));
+  expect(html).not.toContain("TXT 저장");
+}
+
 describe("the card after enabling 2FA", () => {
   it.each([{}, { context: "enrollment" as const }])(
-    "shows the codes, a TXT save that is a plain button outside the finish form, and the finish form: %o",
+    "shows the codes, a file save that is a plain button outside the finish form, and the finish form: %o",
     async (props) => {
       const html = renderToStaticMarkup(
         <BackupCodesCard codes={CODES} {...props} />,
       );
-      expect(html).toContain("2FA가 활성화되었습니다");
+      expect(html).toContain("2단계 인증이 활성화되었습니다");
       for (const code of CODES) expect(html).toContain(code);
       expect(html).toContain('data-variant="secret"');
-      expect(html).toMatch(
-        /<button[^>]*type="button"[^>]*>백업 코드 TXT 저장<\/button>/,
-      );
+      expectSaveInPaneHead(html);
       expect(forms(html)).toHaveLength(1);
-      expect(forms(html)[0]).not.toContain("백업 코드 TXT 저장");
-      expect(forms(html)[0]).toMatch(/>저장했습니다 — 계정으로</);
+      expect(forms(html)[0]).not.toContain("파일로 받기");
+      expect(forms(html)[0]).toMatch(/>완료</);
+      expect(html).not.toContain("저장했습니다");
       const form = new FormData();
       mocks.submit.mockResolvedValue({ result: { ok: true } });
       await mocks.actions[0]!({ ok: false }, form);
@@ -195,32 +204,32 @@ describe("the card after enabling 2FA", () => {
     mocks.state = { ok: true, backupCodes: CODES } as TwoFactorState;
     const html = renderToStaticMarkup(
       <TwoFactorEnroll
+        hasPassword
         secret="JBSWY3DPEHPK3PXP"
         qrDataUrl="data:image/png;base64,"
       />,
     );
-    expect(html).toContain("2FA가 활성화되었습니다");
-    expect(html).toContain("백업 코드 TXT 저장");
+    expect(html).toContain("2단계 인증이 활성화되었습니다");
+    expect(html).toContain("파일로 받기");
     for (const code of CODES) expect(html).toContain(code);
   });
 });
 
 describe("the card after issuing new codes", () => {
-  it("warns the new codes are shown once, keeps TXT save, and links back to 2FA management", () => {
+  it("warns the new codes are shown once, keeps the file save, and links back to 2FA management with 완료", () => {
     const html = renderToStaticMarkup(
       <BackupCodesCard codes={CODES} context="regenerated" />,
     );
     expect(html).toContain("백업 코드를 새로 발급했습니다");
-    expect(html).toContain("안전한 곳에 보관하세요. 이 화면을 벗어나면 다시 볼 수 없습니다.");
-    expect(html).not.toContain("2FA가 활성화되었습니다");
-    expect(html).toMatch(
-      /<button[^>]*type="button"[^>]*>백업 코드 TXT 저장<\/button>/,
-    );
+    // B-06: a warning Banner above the pane, not a plain paragraph.
+    expect(html).toMatch(/data-tone="warning" data-inline="" role="status">[^]*?>안전한 곳에 보관하세요\. 이 화면을 벗어나면 다시 볼 수 없습니다\.<\/p>[^]*?백업 코드<\/h2>/);
+    expect(html).not.toContain("2단계 인증이 활성화되었습니다");
+    expectSaveInPaneHead(html);
     expect(forms(html)).toHaveLength(0);
     expect(mocks.actions).toHaveLength(0);
     expect(html).toMatch(
-      /<a[^>]*href="\/account\/2fa"[^>]*>저장했습니다 — 2FA 관리로<\/a>/,
+      /<a[^>]*href="\/account\/2fa"[^>]*>완료<\/a>/,
     );
-    expect(html).not.toContain("저장했습니다 — 계정으로");
+    expect(html).not.toContain("저장했습니다");
   });
 });

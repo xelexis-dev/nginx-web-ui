@@ -37,9 +37,9 @@ export function RollbackButton({
         ref={formRef}
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
       >
-        <Button type="submit" variant="secondary" disabled={pending}>
+        <Button type="submit" variant="secondary" pending={pending} pendingLabel="롤백 중…">
           <Icon name="rotateCcw" size={16} />
-          {pending ? "롤백 중..." : "이 스냅샷으로 롤백"}
+          이 스냅샷으로 롤백
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="이 스냅샷으로 롤백"
@@ -62,7 +62,6 @@ export function RollbackButton({
                       : "롤백 실패 — 이전 설정을 유지합니다."}
             </>
           }
-          role="status"
           output={result.output}
         >
           {result.error ? <p>{result.error}</p> : null}

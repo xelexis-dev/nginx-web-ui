@@ -102,54 +102,79 @@ fn update(base_url: String) -> service::NodeInput {
 
 #[tokio::test]
 #[ignore = "requires NWUI_TEST_DATABASE_URL"]
-async fn address_change_proves_real_node_possession_before_authenticated_refresh() {
-    let remote=auth_support::test_db_with(&[("API_DB_POOL_SIZE","1")]).await;
-    let instance=service::ensure_instance_id(&remote.state).await.unwrap();
-    auth_support::insert_user(&remote.client,auth_support::UserRow {role:"admin",..Default::default()},None).await;
-    remote.client.execute("INSERT INTO gateway_tokens(id,name,token_hash,role,created_by_user_id) VALUES('proof-id','gateway',$1,'editor','u1')", &[&nwui_api::auth::token_digest("paired-secret")]).await.unwrap();
-    let routes=nwui_api::app::with_request_context(nwui_api::nodes::routes::router().with_state(remote.state.clone()),None);
-    let routes=nwui_api::app::finish_router(routes,&remote.state.config.version);
-    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base=format!("http://{}",listener.local_addr().unwrap());
-    let server=tokio::spawn(async move {axum::serve(listener,routes.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap()});
-    let gateway=auth_support::test_db_with(&[("API_DB_POOL_SIZE","1")]).await;
-    register(&gateway,&instance,Some("proof-id"),"2.0.0").await;
-    service::update_node(&gateway.state,"n",update(base.clone()),&actor()).await.unwrap();
-    assert_eq!(service::get(&gateway.state,"n").await.unwrap().base_url,base);
-    assert!(remote.client.query_one("SELECT last_used_at IS NULL FROM gateway_tokens WHERE id='proof-id'",&[]).await.unwrap().get::<_,bool>(0),"the address proof never sends a bearer token");
-    service::refresh_statuses(&gateway.state).await.unwrap();
-    assert_eq!(service::get(&gateway.state,"n").await.unwrap().last_status.as_deref(),Some("ok"));
+async fn node_still_answers_identity_challenges_from_older_gateways() {
+    use axum::{body::Body, extract::ConnectInfo, http::Request};
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use tower::ServiceExt;
+
+    let db = auth_support::test_db_with(&[("API_DB_POOL_SIZE", "1")]).await;
+    let instance = service::ensure_instance_id(&db.state).await.unwrap();
+    let digest = nwui_api::auth::token_digest("paired-secret");
+    auth_support::insert_user(&db.client, auth_support::UserRow { role: "admin", ..Default::default() }, None).await;
+    db.client.execute("INSERT INTO gateway_tokens(id,name,token_hash,role,created_by_user_id) VALUES('proof-id','gateway',$1,'editor','u1')", &[&digest]).await.unwrap();
+    let app = nwui_api::app::with_request_context(
+        nwui_api::nodes::routes::router().with_state(db.state.clone()),
+        None,
+    );
+    let nonce = [7; 32];
+    let response = app.oneshot(Request::builder()
+        .method("POST")
+        .uri("/api/v1/identity-challenge")
+        .header("host", "admin.test")
+        .extension(ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 40000))))
+        .body(Body::from(json!({"gatewayTokenId":"proof-id","nonce":URL_SAFE_NO_PAD.encode(nonce)}).to_string()))
+        .unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 8192).await.unwrap();
+    let value = serde_json::from_slice(&bytes).unwrap();
+    assert!(nwui_api::nodes::identity::verify(&digest, &nonce, &instance, &value));
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn cross_origin_node_edit_is_refused_without_contacting_the_new_address() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let seen = hits.clone();
+    let routes = Router::new().fallback(move || {
+        let seen = seen.clone();
+        async move {
+            seen.fetch_add(1, Ordering::SeqCst);
+            StatusCode::BAD_REQUEST
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    let db = auth_support::test_db().await;
+    register(&db, "stable-id", Some("proof-id"), "2.0.0").await;
+
+    let error = service::update_node(&db.state, "n", update(base), &actor()).await.unwrap_err();
+    let expected = nwui_api::nodes::identity::refused();
+    assert_eq!(error.status, expected.status);
+    assert_eq!(error.message, expected.message);
+    assert_eq!(error.field_errors, expected.field_errors);
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    assert_eq!(service::get(&db.state, "n").await.unwrap().base_url, "http://127.0.0.1:9");
     server.abort();
 }
 
 #[tokio::test]
 #[ignore = "requires NWUI_TEST_DATABASE_URL"]
-async fn copied_instance_id_is_not_proof_and_legacy_nodes_cannot_change_address() {
-    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
-    let hits=Arc::new(AtomicUsize::new(0));
-    let seen=hits.clone();
-    let routes=Router::new().route("/api/v1/identity-challenge",post(move |headers:HeaderMap,Json(body):Json<serde_json::Value>| {
-        assert!(!headers.contains_key("authorization"));
-        seen.fetch_add(1,Ordering::SeqCst);
-        async move {
-            use base64::Engine as _;
-            let nonce: [u8;32]=base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(body["nonce"].as_str().unwrap()).unwrap().try_into().unwrap();
-            Json(json!({"instanceId":"copied-id","proof":nwui_api::nodes::identity::proof(&nwui_api::auth::token_digest("wrong-secret"),&nonce,"copied-id")}))
-        }
-    }));
-    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base=format!("http://{}",listener.local_addr().unwrap());
-    let server=tokio::spawn(async move {axum::serve(listener,routes).await.unwrap()});
-    let db=auth_support::test_db().await;
-    register(&db,"copied-id",Some("proof-id"),"2.0.0").await;
-    let impostor=service::update_node(&db.state,"n",update(base.clone()),&actor()).await.unwrap_err();
-    assert_eq!(hits.load(Ordering::SeqCst),1);
-    assert_eq!(service::get(&db.state,"n").await.unwrap().base_url,"http://127.0.0.1:9");
-    db.client.execute("UPDATE nodes SET last_version='1.19.11' WHERE id='n'",&[]).await.unwrap();
-    let legacy=service::update_node(&db.state,"n",update(base),&actor()).await.unwrap_err();
-    assert_eq!(legacy.message,impostor.message);
-    assert_eq!(hits.load(Ordering::SeqCst),1,"legacy nodes are refused before any request");
-    server.abort();
+async fn same_origin_node_edit_accepts_name_path_tls_and_explicit_default_port() {
+    let db = auth_support::test_db().await;
+    register(&db, "stable-id", Some("proof-id"), "2.0.0").await;
+    db.client.execute("UPDATE nodes SET base_url='https://node.test/old' WHERE id='n'", &[]).await.unwrap();
+    let base = "https://node.test:443/new";
+    service::update_node(&db.state, "n", service::NodeInput {
+        name: "Renamed".into(),
+        allow_insecure_tls: true,
+        ..update(base.into())
+    }, &actor()).await.unwrap();
+
+    let node = service::get(&db.state, "n").await.unwrap();
+    assert_eq!(node.name, "Renamed");
+    assert_eq!(node.base_url, base);
+    assert!(node.allow_insecure_tls);
 }
 
 #[tokio::test]
@@ -164,8 +189,6 @@ async fn status_refresh_backfills_old_pairing_proof_metadata() {
     let server=tokio::spawn(async move {axum::serve(listener,routes).await.unwrap()});
     let db=auth_support::test_db().await;
     register(&db,"",None,"2.0.0").await;
-    let error=service::update_node(&db.state,"n",update(base.clone()),&actor()).await.unwrap_err();
-    assert!(error.message.contains("상태를 새로고침"));
     db.client.execute("UPDATE nodes SET base_url=$1 WHERE id='n'",&[&base]).await.unwrap();
     service::refresh_statuses(&db.state).await.unwrap();
     let row=db.client.query_one("SELECT instance_id,gateway_token_id FROM nodes WHERE id='n'",&[]).await.unwrap();

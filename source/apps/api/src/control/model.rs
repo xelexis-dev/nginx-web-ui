@@ -190,7 +190,7 @@ fn render_preview_inner(config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[C
         Vec::new()
     };
     let mut outcome = super::model_render::render_with_stop(config, data, certs, &super::model_render::RenderContext {
-        runtime_dns: dns, resolve: &resolve, is_local_addr: &super::internal_targets::is_local_addr,
+        runtime_dns: dns, target_lookup: super::internal_targets::TargetLookup::Preview(&resolve), is_local_addr: &super::internal_targets::is_local_addr,
     }, stop);
     if stop() { return Ok(outcome); }
     let unanswered = unanswered.into_inner();
@@ -369,10 +369,10 @@ mod preview_context_tests {
         let apply = super::super::model_render::render_with_context(&config, &data, &[], &super::super::model_render::RenderContext {
             runtime_dns: &dns,
             is_local_addr: &super::super::internal_targets::is_local_addr,
-            resolve: &|host,port| {
+            target_lookup: super::super::internal_targets::TargetLookup::Static(&|host,port| {
                 assert_eq!((host,port), ("private-admin.test",8080));
                 vec!["127.0.0.1".parse().unwrap()]
-            },
+            }),
         });
         let preview = render_preview_with_context(&config, &data, &[], &dns).unwrap();
         let actual = text(&apply);
@@ -380,6 +380,25 @@ mod preview_context_tests {
         assert_eq!(preview.unresolved_paths, BTreeMap::from([(SERVER_ID.into(),vec!["/named".into()])]));
         assert_ne!(actual, predicted);
         assert_eq!(without_named_location(actual), without_named_location(predicted));
+    }
+
+    #[test]
+    fn preview_keeps_an_unanswered_name_on_an_internal_port_that_apply_skips() {
+        let (config, mut data) = fixture();
+        data.servers[0]["config"] = json!({"proxyPass":"http://backend.invalid:3001"});
+        let dns = crate::dns_guard::Descriptor::available(&config.target_dns);
+        let preview = render_preview_with_context(&config, &data, &[], &dns).unwrap();
+        assert!(text(&preview).contains("proxy_pass http://backend.invalid:3001;"));
+        assert_eq!(preview.unresolved_paths, BTreeMap::from([(SERVER_ID.into(), vec!["/".into()])]));
+
+        let apply = super::super::model_render::render_with_context(&config, &data, &[], &super::super::model_render::RenderContext {
+            runtime_dns: &dns,
+            target_lookup: super::super::internal_targets::TargetLookup::Static(&|_, _| Vec::new()),
+            is_local_addr: &super::super::internal_targets::is_local_addr,
+        });
+        assert!(!apply.rendered.conf.contains_key(&format!("server-{SERVER_ID}.conf")));
+        assert_eq!(apply.skipped.len(), 1);
+        assert!(apply.skipped[0].reason.contains("「실행 중에 이름 확인」"));
     }
 
     #[test]

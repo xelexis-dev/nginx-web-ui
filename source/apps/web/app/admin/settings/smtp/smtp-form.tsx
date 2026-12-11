@@ -132,16 +132,20 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
                 variant="secondary"
                 formAction={saveAction}
                 disabled={pending}
+                pending={savePending}
+                pendingLabel="저장 중…"
               >
-                {savePending ? "저장 중..." : "저장"}
+                저장
               </Button>
               <Button
                 type="submit"
                 formAction={testAction}
                 disabled={pending}
                 variant="secondary"
+                pending={testPending}
+                pendingLabel="확인 중…"
               >
-                {testPending ? "확인 중..." : "연결 확인 / 테스트 발송"}
+                연결 확인 / 테스트 발송
               </Button>
             </CardFoot>
           }

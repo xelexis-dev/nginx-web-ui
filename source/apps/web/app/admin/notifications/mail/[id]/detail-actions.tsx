@@ -45,8 +45,10 @@ export function MailRecipientDetailActions({
             type="submit"
             variant="secondary"
             disabled={testPending || deletePending}
+            pending={testPending}
+            pendingLabel="보내는 중…"
           >
-            {testPending ? "보내는 중..." : "테스트 발송"}
+            테스트 발송
           </Button>
         </form>
         <form ref={deleteForm} action={deleteAction} onSubmit={(event) => {
@@ -61,8 +63,10 @@ export function MailRecipientDetailActions({
             type="submit"
             variant="dangerOutline"
             disabled={testPending || deletePending}
+            pending={deletePending}
+            pendingLabel="삭제 중…"
           >
-            {deletePending ? "삭제 중..." : "삭제"}
+            삭제
           </Button>
         </form>
         <Link

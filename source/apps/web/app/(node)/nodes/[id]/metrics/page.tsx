@@ -30,11 +30,7 @@ export default async function NodeMetricsPage({
 
   return (
     <section className={layout.page}>
-      <PageHeader
-        title={<>접속 지표</>}
-      />
-
-      <MetricsView initialRange={initialRange} dataPath={`/api/nodes/${id}/metrics`} />
+      <MetricsView title="접속 지표" initialRange={initialRange} dataPath={`/api/nodes/${id}/metrics`} />
     </section>
   );
 }

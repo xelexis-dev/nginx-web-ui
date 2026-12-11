@@ -270,7 +270,7 @@ export const ReflowOrder: Story = {
           </Td>
           <Td label="요청">1,284</Td>
           <Td cell="action">
-            <a href="#edit-one">수정</a>
+            <a href="#edit-one" className={buttonClassName({ size: "sm", variant: "secondary" })}>수정</a>
           </Td>
           <Td cell="status">정상</Td>
           <Td cell="hide-narrow">넓은 화면만</Td>
@@ -317,7 +317,7 @@ export const Stacked: Story = {
             https://very-long-address.example.test/account
           </Td>
           <Td cell="action" label="작업">
-            <button>수정</button>
+            <Button size="sm" variant="secondary">수정</Button>
           </Td>
         </Tr>
       </tbody>

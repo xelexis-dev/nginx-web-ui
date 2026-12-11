@@ -136,10 +136,12 @@ function ActionsInputs() {
                 }
               />
             </label>
-            <label style={field}>
+            {/* The loader is its own label, so this caption is not one. */}
+            <div style={field}>
               인증서 파일
               <FileInput
                 accept=".pem"
+                aria-label="인증서 파일에서 불러오기"
                 onChange={(event) =>
                   setFileName(
                     event.currentTarget.files?.[0]?.name ?? "파일 없음",
@@ -147,7 +149,7 @@ function ActionsInputs() {
                 }
               />
               <span role="status">{fileName}</span>
-            </label>
+            </div>
             <Checkbox
               name="confirmed"
               value="yes"

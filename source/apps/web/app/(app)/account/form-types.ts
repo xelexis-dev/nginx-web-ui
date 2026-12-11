@@ -6,5 +6,6 @@ export interface AccountState {
 export interface TwoFactorState {
   ok: boolean;
   error?: string;
+  fieldErrors?: Record<string, string>;
   backupCodes?: string[];
 }

@@ -211,7 +211,7 @@ async fn enrolling_and_signing_in_with_a_code_carry_the_proof() {
     assert_eq!(pending.body["verificationRequired"], json!(false));
     let secret = pending.body["pending"]["secret"].as_str().unwrap().to_owned();
     let code = current_code(&totp::decode_secret(&secret).unwrap());
-    let enabled = send(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &enrolling, Some(&format!("secret={secret}&code={code}"))).await;
+    let enabled = send(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &enrolling, Some(&format!("secret={secret}&code={code}&currentPassword=Passw0rd-x"))).await;
     assert_eq!(enabled.status, StatusCode::OK);
     assert_eq!(enabled.body["result"]["backupCodes"].as_array().map(Vec::len), Some(8));
     let proved = enabled.session.expect("enable re-issues the cookie with the proof");

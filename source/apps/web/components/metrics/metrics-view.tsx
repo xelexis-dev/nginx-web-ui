@@ -1,10 +1,11 @@
 "use client";
 
 import { startVisibleInterval } from "@/lib/visible-interval";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
+  PageHeader,
   Surface,
-  StatusDot,
+  StatusBadge,
   Banner,
   Select,
   Table,
@@ -13,6 +14,7 @@ import {
   Tr,
 } from "@repo/ui";
 import {
+  CHART_HEIGHT,
   SeriesKey,
   TimeSeriesChart,
 } from "@/components/chart/time-series-chart";
@@ -89,11 +91,22 @@ function formatRate(n: number): string {
   return n.toFixed(2);
 }
 
+/** Panels drawn as skeletons of the chart height while the first load runs. */
+const SKELETON_PANELS = [
+  { title: "활성 연결", wide: false },
+  { title: "초당 요청 / 연결", wide: false },
+  { title: "드롭된 연결", wide: true },
+  { title: "도메인별 요청 수", wide: true },
+];
+
 export function MetricsView({
+  title,
   initialRange,
   dataPath = "/api/metrics",
   now = Date.now,
 }: {
+  /** The page title. The view owns the PageHeader: range, collection state and last sample live in it. */
+  title: ReactNode;
   initialRange: RangeKey;
   /** 지표를 받아올 경로. 로컬 화면은 기본값(`/api/metrics`)을 그대로 쓰고,
    * 노드 화면은 게이트웨이 중계 라우트(`/api/nodes/[id]/metrics`)를 넘긴다
@@ -157,42 +170,38 @@ export function MetricsView({
       ? data.health.parseRatio < 0.5 || data.health.parseRatio > 1.5
       : false;
 
+  const health = data ? collectionHealth(data.health.lastSampleAt, now()) : null;
+  // No sample yet: no status and no meta; the charts already say so.
+  const sampled = health?.state === "none" ? null : health;
+
   return (
-    <Surface
-      title="연결과 요청"
-      toolbar={
-        <div className={styles.toolbar}>
-          <div className={styles.rangePicker}>
-            <Select
-              options={RANGES.map((r) => ({ value: r.key, label: r.label }))}
-              value={range}
-              onChange={(v) => setRange(v as RangeKey)}
-              aria-label="표시 범위"
-            />
-          </div>
-          {data &&
-            (() => {
-              const health = collectionHealth(data.health.lastSampleAt, now());
-              return (
-                <div className={styles.health} data-state={health.state}>
-                  <StatusDot
-                    tone={health.state === "ok" ? "success" : "warning"}
-                  />
-                  <span>
-                    {health.text}
-                    {health.state !== "none" && (
-                      <>
-                        {" "}
-                        <Time value={health.lastSampleAt} precision="timeSeconds" />
-                      </>
-                    )}
-                  </span>
-                </div>
-              );
-            })()}
+    <>
+    <PageHeader
+      title={title}
+      status={
+        sampled ? (
+          <StatusBadge tone={sampled.state === "ok" ? "success" : "warning"}>
+            {sampled.text}
+          </StatusBadge>
+        ) : undefined
+      }
+      description={
+        sampled ? (
+          <>마지막 표본 <Time value={sampled.lastSampleAt} precision="timeSeconds" /></>
+        ) : undefined
+      }
+      actions={
+        <div className={styles.rangePicker}>
+          <Select
+            options={RANGES.map((r) => ({ value: r.key, label: r.label }))}
+            value={range}
+            onChange={(v) => setRange(v as RangeKey)}
+            aria-label="표시 범위"
+          />
         </div>
       }
-    >
+    />
+    <Surface title="연결과 요청">
       <div className={styles.content}>
       {error && (
         <Banner
@@ -200,7 +209,21 @@ export function MetricsView({
           title={<>지표를 불러오지 못했습니다: {error}</>}
         />
       )}
-      {loading && !data && <p className={styles.loading}>불러오는 중…</p>}
+      {loading && !data && (
+        <div className={styles.panels} role="status" aria-label="불러오는 중">
+          {SKELETON_PANELS.map((panel) => (
+            <div
+              key={panel.title}
+              className={`${styles.chartSection}${panel.wide ? ` ${styles.panelWide}` : ""}`}
+            >
+              <div className={styles.chartHeading}>
+                <h3>{panel.title}</h3>
+              </div>
+              <div className={styles.skeleton} style={{ height: CHART_HEIGHT }} />
+            </div>
+          ))}
+        </div>
+      )}
 
       {data && (
         <>
@@ -359,5 +382,6 @@ export function MetricsView({
       )}
       </div>
     </Surface>
+    </>
   );
 }
