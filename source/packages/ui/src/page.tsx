@@ -26,7 +26,7 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <header className={styles.pageHeader}>
+    <header className={styles.pageHeader} data-page-header="">
       <div className={styles.heading}>
         {eyebrow ? <div className={styles.eyebrow}>{eyebrow}</div> : null}
         <div className={styles.titleRow} data-info-only={info && !status ? "" : undefined}>
@@ -57,6 +57,8 @@ export interface SurfaceProps {
   actions?: ReactNode;
   /** Overview-only boxed section; the default remains a hairline section. */
   variant?: "plain" | "boxed";
+  /** Marks the first body Surface when a wrapper separates it from PageHeader. */
+  firstInPage?: boolean;
   footer?: ReactNode;
   /** Search, filters and counts above the surface body. */
   toolbar?: ReactNode;
@@ -78,6 +80,7 @@ export function Surface({
   actions,
   toolbar,
   variant = "plain",
+  firstInPage = false,
   footer,
   flush = false,
   as: Tag = "section",
@@ -93,6 +96,7 @@ export function Surface({
       className={[styles.surface, className].filter(Boolean).join(" ")}
       data-flush={flush ? "" : undefined}
       data-variant={variant === "boxed" ? "boxed" : undefined}
+      data-first-in-page={firstInPage ? "" : undefined}
     >
       {hasHeader ? (
         <div className={styles.surfaceHeader}>

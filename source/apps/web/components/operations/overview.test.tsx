@@ -31,6 +31,37 @@ describe("OperationsOverview", () => {
   });
 });
 
+it("shows one location and a collapsed disclosure in 서버 상태", () => {
+  if (!vm.servers.ok) throw new Error("fixture");
+  const servers: OverviewVM["servers"] = {
+    ok: true,
+    data: {
+      ...vm.servers.data,
+      rows: [{
+        id: "s1",
+        serverName: "api.example.test",
+        listen: 80,
+        enabled: true,
+        certificateId: null,
+        pending: false,
+        health: { tone: "success", label: "활성", reason: null },
+        tls: { tone: "neutral", label: "HTTP", problem: null, unknown: false },
+        targetLabel: "/api → upstream: api_pool · /static → proxy_pass: http://static.test",
+        targets: [
+          { path: "/api", label: "upstream: api_pool" },
+          { path: "/static", label: "proxy_pass: http://static.test" },
+        ],
+      }],
+    },
+  };
+  const html = renderToStaticMarkup(<OperationsOverview vm={{ ...vm, servers }} />);
+  expect(html).toContain('aria-label="서버 상태"');
+  expect(html).toContain(">/api<");
+  expect(html).toContain(">upstream: api_pool<");
+  expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>\+1<span[^>]*> 경로 더 보기<\/span>/);
+  expect(html).not.toContain("/static");
+});
+
 it.each([0,2])("overview never claims unconfirmed settings are applied with %s changes", (pendingCount) => {
   if (!vm.servers.ok) throw new Error("fixture");
   const servers = {ok: true as const, data: {...vm.servers.data, pendingCount, pendingHasBaseline: false}};

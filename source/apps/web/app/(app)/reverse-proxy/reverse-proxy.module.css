@@ -172,13 +172,6 @@
   font-weight: var(--fw-semibold);
 }
 
-@media (max-width: 768px) {
-  /* The narrow row is a flex line of summary cells; a location list takes a line of its own. */
-  .opsTargetsCell {
-    flex: 1 1 100%;
-  }
-}
-
 .rowToggle {
   display: inline-grid;
   gap: var(--sp-1);

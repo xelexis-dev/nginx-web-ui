@@ -1,0 +1,92 @@
+.content {
+  min-width: 0;
+  max-width: var(--size-fact-value);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+.line > * {
+  flex: none;
+}
+
+.line > .path,
+.line > .target {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.line > button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.hiddenWarning {
+  visibility: hidden;
+}
+
+.path {
+  color: var(--text-2);
+  font-weight: var(--fw-semibold);
+}
+
+.more {
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+  contain: inline-size;
+  display: grid;
+  gap: var(--sp-0-5);
+}
+
+.more[hidden] {
+  display: none;
+}
+
+.more li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 769px) {
+  .cell[data-label] .line > :is(.path, .target) {
+    /* Let the table size the text tracks below their unbroken text width. */
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+  }
+
+  .cell[data-label] .line > :is(.path, .target) > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 768px) {
+  .cell {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .content {
+    max-width: none;
+  }
+}

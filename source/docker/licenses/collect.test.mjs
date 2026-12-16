@@ -10,9 +10,12 @@ test('archive members are literal operands; an empty licence is missing evidence
   try {
     writeFileSync(join(dir,'--version'),'literal member contents');
     writeFileSync(join(dir,'LICENSE'),'');
-    const tar=execFileSync('tar',['-cf','-','-C',dir,'--','--version','LICENSE'],{stdio:['ignore','pipe','ignore']});
+    const notice='THIRD-PARTY-NOTICES.txt';
+    writeFileSync(join(dir,notice),'Bundled dependency notice');
+    const tar=execFileSync('tar',['-cf','-','-C',dir,'--','--version','LICENSE',notice],{stdio:['ignore','pipe','ignore']});
     assert.equal(extract(tar,['--version']),'literal member contents');
     assert.throws(()=>licenceFiles(tar,['LICENSE']),/No complete licence text/);
+    assert.equal(licenceFiles(tar,['LICENSE',notice]),`File: ${notice}\n\nBundled dependency notice\n`);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 

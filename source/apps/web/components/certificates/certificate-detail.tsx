@@ -18,12 +18,12 @@ import type { RestoreHold } from "./restore-hold-actions";
 import { RestoreHoldNotice } from "./restore-hold-notice";
 import { holdKind, holdStep } from "./restore-hold-labels";
 import { IssuancePoller } from "./issuance-poller";
-import { statusTone } from "./certificate-list";
 import { IssueLogPanel } from "./issue-log-panel";
 import { Time } from "@/components/time/time";
 import {
   isLiveIssuance,
   statusLabel,
+  statusTone,
   type CertificateDetailVM,
 } from "./certificate-vm";
 import layout from "@/components/page-layout.module.css";
@@ -132,7 +132,7 @@ export function CertificateDetail({
       ) : null}
 
       <div className={layout.page}>
-        <Surface title="인증서 정보">
+        <Surface firstInPage title="인증서 정보">
           <Facts
             columns={2}
             items={[

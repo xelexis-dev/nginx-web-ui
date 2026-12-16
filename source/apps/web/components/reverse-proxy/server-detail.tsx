@@ -296,9 +296,7 @@ export function ServerDetail({
       <RuntimeDnsNotice status={runtimeDns} active={activeRuntimeDns} />
 
       <div className={styles.opsDetailMain}>
-          <Surface
-            title="설정 요약"
-          >
+          <Surface firstInPage title="설정 요약">
             <Facts
             columns={2}
               items={[

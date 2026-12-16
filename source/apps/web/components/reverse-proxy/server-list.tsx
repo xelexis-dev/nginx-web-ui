@@ -4,7 +4,6 @@ import Link from "next/link";
 import {
   Banner,
   Icon,
-  Facts,
   PageHeader,
   buttonClassName,
 } from "@repo/ui";
@@ -76,8 +75,7 @@ export function ServerList({
   write,
   navigation,
 }: ServerListProps) {
-  const { items, certificatesUnknown, pendingCount } = data;
-  const active = items.filter((s) => s.enabled).length;
+  const { items, certificatesUnknown } = data;
 
   return (
     <div className={layout.page}>
@@ -102,19 +100,6 @@ export function ServerList({
         }
       />
       {navigation}
-      <Facts
-        layout="strip"
-        items={[
-          { term: "서버", value: `${items.length}개` },
-          { term: "활성", value: active },
-          {
-            term: "미적용",
-            value: data.pendingHasBaseline
-              ? pendingCount
-              : "적용 상태 확인 필요",
-          },
-        ]}
-      />
       {certificatesUnknown ? (
         <Banner
           tone="warning"

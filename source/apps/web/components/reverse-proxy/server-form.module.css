@@ -142,6 +142,19 @@ form.pfForm {
   cursor: pointer;
   list-style: none;
 }
+@media (width > 768px) {
+  .pfForm :is([id="server-form-cache"], [id="server-form-gzip"]) > header {
+    align-items: center;
+  }
+}
+:is([id="server-form-cache"], [id="server-form-gzip"])
+  .pfCategory > .pfOverrides:empty + .pfDisclosure {
+  border-top: 0;
+}
+:is([id="server-form-cache"], [id="server-form-gzip"])
+  .pfCategory > .pfOverrides:empty + .pfDisclosure > summary {
+  padding-top: 0;
+}
 .pfDisclosure > summary::-webkit-details-marker {
   display: none;
 }

@@ -111,6 +111,9 @@
   margin: 0;
   border-block: var(--bw) solid var(--line-strong);
 }
+[data-page-header] + .kpiClip > .kpis {
+  border-block-start: 0;
+}
 .kpis[data-columns="2"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

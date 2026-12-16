@@ -17,7 +17,7 @@ export interface AppShellLinkProps {
   children: ReactNode;
   "aria-current"?: "page";
   title?: string;
-  /** Closes the drawer after a menu choice. An adapter must pass it on to its link. */
+  /** Closes an open drawer or overlay after a menu choice. An adapter must pass it on to its link. */
   onClick?: () => void;
 }
 export type RenderLink = (link: AppShellLinkProps) => ReactNode;
@@ -57,6 +57,7 @@ export interface AppShellProps {
 }
 
 const NARROW = "(max-width: 768px)";
+const MID = "(min-width: 769px) and (max-width: 1279px)";
 
 const defaultRenderLink: RenderLink = ({
   href,
@@ -95,6 +96,11 @@ export function AppShell({
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  const [mid, setMid] = useState(false);
+  const [overlay, setOverlay] = useState(false);
+  const overlayOpen = mid && overlay;
+  const navExpanded = mid ? overlayOpen : !collapsed;
+  const collapseToggleRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -144,11 +150,35 @@ export function AppShell({
     return () => query.removeEventListener("change", update);
   }, []);
 
+  useEffect(() => {
+    const query = window.matchMedia(MID);
+    const update = () => {
+      setMid(query.matches);
+      if (!query.matches) {
+        const activeElement = document.activeElement;
+        if (
+          shellRef.current?.dataset.navOverlay === "open" &&
+          window.matchMedia(NARROW).matches &&
+          (sidebarRef.current?.contains(activeElement) ||
+            activeElement === null ||
+            activeElement === document.body)
+        ) {
+          toggleRef.current?.focus();
+        }
+        setOverlay(false);
+      }
+    };
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
   // A route change while the drawer is still open (back/forward, a link outside the menu) closes it
   // without moving focus. A menu choice has already closed it (with focus going to the page) in the
   // same batch, so `open` is false here and that focus target is left alone.
   useEffect(() => {
     if (open) close(null);
+    setOverlay(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on navigation
   }, [currentPath]);
 
@@ -163,13 +193,22 @@ export function AppShell({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !overlayOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      // A popup that handled Escape closes without dismissing the drawer.
-      if (event.key === "Escape" && !event.defaultPrevented) close("toggle");
+      // Let a popup handle Escape first.
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        if (overlayOpen) {
+          if (sidebarRef.current?.contains(document.activeElement)) {
+            collapseToggleRef.current?.focus();
+          }
+          setOverlay(false);
+        } else {
+          close("toggle");
+        }
+      }
       // Tab wraps inside the open drawer; everything else is inert, but without this focus would
       // leave the last link for <body> or the browser's own chrome.
-      if (event.key === "Tab" && sidebarRef.current) {
+      if (open && event.key === "Tab" && sidebarRef.current) {
         const items = [
           ...sidebarRef.current.querySelectorAll<HTMLElement>(
             "a[href], button:not([disabled])",
@@ -193,7 +232,28 @@ export function AppShell({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, overlayOpen]);
+
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const outsideSidebar = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        !sidebarRef.current?.contains(event.target)
+      ) {
+        setOverlay(false);
+      }
+    };
+    const onPopState = () => setOverlay(false);
+    document.addEventListener("pointerdown", outsideSidebar, true);
+    document.addEventListener("focusin", outsideSidebar);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      document.removeEventListener("pointerdown", outsideSidebar, true);
+      document.removeEventListener("focusin", outsideSidebar);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [overlayOpen]);
 
   // Wrapped actions and zoom can make the utility bar taller than its minimum.
   useEffect(() => {
@@ -239,6 +299,7 @@ export function AppShell({
       ref={shellRef}
       className={styles.shell}
       data-drawer={drawerOpen ? "open" : "closed"}
+      data-nav-overlay={overlayOpen ? "open" : "closed"}
     >
       {/* While the drawer is open everything but the drawer is inert, the skip link included. */}
       <a className={styles.skip} href={`#${mainId}`} inert={drawerOpen}>
@@ -286,6 +347,7 @@ export function AppShell({
                         title: item.label,
                         onClick: () => {
                           if (drawerOpen) close("main");
+                          if (overlayOpen) setOverlay(false);
                         },
                         children: (
                           <>
@@ -308,12 +370,19 @@ export function AppShell({
             className={styles.collapseToggle}
             variant="ghost"
             size="sm"
-            label={collapsed ? "메뉴 펼치기" : "메뉴 접기"}
+            ref={collapseToggleRef}
+            label={navExpanded ? "메뉴 접기" : "메뉴 펼치기"}
             aria-controls={sidebarId}
-            aria-expanded={!collapsed}
-            onClick={toggleCollapsed}
+            aria-expanded={navExpanded}
+            onClick={() => {
+              if (window.matchMedia(MID).matches) {
+                setOverlay((value) => !value);
+              } else {
+                toggleCollapsed();
+              }
+            }}
           >
-            <Icon name={collapsed ? "panelLeftOpen" : "panelLeftClose"} />
+            <Icon name={navExpanded ? "panelLeftClose" : "panelLeftOpen"} />
           </IconButton>
           {version ? (
             <span className={styles.version} title={`nginx-web-ui v${version}`}>

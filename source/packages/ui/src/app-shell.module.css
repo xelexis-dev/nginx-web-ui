@@ -187,8 +187,8 @@
 :global(html[data-nav-collapsed="true"]) .shell {
   --shell-nav-width: var(--size-nav-collapsed);
 }
-:global(html[data-nav-collapsed="true"]) .navLabel,
-:global(html[data-nav-collapsed="true"]) .navText {
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .navLabel,
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .navText {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -196,19 +196,19 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-:global(html[data-nav-collapsed="true"]) .navItem {
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .navItem {
   justify-content: center;
 }
-:global(html[data-nav-collapsed="true"]) .brand {
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .brand {
   justify-content: center;
 }
-:global(html[data-nav-collapsed="true"]) .fullBrand {
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .fullBrand {
   display: none;
 }
-:global(html[data-nav-collapsed="true"]) .compactBrand {
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .compactBrand {
   display: block;
 }
-:global(html[data-nav-collapsed="true"]) .sidebarFoot {
+:global(html[data-nav-collapsed="true"]) :where(.shell:not([data-nav-overlay="open"])) .sidebarFoot {
   justify-content: center;
 }
 .collapseToggle {
@@ -223,8 +223,8 @@
   .shell {
     --shell-nav-width: var(--size-nav-collapsed);
   }
-  .navLabel,
-  .navText {
+  .shell:not([data-nav-overlay="open"]) .navLabel,
+  .shell:not([data-nav-overlay="open"]) .navText {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -232,21 +232,23 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .navItem,
-  .sidebarFoot {
+  .shell:not([data-nav-overlay="open"]) .navItem,
+  .shell:not([data-nav-overlay="open"]) .sidebarFoot {
     justify-content: center;
   }
-  .brand {
+  .shell:not([data-nav-overlay="open"]) .brand {
     justify-content: center;
   }
-  .fullBrand {
+  .shell:not([data-nav-overlay="open"]) .fullBrand {
     display: none;
   }
-  .compactBrand {
+  .shell:not([data-nav-overlay="open"]) .compactBrand {
     display: block;
   }
-  .collapseToggle {
-    display: none;
+  .shell[data-nav-overlay="open"] .sidebar {
+    width: var(--size-nav);
+    border-right-color: var(--line-strong);
+    box-shadow: var(--shadow-1);
   }
 }
 @media (max-width: 768px) {

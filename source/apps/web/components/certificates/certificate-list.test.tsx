@@ -1,17 +1,48 @@
-import { EmptyState, PageHeader, Td, Th, Tr, type PageHeaderProps } from "@repo/ui";
-import { describe, expect, it } from "vitest";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { CertificateList, statusTone } from "./certificate-list";
-import type { CertificateListWrite } from "./certificate-list";
-import type { CertificateRowVM } from "./certificate-vm";
+import {
+  Button,
+  EmptyState,
+  Facts,
+  FilterChips,
+  PageHeader,
+  SearchField,
+  Surface,
+  Td,
+  Th,
+  Tr,
+  type ButtonProps,
+  type EmptyStateProps,
+  type FilterChipsProps,
+  type PageHeaderProps,
+  type SearchFieldProps,
+  type SurfaceProps,
+} from "@repo/ui";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { CertificateList, type CertificateListWrite } from "./certificate-list";
+import { CertificateTable } from "./certificate-table";
+import { statusTone, type CertificateRowVM } from "./certificate-vm";
+
+const filters = vi.hoisted(() => ({ query: "", status: "all" }));
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) => {
+      if (initial !== "" && initial !== "all") return react.useState(initial);
+      const field = initial === "" ? "query" : "status";
+      return [filters[field], (value: string) => { filters[field] = value; }];
+    },
+  };
+});
+beforeEach(() => { filters.query = ""; filters.status = "all"; });
 
 /**
  * 목록이 **실제로 그리는 것**을 본다 — 행 링크의 목적지와 쓰기 버튼 둘.
  * 노드 페이지 검사는 `write` 에 무엇을 넘기는지까지고, 그 값이 버튼으로
  * 바뀌는지는 여기서만 확인된다.
  *
- * `CertificateList` 는 훅이 없는 서버 컴포넌트라 직접 불러 트리를 훑는다
- * (`certificate-detail.test.tsx` 와 같은 방식).
+ * 서버 목록과 클라이언트 표를 각각 호출해 트리를 훑고 검색 상태를 확인한다.
  */
 
 type AnyElement = ReactElement<{ children?: ReactNode; href?: string }>;
@@ -21,6 +52,9 @@ function collect(node: ReactNode, pick: (el: AnyElement) => boolean): AnyElement
   if (!isValidElement(node)) return [];
   const el = node as AnyElement;
   if (el.type === PageHeader) return collect(PageHeader(el.props as unknown as PageHeaderProps), pick);
+  if (el.type === CertificateTable) {
+    return collect(CertificateTable(el.props as ComponentProps<typeof CertificateTable>), pick);
+  }
   const here = pick(el) ? [el] : [];
   return [...here, ...collect(el.props.children ?? null, pick)];
 }
@@ -94,8 +128,8 @@ function inDays(n: number): Date {
   return new Date(Date.now() + n * 24 * 60 * 60 * 1000 + 60_000);
 }
 
-function render(write: CertificateListWrite | null, items: CertificateRowVM[] = [ROW]) {
-  return CertificateList({ data: { items }, basePath: BASE, write });
+function render(write: CertificateListWrite | null, items: CertificateRowVM[] = [ROW], basePath = BASE) {
+  return CertificateList({ data: { items }, basePath, write });
 }
 
 describe("인증서 목록 — 행 링크", () => {
@@ -202,6 +236,136 @@ describe("인증서 목록 — 값이 화면까지 가는가", () => {
     expect(cells[0]).toContain("a.example.com");
     // 별칭 없는 행이 다른 행의 별칭을 물려받지 않는다.
     expect(cells[1]).not.toContain("운영 API");
+  });
+});
+
+describe("인증서 검색 및 상태 필터", () => {
+  const items = [
+    row({
+      alias: "Production API",
+      domains: { primary: "a.example.com", all: "a.example.com, Alt.example.net", extra: 1 },
+    }),
+    row({
+      id: "cert-2",
+      alias: null,
+      status: "issuing",
+      domains: { primary: "node.example.org", all: "node.example.org", extra: 0 },
+    }),
+  ];
+
+  function toolbar(tree: ReactNode) {
+    const [surface] = collect(tree, (el) => el.type === Surface);
+    return (surface!.props as SurfaceProps).toolbar;
+  }
+
+  function searchField(tree: ReactNode) {
+    const [field] = collect(toolbar(tree), (el) => el.type === SearchField);
+    return field!.props as SearchFieldProps;
+  }
+
+  function statusChips(tree: ReactNode) {
+    const [chips] = collect(toolbar(tree), (el) => el.type === FilterChips);
+    return chips!.props as FilterChipsProps;
+  }
+
+  function expectCount(tree: ReactNode, count: string) {
+    const [live] = collect(toolbar(tree), (el) => el.type === "p");
+    expect(live?.props).toHaveProperty("aria-live", "polite");
+    expect(textOf(live)).toBe(count);
+  }
+
+  it.each([
+    ["  PRODUCTion  ", "cert-1"],
+    ["a.example.com", "cert-1"],
+    ["ALT.EXAMPLE.NET", "cert-1"],
+    ["node.example", "cert-2"],
+  ])("filters %s to %s", (query, id) => {
+    const field = searchField(render(null, items));
+    expect(field.label).toBe("인증서 검색");
+    expect(field.placeholder).toBe("별칭 · 도메인");
+    field.onChange(query);
+    const tree = render(null, items);
+    expect(hrefs(tree)).toEqual([`${BASE}/${id}`]);
+    expectCount(tree, "1/2");
+  });
+
+  it("resets both filters through the filtered empty state", () => {
+    statusChips(render(null, items)).onChange("pending");
+    searchField(render(null, items)).onChange("Production");
+    const tree = render(null, items);
+    expectCount(tree, "0/2");
+    expect(hrefs(tree)).toEqual([]);
+    const [empty] = collect(tree, (el) => el.type === EmptyState);
+    const { title, action } = empty!.props as EmptyStateProps;
+    expect(title).toBe("조건에 맞는 인증서가 없습니다");
+    const [button] = collect(action, (el) => el.type === Button);
+    const props = button!.props as ButtonProps;
+    expect(props).toMatchObject({ children: "필터 초기화", size: "sm", variant: "secondary" });
+    expect(props.onClick).toBeTypeOf("function");
+    props.onClick!({} as Parameters<NonNullable<ButtonProps["onClick"]>>[0]);
+
+    const restored = render(null, items);
+    expect(searchField(restored).value).toBe("");
+    expect(statusChips(restored).value).toBe("all");
+    expect(hrefs(restored)).toEqual(items.map(({ id }) => `${BASE}/${id}`));
+    expectCount(restored, "2/2");
+  });
+
+  it.each(["/certificates", BASE])("filters the mixed list at %s and omits the Facts strip", (basePath) => {
+    const mixed = [
+      row({
+        id: "issued", source: "manual", expiresAt: inDays(30),
+        domains: { primary: "alt.example.com", all: "alt.example.com", extra: 0 },
+      }),
+      row({ id: "issuing", status: "issuing", expiresAt: null }),
+      row({ id: "awaiting", status: "awaiting-dns", expiresAt: null }),
+      row({ id: "failed", status: "failed", expiresAt: null }),
+      row({ id: "expired", expiresAt: inDays(-1) }),
+      row({
+        id: "soon", expiresAt: inDays(29), alias: basePath === BASE ? null : "운영 인증서",
+        domains: { primary: "a.example.com", all: "a.example.com, alt.example.com", extra: 1 },
+      }),
+      row({ id: "no-expiry", expiresAt: null }),
+    ];
+    const tree = () => render(null, mixed, basePath);
+    expect(collect(tree(), (el) => el.type === Facts)).toEqual([]);
+    const chips = statusChips(tree());
+    expect(chips.label).toBe("상태 필터");
+    expect(chips.value).toBe("all");
+    expect(chips.options).toEqual([
+      { value: "all", label: "전체", count: 7 },
+      { value: "issued", label: "발급 완료", count: 4 },
+      { value: "pending", label: "발급 중", count: 2 },
+      { value: "attention", label: "확인 필요", count: 4 },
+    ]);
+
+    for (const [filter, ids] of [
+      ["issued", ["issued", "expired", "soon", "no-expiry"]],
+      ["pending", ["issuing", "awaiting"]],
+      ["attention", ["awaiting", "failed", "expired", "soon"]],
+      ["all", mixed.map(({ id }) => id)],
+    ] as const) {
+      chips.onChange(filter);
+      expect(hrefs(tree())).toEqual(ids.map((id) => `${basePath}/${id}`));
+      expectCount(tree(), `${ids.length}/7`);
+    }
+
+    chips.onChange("attention");
+    searchField(tree()).onChange("ALT.EXAMPLE.COM");
+    expect(hrefs(tree())).toEqual([`${basePath}/soon`]);
+    expectCount(tree(), "1/7");
+    expect(statusChips(tree()).options).toEqual(chips.options);
+  });
+
+  it("renders the toolbar and zero counts with an empty certificate list", () => {
+    const tree = render(null, []);
+    expect(statusChips(tree).options.map(({ count }) => count)).toEqual([0, 0, 0, 0]);
+    const html = renderToStaticMarkup(tree);
+    expect(html).toContain('type="search"');
+    expect(html).toContain('aria-label="상태 필터"');
+    expect(html).toMatch(/aria-live="polite"[^>]*>0\/0</);
+    expect(html).toContain("발급된 인증서가 없습니다.");
+    expect(html).not.toContain("필터 초기화");
   });
 });
 

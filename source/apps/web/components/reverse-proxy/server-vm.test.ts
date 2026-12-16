@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toServerRow, type ServerSourceRow } from "./server-vm";
+import { shownTargetIndex, toServerRow, type ServerSourceRow } from "./server-vm";
 
 /**
  * The 대상 column follows the renderer (apps/api/src/control/render.rs): a non-empty `locations`
@@ -101,5 +101,24 @@ describe("toServerRow targets", () => {
       { path: "/b", label: "—" },
       { path: "", label: "—" },
     ]);
+  });
+});
+
+describe("shownTargetIndex", () => {
+  const targets = [
+    { path: "/api", label: "upstream: primary" },
+    { path: "/img", label: "proxy_pass: http://images.test" },
+    { path: "/Api/v2", label: "upstream: secondary" },
+  ];
+
+  it.each([
+    ["", 0],
+    ["/Api/v2 → upstream: secondary", 2],
+    ["/api", 0],
+    ["example.test", 0],
+    ["  /aPI/V2  ", 2],
+    ["primary · /img", 0],
+  ])("selects the first matching location or falls back for %j", (query, expected) => {
+    expect(shownTargetIndex(targets, query)).toBe(expected);
   });
 });

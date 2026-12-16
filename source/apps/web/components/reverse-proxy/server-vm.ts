@@ -66,7 +66,7 @@ export interface ServerRowVM {
   listen: number;
   enabled: boolean;
   /**
-   * 대상을 한 줄로 — 검색어와 `title`, 한 줄뿐인 개요 표가 쓴다. location 이 있으면
+   * 대상을 한 줄로 — 검색과 단일 대상의 `title`에 쓴다. location 이 있으면
    * `경로 → 대상` 을 ` · ` 로 이은 요약이고, 없으면 예전과 같은 라벨이다.
    */
   targetLabel: string;
@@ -128,4 +128,15 @@ export function toServerRow(row: ServerSourceRow, upstreamNameById: Map<string, 
   const proxyPass = row.upstreamId ? null : (cfg.proxyPass ?? null);
   const label = targetLabel(row.upstreamId, proxyPass, upstreamNameById);
   return { ...base, targetLabel: label, targets: [{ path: null, label }] };
+}
+
+/** Pick the first matching location while keeping the stored order for the rest. */
+export function shownTargetIndex(targets: readonly ServerTargetVM[], query: string): number {
+  const q = query.trim().toLowerCase();
+  if (!q) return 0;
+
+  const match = targets.findIndex(
+    ({ path, label }) => path !== null && `${path} → ${label}`.toLowerCase().includes(q),
+  );
+  return match === -1 ? 0 : match;
 }

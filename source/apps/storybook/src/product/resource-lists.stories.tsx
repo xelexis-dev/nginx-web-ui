@@ -22,6 +22,7 @@ function ResourceList({ kind }: { kind: keyof typeof pages }) {
   if (kind === "certificate") return <CertificateList basePath="/certificates" write={{ newHref: "/certificates/new", importHref: "/certificates/import" }} data={{ items: [
     { id: "cert-api", alias: "API 서비스", domains: { primary: "api.example.test", all: "api.example.test", extra: 0 }, status: "issued", source: "acme", staging: false, expiresAt: new Date("2030-01-01T00:00:00Z"), linkedCount: 2 },
     { id: "cert-files", alias: null, domains: { primary: "files.example.test", all: "files.example.test", extra: 0 }, status: "failed", source: "acme", staging: false, expiresAt: null, linkedCount: 1 },
+    { id: "cert-assets", alias: null, domains: { primary: "assets.example.test", all: "assets.example.test", extra: 0 }, status: "awaiting-dns", source: "acme", staging: false, expiresAt: null, linkedCount: 0 },
   ] }} />;
   if (kind === "audit") return <AuditList basePath="/audit" data={{ total: 3, page: 1, totalPages: 1, actions: ["nginx.reload", "server.update", "auth.login"], actionFilter: "", items: [
     { id: "audit-1", at: "2026-10-02T05:20:00Z", actorEmail: "operator@example.test", actorLabel: null, action: "nginx.reload", target: "local" },

@@ -89,7 +89,7 @@ export function StreamDetail({
       />
 
       <div className={layout.page}>
-        <Surface title="설정 요약">
+        <Surface firstInPage title="설정 요약">
           <Facts
             columns={2}
             items={[

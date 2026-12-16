@@ -74,6 +74,21 @@ it("keeps status and tags outside the page and section headings", () => {
   expect(html).toMatch(/<h2[^>]*>패스키<\/h2><span>3\/10<\/span>/);
 });
 
+it("marks the page header and a wrapped first body Surface", () => {
+  const html = render(
+    <>
+      <PageHeader title="서버" />
+      <div>
+        <Surface firstInPage title="설정 요약">설정</Surface>
+        <Surface title="경로">목록</Surface>
+      </div>
+    </>,
+  );
+  expect(html).toMatch(/<header[^>]+data-page-header=""/);
+  expect(html).toMatch(/<section[^>]+data-first-in-page=""[^>]*>.*?설정 요약/);
+  expect(html.match(/data-first-in-page=/g)).toHaveLength(1);
+});
+
 it("keeps table defaults and emits opt-in layout, density and narrow attributes", () => {
   expect(render(<Table label="기본">내용</Table>)).toContain(
     'data-density="dense" data-layout="auto" data-narrow="summary"',

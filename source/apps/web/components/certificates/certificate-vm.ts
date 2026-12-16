@@ -200,6 +200,13 @@ export function statusLabel(status: string): string {
   return STATUS_LABEL[status] ?? status;
 }
 
+export function statusTone(status: string) {
+  if (status === "issued") return "success";
+  if (status === "issuing") return "info";
+  if (status === "awaiting-dns") return "warning";
+  return "error";
+}
+
 /** 만료까지 남은 일수. `null` 은 「만료일 없음」(발급 전·실패)이다. */
 export function daysLeft(expiresAt: Date | null): number | null {
   if (!expiresAt) return null;

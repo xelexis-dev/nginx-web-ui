@@ -144,7 +144,7 @@ libxxhash0	amd64	0.8.3-2	xxhash	0.8.3-2	base
 libzstd1	amd64	1.5.7+dfsg-1+deb13u1	libzstd	1.5.7+dfsg-1+deb13u1	debian-security
 linux-libc-dev	all	6.12.107-1	linux	6.12.107-1	base
 login	amd64	1:4.16.0-2+really2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
-login.defs	all	1:4.17.4-2+deb13u1	shadow	1:4.17.4-2+deb13u1	debian-security
+login.defs	all	1:4.17.5-0+deb13u1	shadow	1:4.17.5-0+deb13u1	debian-security
 make	amd64	4.4.1-2	make-dfsg	4.4.1-2	debian
 mawk	amd64	1.3.4.20250131-1	mawk	1.3.4.20250131-1	base
 mount	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1	base
@@ -152,7 +152,7 @@ ncurses-base	all	6.5+20250216-2	ncurses	6.5+20250216-2	base
 ncurses-bin	amd64	6.5+20250216-2	ncurses	6.5+20250216-2	base
 openssl	amd64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
 openssl-provider-legacy	amd64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	debian-security
-passwd	amd64	1:4.17.4-2+deb13u1	shadow	1:4.17.4-2+deb13u1	debian-security
+passwd	amd64	1:4.17.5-0+deb13u1	shadow	1:4.17.5-0+deb13u1	debian-security
 patch	amd64	2.8-2+deb13u1	patch	2.8-2+deb13u1	debian
 perl	amd64	5.40.1-6+deb13u1	perl	5.40.1-6+deb13u1	debian
 perl-base	amd64	5.40.1-6+deb13u1	perl	5.40.1-6+deb13u1	base

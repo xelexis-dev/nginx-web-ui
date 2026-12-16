@@ -17,6 +17,7 @@ import {
 } from "@repo/ui";
 import type { Optional } from "@/lib/optional";
 import type { OverviewVM } from "@/lib/overview-data";
+import { TargetLine } from "@/components/reverse-proxy/target-line";
 import { Time, ZoneLabel } from "@/components/time/time";
 import styles from "./overview.module.css";
 import layout from "@/components/page-layout.module.css";
@@ -293,9 +294,7 @@ function ServerHealth({ servers }: { servers: OverviewVM["servers"] }) {
                       ) : null}
                     </span>
                   </Td>
-                  <Td mono wrap title={s.targetLabel}>
-                    {s.targetLabel}
-                  </Td>
+                  <TargetLine row={s} />
                   <Td tone={s.tls.tone === "neutral" ? undefined : s.tls.tone}>
                     {s.tls.label}
                   </Td>

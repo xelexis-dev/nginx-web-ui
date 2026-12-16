@@ -58,7 +58,7 @@ export function extract(bytes,paths) {
   return decoded.text;
 }
 export function licenceFiles(bytes,names) {
-  const paths=names.filter(n=>!n.endsWith('/')&&(/(?:^|\/)(?:licen[sc]e(?:[._-].*)?|copying(?:[._-].*)?|copyright(?:[._-].*)?|notice(?:[._-].*)?)$/i.test(n)||/\/LICENSES\/[^/]+$/i.test(n)));
+  const paths=names.filter(n=>!n.endsWith('/')&&(/(?:^|\/)(?:licen[sc]e(?:[._-].*)?|copying(?:[._-].*)?|copyright(?:[._-].*)?|notice(?:[._-].*)?|third-party-notices\.txt)$/i.test(n)||/\/LICENSES\/[^/]+$/i.test(n)));
   const extracted=paths.map(p=>({path:p,text:extract(bytes,[p])})).filter(p=>p.text.trim());
   if(!extracted.length) {
     for(const name of names.filter(n=>/(?:readme(?:\.[^/]+)?|[^/]+\.(?:js|rs|c|h))$/i.test(n))) {

@@ -1,4 +1,5 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import type { ButtonProps } from "@repo/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
@@ -7,6 +8,52 @@ import { renderToStaticMarkup } from "react-dom/server";
  * said in text; an unreadable certificate list is announced; the metrics explanation is non-interactive.
  */
 
+const disclosure = vi.hoisted(() => ({
+  open: false,
+  tracking: false,
+  onClick: undefined as ButtonProps["onClick"],
+  query: undefined as string | undefined,
+}));
+
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  return {
+    ...react,
+    useState(initial: unknown) {
+      if (initial === "" && disclosure.query !== undefined) {
+        const query = disclosure.query;
+        disclosure.query = undefined;
+        return react.useState(query);
+      }
+      if (initial === false && disclosure.tracking) {
+        const [value] = react.useState(disclosure.open);
+        return [value, (next: React.SetStateAction<boolean>) => {
+          disclosure.open = typeof next === "function" ? next(disclosure.open) : next;
+        }];
+      }
+      return react.useState(initial);
+    },
+  };
+});
+
+vi.mock("@repo/ui", async (original) => {
+  const ui = await original<typeof import("@repo/ui")>();
+  return {
+    ...ui,
+    Button(props: ButtonProps) {
+      if (props["aria-controls"]) disclosure.onClick = props.onClick;
+      return <ui.Button {...props} />;
+    },
+  };
+});
+
+afterEach(() => {
+  disclosure.open = false;
+  disclosure.tracking = false;
+  disclosure.onClick = undefined;
+  disclosure.query = undefined;
+});
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -14,6 +61,7 @@ vi.mock("next/navigation", () => ({
 import { ServerList, type ServerListProps } from "./server-list";
 import type { ServerOpsRowVM } from "./server-status";
 import { toServerRow } from "./server-vm";
+import targetStyles from "./target-line.module.css";
 
 const row = (over: Partial<ServerOpsRowVM>): ServerOpsRowVM => ({
   id: "s1",
@@ -94,14 +142,15 @@ it("says 미적용 and TLS in text, shows extra names as a count, removes the me
   expect(html).toContain(" +1");
   expect(html).not.toContain("트래픽은 접속 지표에서 봅니다.");
   expect(html).not.toContain('href="/nodes/n1/metrics"');
-  for (const [term, value] of [
-    ["서버", "2개"],
-    ["활성", "1"],
-    ["미적용", "1"],
+  expect(html).not.toMatch(/<dt[^>]*>(서버|활성|미적용)<\/dt>/);
+  expect(html).not.toContain("2개");
+  for (const [label, count] of [
+    ["전체", 2],
+    ["활성", 1],
+    ["비활성", 1],
+    ["확인 필요", 1],
   ]) {
-    expect(html).toMatch(
-      new RegExp(`<dt[^>]*>${term}</dt>.*?<dd[^>]*>${value}</dd>`),
-    );
+    expect(html).toMatch(new RegExp(`<button[^>]*>${label}<span[^>]*>${count}</span></button>`));
   }
 });
 
@@ -126,51 +175,98 @@ it("no servers: an empty state with 새 서버 only for writers", () => {
   ).not.toContain("새 서버");
 });
 
-it("a server with locations lists every path and its own target instead of —", () => {
-  const multi = row({
-    id: "s3",
-    serverName: "multi.example.test",
-    targetLabel:
-      "/api → upstream: api_pool · /static → proxy_pass: http://static.internal.example.test:8080",
-    targets: [
-      { path: "/api", label: "upstream: api_pool" },
-      {
-        path: "/static",
-        label: "proxy_pass: http://static.internal.example.test:8080",
-      },
-    ],
-  });
-  const html = renderToStaticMarkup(
-    <ServerList
-      {...props({ data: { ...props().data, items: [row({}), multi] } })}
-    />,
-  );
-  const cell =
-    /<td[^>]*title="\/api → [^"]*"[^>]*>[\s\S]*?<\/td>/.exec(html)?.[0] ?? "";
-  expect(cell).toContain("/api");
-  expect(cell).toContain("upstream: api_pool");
-  expect(cell).toContain("/static");
-  expect(cell).toContain(
-    "proxy_pass: http://static.internal.example.test:8080",
-  );
-  expect(cell).not.toContain("—");
-  // Wraps rather than cutting a location off; the single-target cell keeps its one truncated line.
-  expect(cell).not.toContain("data-truncate");
-  expect(cell).toContain("data-wrap");
-  expect(html).toMatch(
-    /<td[^>]*data-truncate=""[^>]*title="upstream: app_pool"|<td[^>]*title="upstream: app_pool"[^>]*data-truncate=""/,
-  );
+const multi = row({
+  id: "s3",
+  serverName: "multi.example.test",
+  targetLabel: "/api → upstream: api_pool · /missing → Upstream 없음 · /static → proxy_pass: http://static.test",
+  targets: [
+    { path: "/api", label: "upstream: api_pool" },
+    { path: "/missing", label: "Upstream 없음", missingUpstream: true },
+    { path: "/static", label: "proxy_pass: http://static.test" },
+  ],
 });
 
-it.each([0, 2])(
-  "uncertain list status remains visible with %s changes",
-  (pendingCount) => {
-    const data = { ...props().data, pendingCount, pendingHasBaseline: false };
-    expect(renderToStaticMarkup(<ServerList {...props({ data })} />)).toContain(
-      "적용 상태 확인 필요",
-    );
-  },
-);
+function renderTargetCell(item: ServerOpsRowVM) {
+  const html = renderToStaticMarkup(
+    <ServerList {...props({ data: { ...props().data, items: [item] }, write: null })} />,
+  );
+  return /<td[^>]*data-label="대상"[^>]*>[\s\S]*?<\/td>/.exec(html)?.[0] ?? "";
+}
+
+function controlledList(cell: string) {
+  const id = /aria-controls="([^"]+)"/.exec(cell)?.[1];
+  expect(id).toBeTruthy();
+  const start = cell.indexOf(`<ul id="${id}"`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  return cell.slice(start);
+}
+
+it("expands and closes the other locations and moves the missing-upstream badge", () => {
+  disclosure.open = false;
+  disclosure.tracking = true;
+  const closed = renderTargetCell(multi);
+  expect(closed).toMatch(/<button[^>]*aria-expanded="false"[^>]*>\+2<span[^>]*> 경로 더 보기<\/span>/);
+  expect(controlledList(closed)).toContain('hidden=""></ul>');
+  expect(closed).toContain("/api");
+  expect(closed).toContain("upstream: api_pool");
+  expect(closed).not.toMatch(/title=|data-truncate|\/missing|\/static/);
+  expect(closed.match(/Upstream 없음/g)).toHaveLength(1);
+
+  disclosure.onClick!({} as never);
+  const open = renderTargetCell(multi);
+  expect(open).toContain('aria-expanded="true"');
+  expect(open).not.toContain('hidden=""');
+  const list = controlledList(open);
+  expect(list).toMatch(/\/missing[\s\S]*Upstream 없음[\s\S]*\/static/);
+  expect(list).not.toContain("/api");
+  expect(list.match(/Upstream 없음/g)).toHaveLength(1);
+  expect(open).toContain(`class="${targetStyles.hiddenWarning}"`);
+
+  disclosure.onClick!({} as never);
+  const closedAgain = renderTargetCell(multi);
+  expect(closedAgain).toContain('aria-expanded="false"');
+  expect(controlledList(closedAgain)).toContain('hidden=""></ul>');
+});
+
+it("shows the location that matches the list search", () => {
+  disclosure.query = "  /STATIC  ";
+  const cell = renderTargetCell(multi);
+  expect(cell).toContain("/static");
+  expect(cell).toContain('aria-expanded="false"');
+  expect(cell).not.toContain("/api");
+});
+
+it("keeps the missing-upstream warning after the button when a literal target matches", () => {
+  const server = row({
+    targetLabel: "/gone → Upstream 없음 · /static → proxy_pass: http://static.test",
+    targets: [
+      { path: "/gone", label: "Upstream 없음", missingUpstream: true },
+      { path: "/static", label: "proxy_pass: http://static.test" },
+    ],
+  });
+
+  disclosure.query = "/static";
+  const searched = renderTargetCell(server);
+  expect(searched).toMatch(/>\/static<[\s\S]*<\/button>[\s\S]*Upstream 없음/);
+  expect(searched.match(/Upstream 없음/g)).toHaveLength(1);
+  expect(searched).not.toContain("/gone");
+
+  disclosure.query = "";
+  const cleared = renderTargetCell(server);
+  expect(cleared).toMatch(/>\/gone<[\s\S]*Upstream 없음[\s\S]*<button/);
+  expect(cleared.match(/Upstream 없음/g)).toHaveLength(1);
+});
+
+it.each([
+  row({}),
+  row({ targets: [{ path: "/one", label: "upstream: app_pool" }], targetLabel: "/one → upstream: app_pool" }),
+])("keeps the title and omits the disclosure for $targetLabel", (item) => {
+  const cell = renderTargetCell(item);
+  expect(cell).toContain(`title="${item.targetLabel}"`);
+  expect(cell).toContain(item.targets[0]!.label);
+  if (item.targets[0]!.path !== null) expect(cell).toContain(">/one<");
+  expect(cell).not.toMatch(/<button|data-truncate/);
+});
 
 it("shows projected upstream names and a missing-upstream badge in local and node lists", () => {
   for (const basePath of ["/reverse-proxy", "/nodes/n1/reverse-proxy"]) {

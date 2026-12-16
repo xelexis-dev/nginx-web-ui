@@ -19,6 +19,7 @@ import {
 import type { NodeFormAction } from "@/lib/node-action-state";
 import type { ServerOpsRowVM } from "./server-status";
 import { ServerToggle } from "./server-toggle";
+import { TargetLine } from "./target-line";
 import styles from "@/app/(app)/reverse-proxy/reverse-proxy.module.css";
 
 /**
@@ -218,40 +219,7 @@ export function ServerTable({
                 <Td numeric label="포트">
                   {s.listen}
                 </Td>
-                {s.targets.length === 1 && s.targets[0]!.path === null ? (
-                  <Td mono truncate label="대상" title={s.targetLabel}>
-                    {s.targetLabel}
-                  </Td>
-                ) : (
-                  // location 마다 한 줄: 경로와 그 location 의 실제 대상. 잘라 내지 않고 줄바꿈한다.
-                  <Td
-                    mono
-                    wrap
-                    label="대상"
-                    title={s.targetLabel}
-                    className={styles.opsTargetsCell}
-                  >
-                    <ul className={styles.opsTargets}>
-                      {s.targets.map((t, index) => (
-                        <li key={index} className={styles.opsTarget}>
-                          <span className={styles.opsTargetPath}>{t.path}</span>
-                          {t.missingUpstream ? (
-                            <StatusBadge
-                              tone="warning"
-                              variant="outline"
-                              size="sm"
-                              dot={false}
-                            >
-                              Upstream 없음
-                            </StatusBadge>
-                          ) : (
-                            <span>{t.label}</span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </Td>
-                )}
+                <TargetLine row={s} query={q} label="대상" />
                 <Td
                   label="TLS"
                   tone={s.tls.tone === "neutral" ? undefined : s.tls.tone}
