@@ -1,12 +1,14 @@
 import layout from "@/components/page-layout.module.css";
 import { Banner, PageHeader } from "@repo/ui";
 import type { WebhookFormat } from "@repo/presentation/webhook";
-import { readPageApi } from "@/lib/api-page";
+import { readPageWebhookEdit } from "@/lib/api-page";
 import type { WebhookDetail } from "../../form-types";
 import { WebhookForm } from "../../webhook-form";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const metadata = { title: "Webhook 수정" };
 
 export default async function EditWebhookPage({
   params,
@@ -14,7 +16,7 @@ export default async function EditWebhookPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const target = await readPageApi<WebhookDetail>(
+  const { target, editRevision } = await readPageWebhookEdit<WebhookDetail>(
     `/api/ui/v1/admin/notifications/webhooks/${encodeURIComponent(id)}`,
   );
   const { maskedUrl, headerNames: storedHeaderNames } = target;
@@ -32,11 +34,13 @@ export default async function EditWebhookPage({
       ) : null}
 
       <WebhookForm
+        key={target.id}
         mode="edit"
         maskedUrl={maskedUrl}
         storedHeaderNames={storedHeaderNames}
         defaults={{
           id: target.id,
+          editRevision,
           name: target.name,
           enabled: target.enabled,
           format: target.format as WebhookFormat,

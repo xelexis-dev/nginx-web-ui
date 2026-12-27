@@ -97,16 +97,30 @@ pub fn assert_valid_proxy_target(value: &str) -> Result<()> {
         return Err(format!("Invalid proxy_pass target: \"{value}\"").into());
     }
     assert_valid_stored_proxy_target(value)?;
+    // nginx has no user part: it would take `user@host` as the name of the host.
+    if super::internal_targets::full_authority(value).is_none_or(|authority| authority.contains('@')) {
+        return Err(format!(
+            "Invalid proxy_pass target (must be a URL like \"http://host:port/path\"): \"{value}\""
+        )
+        .into());
+    }
     assert_no_internal_socket(value)
 }
 
-pub(crate) fn assert_valid_stored_proxy_target(value: &str) -> Result<()> {
+/// The characters of a stored target, for a web address and for an Upstream name alike.
+/// A backslash at the end would take the `;` of its line into the value; elsewhere it stays.
+pub(crate) fn assert_stored_target_characters(value: &str) -> Result<()> {
     if value.is_empty() {
         return Err("proxy_pass target must not be empty".into());
     }
-    if value.chars().any(|c| whitespace(c) || ";{}#\"'".contains(c)) {
+    if injection(value) {
         return Err(format!("Invalid proxy_pass target: \"{value}\"").into());
     }
+    Ok(())
+}
+
+pub(crate) fn assert_valid_stored_proxy_target(value: &str) -> Result<()> {
+    assert_stored_target_characters(value)?;
     let url = url::Url::parse(value).map_err(|_| {
         super::ControlError::from(format!(
             "Invalid proxy_pass target (must be a URL like \"http://host:port/path\"): \"{value}\""
@@ -138,7 +152,7 @@ pub(crate) fn assert_no_internal_socket(value:&str)->Result<()> {
 }
 
 pub(crate) fn assert_valid_runtime_proxy_target(value:&str)->Result<()> {
-    if super::internal_socket::is_unix_target(value) {return Err("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.".into());}
+    if super::internal_socket::is_unix_target(value) {return Err("unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다.".into());}
     super::render::OriginalProxyTarget::parse(value).map(|_|())
 }
 
@@ -147,7 +161,7 @@ pub fn parse_runtime_dns_flag(raw: &Value) -> Result<bool> {
     match raw.get("resolveAtRuntime") {
         None => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
-        _ => Err("실행 중 이름 확인 값은 true 또는 false여야 합니다.".into()),
+        _ => Err("「실행 중에 이름 확인」 값은 true 또는 false여야 합니다.".into()),
     }
 }
 
@@ -158,7 +172,7 @@ pub fn assert_valid_runtime_host_port(value: &str, allow_literal: bool) -> Resul
         assert_valid_stream_proxy_pass(value)?;
     }
     if super::internal_socket::is_unix_target(value) {
-        return Err("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.".into());
+        return Err("unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다.".into());
     }
     let endpoint = value.split_ascii_whitespace().next().unwrap_or("");
     let host = endpoint
@@ -169,7 +183,7 @@ pub fn assert_valid_runtime_host_port(value: &str, allow_literal: bool) -> Resul
         return if allow_literal {
             Ok(())
         } else {
-            Err("IP 주소에는 실행 중 이름 확인을 켤 수 없습니다.".into())
+            Err("IP 주소에는 「실행 중에 이름 확인」을 켤 수 없습니다.".into())
         };
     }
     // URL parsing detects ambiguous numeric spellings without normalizing saved data.
@@ -178,30 +192,28 @@ pub fn assert_valid_runtime_host_port(value: &str, allow_literal: bool) -> Resul
 }
 
 fn validate_host_port(value: &str, upstream: bool) -> Result<()> {
-    let label = if upstream {
-        "upstream server"
-    } else {
-        "stream proxy_pass"
-    };
     if value.is_empty() {
+        let label = if upstream {
+            "upstream server"
+        } else {
+            "stream proxy_pass"
+        };
         return Err(format!("{label} must not be empty").into());
     }
     let pattern = if upstream { &*HOST_WEIGHT } else { &*HOST_PORT };
-    let Some(caps) = pattern.captures(value) else {
-        let expected = if upstream {
-            "\"host:port\" or \"host:port weight=N\""
-        } else {
-            "\"host:port\""
-        };
-        return Err(format!("Invalid {label} (expected {expected}): \"{value}\"").into());
-    };
-    if caps[2].parse::<u16>().ok().is_none_or(|p| p == 0) {
-        return Err(format!(
-            "Invalid {label} (expected \"host:port\" with port 1-65535): \"{value}\""
+    let port_in_range = pattern
+        .captures(value)
+        .map(|caps| caps[2].parse::<u16>().is_ok_and(|port| port != 0));
+    match port_in_range {
+        Some(true) => Ok(()),
+        // The Stream form answers every malformed target with this one sentence.
+        _ if !upstream => Err("host:port 형식으로 입력하세요. (예: 10.0.0.5:5432)".into()),
+        Some(false) => Err(format!("포트는 1–65535로 입력하세요: \"{value}\"").into()),
+        None => Err(format!(
+            "서버는 host:port 또는 host:port weight=N 형식으로 입력하세요: \"{value}\""
         )
-        .into());
+        .into()),
     }
-    Ok(())
 }
 pub fn assert_valid_stream_proxy_pass(value: &str) -> Result<()> {
     validate_host_port(value, false)
@@ -212,9 +224,9 @@ pub fn assert_valid_upstream_server(value: &str) -> Result<()> {
 pub fn assert_valid_upstream_name(value: &str) -> Result<()> {
     if super::internal_targets::RUNTIME_UPSTREAMS
         .iter()
-        .any(|(name, _)| value.eq_ignore_ascii_case(name))
+        .any(|name| value.eq_ignore_ascii_case(name))
     {
-        return Err("nwui_api·nwui_web 은 내부 upstream 이름으로 예약되어 있습니다.".into());
+        return Err("nwui_api와 nwui_web은 관리 화면이 쓰는 이름이라 사용할 수 없습니다.".into());
     }
     if value.is_empty()
         || !value
@@ -584,7 +596,7 @@ pub(crate) fn assert_runtime_response_directives(cfg: &Value) -> Result<()> {
                 .filter_map(Value::as_str)
                 .any(|v| TOKENS.is_match(v))
             {
-                return Err("실행 중 이름 확인을 켠 대상에서는 add_header·expires 값에 $proxy_host·$proxy_port 를 쓸 수 없습니다. 고정 값이나 다른 변수를 사용하세요.".into());
+                return Err("「실행 중에 이름 확인」을 켠 대상에서는 add_header와 expires 값에 $proxy_host와 $proxy_port를 쓸 수 없습니다. 고정 값이나 다른 변수를 사용하세요.".into());
             }
         }
         Ok(())
@@ -702,9 +714,16 @@ pub(crate) fn assert_valid_http_port(port: f64, tls: bool, reserved: &ReservedPo
     if tls && (port == 80 || reserved.http_plain.contains(&port))
         || !tls && (port == 443 || reserved.http_tls.contains(&port))
     {
-        return Err(format!(
-            "포트 {port} 는 다른 HTTP·HTTPS 방식의 리스너가 사용합니다. 다른 포트를 쓰세요."
-        )
+        let (used, asked) = if tls { ("HTTP", "HTTPS") } else { ("HTTPS", "HTTP") };
+        // Reserved, not Invalid: `port_prompt` replaces an invalid port's text with the range hint.
+        return Err(super::reserved_ports::ReservedPortError {
+            port,
+            kind: super::reserved_ports::ReservedPortKind::Http,
+            message: format!(
+                "{port}{} {used}로 쓰는 포트라 {asked} 포트로 사용할 수 없습니다.",
+                super::reserved_ports::topic(&port.to_string())
+            ),
+        }
         .into());
     }
     Ok(())
@@ -801,6 +820,42 @@ fn server_config(
 mod q23_tests {
     use super::*;
     #[test]
+    fn a_new_direct_target_names_its_scheme_and_host_in_full() {
+        for target in ["http:10.0.0.5:8080","http:/10.0.0.5:8080","http:///10.0.0.5:8080","https:backend.test/x","http:$arg_u","https:/$arg_u"] {
+            let error=assert_valid_proxy_target(target).unwrap_err().to_string();
+            assert_eq!(error,format!("Invalid proxy_pass target (must be a URL like \"http://host:port/path\"): \"{target}\""));
+            assert!(assert_valid_stored_proxy_target(target).is_ok(),"stored {target} is judged at apply");
+        }
+        for target in ["http://10.0.0.5:8080","HTTPS://backend.test","http://[2001:db8::1]:80/","http://10.0.0.5:8080/$1?q=$arg_q"] {
+            assert!(assert_valid_proxy_target(target).is_ok(),"{target}");
+        }
+    }
+    #[test]
+    fn a_new_target_has_no_user_part_and_a_stored_one_stays() {
+        for target in ["http://user@10.0.0.5:8080/","https://user:word@backend.test","http://user@backend.test?q=1","http://@10.0.0.5/","http://user@10.0.0.5/$1"] {
+            let error=assert_valid_proxy_target(target).unwrap_err().to_string();
+            assert_eq!(error,format!("Invalid proxy_pass target (must be a URL like \"http://host:port/path\"): \"{target}\""));
+            assert!(assert_stored_target_characters(target).is_ok(),"{target}");
+        }
+        for target in ["http://user@10.0.0.5:8080/","https://user:word@backend.test","http://user@10.0.0.5/$1"] {
+            assert!(assert_valid_stored_proxy_target(target).is_ok(),"stored {target} is judged at apply");
+        }
+        for target in ["http://10.0.0.5:8080/@scope/pkg","http://10.0.0.5:8080?mail=a@b.test","http://unix:/tmp/a@b.test:/"] {
+            assert!(assert_valid_proxy_target(target).is_ok(),"{target}");
+        }
+    }
+    #[test]
+    fn a_stored_target_does_not_end_with_a_backslash() {
+        for target in ["http://10.0.0.5:8080/x\\","http://10.0.0.5:8080\\","http://backend\\"] {
+            for error in [assert_stored_target_characters(target),assert_valid_stored_proxy_target(target),assert_valid_proxy_target(target)] {
+                assert_eq!(error.unwrap_err().to_string(),format!("Invalid proxy_pass target: \"{target}\""));
+            }
+        }
+        for target in ["http://10.0.0.5:8080/a\\b","http://10.0.0.5:8080/\\x/"] {
+            assert!(assert_valid_stored_proxy_target(target).is_ok(),"stored {target}");
+        }
+    }
+    #[test]
     fn q23_legacy_http_and_numeric_unix_shapes_are_accepted() {
         for target in ["http://unix:/var/run/app.sock:/api/","http://unix:/tmp/x.sock","https://unix:/tmp/tls.sock:/","http://unix:8080"] {
             assert!(assert_valid_proxy_target(target).is_ok(),"{target}");
@@ -826,8 +881,22 @@ mod q23_tests {
         assert!(assert_valid_proxy_target("http://unix:/tmp/app.sock:/api/?q=$arg_q").is_ok());
     }
     #[test]
+    fn runtime_dns_refusals_use_the_name_of_the_switch() {
+        assert_eq!(
+            assert_valid_runtime_host_port("192.0.2.10:5432", false).unwrap_err().to_string(),
+            "IP 주소에는 「실행 중에 이름 확인」을 켤 수 없습니다."
+        );
+        assert!(assert_valid_runtime_host_port("192.0.2.10:5432", true).is_ok());
+        for value in [json!("true"), json!(1), Value::Null] {
+            assert_eq!(
+                parse_runtime_dns_flag(&json!({ "resolveAtRuntime": value })).unwrap_err().to_string(),
+                "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
+            );
+        }
+    }
+    #[test]
     fn q23_runtime_dns_is_not_available_for_relative_unix_members_or_streams() {
-        assert!(assert_valid_runtime_proxy_target("http://unix:/tmp/x.sock:/").unwrap_err().to_string().contains("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다."));
-        for allow_literal in [true,false] {let error=assert_valid_runtime_host_port("unix:8080",allow_literal).unwrap_err().to_string();assert!(error.contains("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다."),"{error}");}
+        assert!(assert_valid_runtime_proxy_target("http://unix:/tmp/x.sock:/").unwrap_err().to_string().contains("unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다."));
+        for allow_literal in [true,false] {let error=assert_valid_runtime_host_port("unix:8080",allow_literal).unwrap_err().to_string();assert!(error.contains("unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다."),"{error}");}
     }
 }

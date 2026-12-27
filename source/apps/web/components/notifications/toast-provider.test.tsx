@@ -2,9 +2,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ToastProvider, ToastViewport } from "./toast-provider";
 import type { ToastInput } from "./toast-provider";
+import { notificationLinkLabel } from "@/lib/notification-presentation";
 
 const hooks = vi.hoisted(() => ({
   items: [] as (ToastInput & { id: string })[],
+  viewportFlags: [] as boolean[],
+  setExpanded: vi.fn(),
   queue: null as unknown,
   modal: null as unknown,
   anchor: null as unknown,
@@ -13,14 +16,16 @@ const hooks = vi.hoisted(() => ({
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) =>
-    initial === null || typeof initial === "boolean"
-      ? [initial === null ? hooks.modal : initial, () => {}]
-      : [
-          hooks.items,
-          (update: (items: typeof hooks.items) => typeof hooks.items) => {
-            hooks.items = update(hooks.items);
-          },
-        ],
+    initial === null
+      ? [hooks.modal, () => {}]
+      : typeof initial === "boolean"
+        ? [hooks.viewportFlags.shift() ?? initial, hooks.setExpanded]
+        : [
+            hooks.items,
+            (update: (items: typeof hooks.items) => typeof hooks.items) => {
+              hooks.items = update(hooks.items);
+            },
+          ],
   useRef: (current: unknown) => ({
     current: current === null ? hooks.anchor : current,
   }),
@@ -31,9 +36,10 @@ vi.mock("react", async (original) => ({
   useMemo: (fn: () => unknown) => fn(),
   useContext: () => hooks.queue,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 beforeEach(() => {
   hooks.items = [];
+  hooks.viewportFlags = [];
+  hooks.setExpanded.mockClear();
   hooks.modal = null;
   hooks.anchor = null;
   hooks.effects = [];
@@ -72,7 +78,7 @@ it("replaces apply results, cancels superseded timers and preserves other toasts
   vi.advanceTimersByTime(7000);
   expect(hooks.items.map((t) => t.title)).toEqual(["failure 2"]);
 });
-it("renders multiline output and a named link without a whole-toast click handler", () => {
+it("renders multiline output and a named link", () => {
   const output = "nginx: first\nnginx: second";
   hooks.queue = {
     items: [
@@ -98,6 +104,29 @@ it("renders multiline output and a named link without a whole-toast click handle
   expect(html).not.toContain("aria-live=");
 });
 
+it.each([
+  ["/certificates/c1", "인증서 상세"],
+  ["/reverse-proxy", "리버스 프록시 목록"],
+  ["/admin/backups", "백업 목록"],
+  ["/history/17", undefined],
+  [null, undefined],
+])("names the screen a new notification opens: %s", (link, linkLabel) => {
+  expect(notificationLinkLabel(link)).toBe(linkLabel);
+  hooks.queue = {
+    items: [{ id: "a", severity: "warning", title: "새 알림", link, linkLabel }],
+    dismiss: vi.fn(),
+  };
+  const tree = ToastViewport() as ReturnType<typeof ToastProvider>;
+  const html = renderToStaticMarkup(tree);
+  expect(html.match(/<a [^>]*>[^<]*<\/a>/g) ?? []).toEqual(
+    linkLabel ? [expect.stringMatching(new RegExp(`href="${link}"[^>]*>${linkLabel}</a>$`))] : [],
+  );
+  // A press beside the link does nothing.
+  const toast = tree.props.children[1].props.children[2][0];
+  expect(toast.key).toBe("a");
+  expect(toast.props.onClick).toBeUndefined();
+});
+
 it.each(["warning", "error"] as const)(
   "shows %s command output independently of severity",
   (severity) => {
@@ -115,11 +144,12 @@ it.each(["warning", "error"] as const)(
     const html = renderToStaticMarkup(ToastViewport());
     expect(html).toMatch(/<pre[ >]/);
     expect(html).not.toContain('tabindex="0"');
-    expect(
-      html.match(
-        new RegExp(`role="${severity === "error" ? "alert" : "status"}"`, "g"),
-      ),
-    ).toHaveLength(1);
+    const role = severity === "error" ? "alert" : "status";
+    expect(html).toMatch(
+      new RegExp(`role="${role}"[^>]*><div>result[^<]*nginx:`),
+    );
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
+    expect(html.match(/role="status"/g)).toHaveLength(1);
     expect(html).not.toContain("aria-live=");
   },
 );
@@ -210,4 +240,57 @@ it("reserves review clearance without moving the toast and clears it without hor
   cleanup();
   expect(values.has("--toast-reserve")).toBe(false);
   hooks.modal = original;
+});
+
+it("shows and closes only the latest compact toast while keeping older results available", () => {
+  const dismiss = vi.fn();
+  hooks.viewportFlags = [false, true];
+  hooks.queue = {
+    items: [
+      { id: "older", sequence: 1, severity: "success", title: "이전 결과" },
+      { id: "newest", sequence: 2, severity: "error", title: "최신 결과" },
+    ],
+    dismiss,
+  };
+  const tree = ToastViewport() as ReturnType<typeof ToastProvider>;
+  const compact = tree.props.children[1].props.children[0];
+  const html = renderToStaticMarkup(compact);
+
+  expect(html).toContain("최신 결과");
+  expect(html).not.toContain("이전 결과");
+  expect(html).toContain("1개 더");
+  compact.props.children[2].props.onClick();
+  expect(hooks.setExpanded).toHaveBeenCalledWith(true);
+  compact.props.children[3].props.onClick();
+  expect(dismiss.mock.calls).toEqual([["newest"]]);
+});
+
+it("shows details for a single compact result and keeps announcements outside the opened list", () => {
+  hooks.viewportFlags = [false, true];
+  const items = [
+    {
+      id: "a",
+      sequence: 1,
+      severity: "error",
+      title: "단일 결과",
+      body: "상세 내용",
+    },
+  ];
+  hooks.queue = { items, dismiss: vi.fn() };
+  const compact = ToastViewport() as ReturnType<typeof ToastProvider>;
+  expect(renderToStaticMarkup(compact.props.children[1])).toContain("자세히");
+
+  items.push({
+    id: "b",
+    sequence: 2,
+    severity: "error",
+    title: "새 결과",
+    body: "다른 상세 내용",
+  });
+  hooks.viewportFlags = [true, true];
+  const opened = ToastViewport() as ReturnType<typeof ToastProvider>;
+  const html = renderToStaticMarkup(opened.props.children[1]);
+  expect(html.indexOf("새 결과")).toBeLessThan(html.indexOf("단일 결과"));
+  expect(html).not.toMatch(/role="(?:alert|status)"/);
+  expect(items.map(({ id }) => id)).toEqual(["a", "b"]);
 });

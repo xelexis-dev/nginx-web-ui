@@ -1,4 +1,4 @@
-import { daysLeft } from "@/components/certificates/certificate-vm";
+import { applyRetryLabel, certificateValidity, daysLeft, instantOrNull, type CertificateRowVM } from "@/components/certificates/certificate-vm";
 import type { ConfigDiff } from "@/lib/config-diff";
 import { toServerRow, type ServerRowVM, type ServerSourceRow } from "./server-vm";
 
@@ -25,7 +25,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 「만료 임박」— API 와 **같은 경계**다: `expires_at <= now + 30일`(정확한 시각 비교, 이미 만료된 것
- * 포함). 남은 날수를 내림한 값으로 비교하면 30.9일 남은 인증서까지 들어와 개수가 어긋난다.
+ * 포함). 화면의 남은 날수는 올림이라(`daysLeft`) 이 경계 안에서는 언제나 1~30일이다.
  */
 export function isExpiringSoon(expiresAt: Date | null, now: number = Date.now()): boolean {
   return expiresAt !== null && expiresAt.getTime() <= now + EXPIRING_DAYS * DAY_MS;
@@ -34,7 +34,13 @@ export function isExpiringSoon(expiresAt: Date | null, now: number = Date.now())
 export interface CertificateSummary {
   id: string;
   status: string;
+  source: CertificateRowVM["source"];
+  issuedAt: Date | null;
   expiresAt: Date | null;
+  /** Work held since a backup was restored. A node's answer does not have it. */
+  held?: CertificateRowVM["held"];
+  /** nginx has not taken the new certificate yet. A node's answer does not have it. */
+  applyRetry?: CertificateRowVM["applyRetry"];
 }
 
 /**
@@ -66,6 +72,8 @@ export function tlsOf(certificateId: string | null, certificates: CertificateInd
   const cert = certificates.get(certificateId);
   // 서버가 가리키는 인증서가 목록에 없다 = 삭제됐다. 적용하면 이 서버는 TLS 없이 렌더된다.
   if (!cert) return known("인증서 삭제됨", "error", "인증서 삭제됨");
+  // A held first issue does not run until an admin acts. One that had already failed stays 「발급 실패」.
+  if (cert.held === "first" && cert.status !== "failed") return known("발급 보류", "warning", "인증서 발급 보류");
   switch (cert.status) {
     case "failed":
       return known("발급 실패", "error", "인증서 발급 실패");
@@ -76,10 +84,15 @@ export function tlsOf(certificateId: string | null, certificates: CertificateInd
     case "issued": {
       // 발급됐는데 만료일이 없다 — 괜찮다고 말할 근거가 없다.
       if (!cert.expiresAt) return unknownTls("만료일 모름");
-      if (cert.expiresAt.getTime() <= Date.now()) return known("만료됨", "error", "인증서 만료됨");
-      const left = daysLeft(cert.expiresAt) ?? 0;
-      if (isExpiringSoon(cert.expiresAt)) return known(`만료 ${left}일 전`, "warning", `인증서 만료 ${left}일 전`);
-      return known(`HTTPS · ${left}일`, "success");
+      const now = Date.now();
+      const validity = certificateValidity(cert, now);
+      // The dates are those of the new certificate, which nginx does not use yet. Its end is still the worse news.
+      if (cert.applyRetry && validity?.state !== "ended") {
+        const label = applyRetryLabel(cert.applyRetry);
+        return known(label, "warning", `인증서 ${label}`);
+      }
+      if (validity) return known(validity.label, validity.tone, `인증서 ${validity.label}`);
+      return known(`HTTPS · ${daysLeft(cert.expiresAt, now)}일`, "success");
     }
     default:
       // API 가 새 상태를 더했다 — 옛 규칙으로 「문제없음」이라 하지 않는다.
@@ -87,20 +100,35 @@ export function tlsOf(certificateId: string | null, certificates: CertificateInd
   }
 }
 
-/** 미적용 diff 에서 서버별로 읽은 것. `key` 는 서버 id 다(apps/api/src/control/pending.rs). */
+export function tlsForDetail(
+  certificateId: string | null,
+  cert: { id: string; status: string; source: CertificateRowVM["source"]; issuedAt?: unknown; expiresAt?: unknown; held?: CertificateRowVM["held"]; applyRetry?: CertificateRowVM["applyRetry"] } | null,
+): TlsVM {
+  return tlsOf(certificateId, certificateIndex(cert ? [{
+    id: cert.id,
+    status: cert.status,
+    source: cert.source,
+    issuedAt: instantOrNull(cert.issuedAt),
+    expiresAt: instantOrNull(cert.expiresAt),
+    held: cert.held,
+    applyRetry: cert.applyRetry,
+  }] : []));
+}
+
+/** 미적용 diff 에서 읽은 것. `key` 는 서버 또는 Stream id 다(apps/api/src/control/pending.rs). */
 export interface PendingIndex {
-  /** 추가·변경되어 적용을 기다리는 서버. */
+  /** 추가·변경되어 적용을 기다리는 항목. */
   changed: ReadonlySet<string>;
-  /** 적용이 이 서버를 뺐다(`skipped`) — 이유와 함께. 살아 있지도, 대기 중도 아니다. */
+  /** 적용이 이 항목을 뺐다(`skipped`) — 이유와 함께. 살아 있지도, 대기 중도 아니다. */
   skipped: ReadonlyMap<string, string>;
 }
 
-export function pendingIndex(diff: ConfigDiff | null): PendingIndex {
+export function pendingIndex(diff: ConfigDiff | null, kind: "servers" | "streams" = "servers"): PendingIndex {
   const changed = new Set<string>();
   const skipped = new Map<string, string>();
-  for (const item of diff?.servers ?? []) {
+  for (const item of diff?.[kind] ?? []) {
     if (item.status === "added" || item.status === "changed") changed.add(item.key);
-    else if (item.status === "skipped") skipped.set(item.key, item.reason ?? "적용에서 제외됨");
+    else if (item.status === "skipped") skipped.set(item.key, item.reason?.trim() ? item.reason : "적용에서 제외됨");
   }
   return { changed, skipped };
 }
@@ -124,6 +152,14 @@ export function healthOf(enabled: boolean, tls: TlsVM, skippedReason: string | n
   if (tls.tone === "warning") return { tone: "warning", label: "주의", reason: tls.problem };
   if (tls.unknown) return { tone: "neutral", label: "확인 불가", reason: `TLS ${tls.label}` };
   return { tone: "success", label: "활성", reason: null };
+}
+
+/** An undefined skipped reason means the changes could not be read. */
+export function healthForDetail(enabled: boolean, tls: TlsVM, skippedReason: string | null | undefined): HealthVM {
+  const health = healthOf(enabled, tls, skippedReason ?? null);
+  return skippedReason === undefined && health.label === "활성"
+    ? { tone: "neutral", label: "확인 불가", reason: "적용 상태를 읽지 못했습니다" }
+    : health;
 }
 
 /** 개요·목록의 정렬: 확인 필요 → 주의 → 확인 불가 → 활성 → 비활성, 같은 급이면 이름순. */

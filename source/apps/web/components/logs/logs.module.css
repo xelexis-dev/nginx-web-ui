@@ -53,6 +53,7 @@
 /* The shared empty-row hover rule must not clear an expanded detail panel. */
 .viewport .detailRow:hover td[colspan] { background: var(--bg-sunken); }
 .detail { display: grid; gap: var(--sp-3); min-width: 0; }
+.message, .detail dd { word-break: normal; }
 .detail dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .viewport .empty {
   /* The table head occupies the first 32px of the viewport. */
@@ -62,7 +63,6 @@
 .tail { margin: 0; min-width: 0; color: var(--text-2); font-size: var(--fs-xs); line-height: var(--lh-xs); font-variant-numeric: tabular-nums; }
 .tail b { color: var(--text-1); font-weight: var(--fw-medium); }
 .actions { gap: var(--gap-actions); margin-left: auto; }
-.copyNotice { color: var(--text-2); font-size: var(--fs-xs); line-height: var(--lh-xs); }
 .rawCount { color: var(--text-2); font-size: var(--fs-xs); line-height: var(--lh-xs); font-variant-numeric: tabular-nums; }
 .rawViewport { height: calc(14 * var(--lh-sm) + 2 * var(--sp-3)); padding: var(--sp-3) var(--pad-panel); overflow-y: auto; border-radius: 0 0 calc(var(--r-3) - var(--bw)) calc(var(--r-3) - var(--bw)); background: var(--bg-sunken); font-size: var(--fs-sm); line-height: var(--lh-sm); font-variant-numeric: tabular-nums; }
 .rawViewport:has(> [data-align="center"]) {
@@ -72,7 +72,7 @@
 .line { display: grid; grid-template-columns: 64px 40px minmax(0, 1fr); gap: var(--sp-3); }
 .rawTime, .rawLevel { color: var(--text-3); user-select: none; }
 .rawLevel { font-weight: var(--fw-semibold); }
-.rawMessage { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.rawMessage { min-width: 0; word-break: normal; overflow-wrap: anywhere; white-space: pre-wrap; }
 .rawLevel[data-tone="error"] { color: var(--danger-text); }
 .rawLevel[data-tone="warning"] { color: var(--warning-text); }
 .rawLevel[data-tone="info"] { color: var(--info-text); }
@@ -127,4 +127,13 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
   overflow-wrap: anywhere;
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--bw);
+  height: var(--bw);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

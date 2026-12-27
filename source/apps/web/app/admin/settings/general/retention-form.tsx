@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type {
@@ -17,7 +18,9 @@ import { Time } from "@/components/time/time";
 import { FormErrors } from "@/components/form-errors";
 import resourceStyles from "@/components/resource-layout.module.css";
 import adminStyles from "@/app/admin/admin-pages.module.css";
-import { SUBMIT_TIMEOUT_MS } from "@/lib/api-transport";
+import {
+  NO_ANSWER_RELOAD, SUBMIT_TIMEOUT_MS, TIMEOUT_RELOAD, TRANSPORT_ERROR, isApiError, isGatewayTimeout, isTimeOver,
+} from "@/lib/api-transport";
 import styles from "./retention.module.css";
 
 const PATH = "/api/ui/v1/admin/settings/retention";
@@ -39,7 +42,8 @@ type SavedPeriods = { props: RetentionSettingsView; periods?: Periods };
 type Edit = { baseline: Periods; draft: Periods };
 type Target = Collection & { previous: number | null; days: number };
 type Confirmation = { targets: Target[]; estimates: RetentionEstimates; body: URLSearchParams };
-type Feedback = { fields?: Record<string, string>; error?: string; saved?: "scheduled" | "direct" };
+/** `unknown`: the save may have been done, so its text does not start with a failure. */
+type Feedback = { fields?: Record<string, string>; error?: string; unknown?: boolean; saved?: "scheduled" | "direct" };
 
 const number = (value: number) => value.toLocaleString("ko-KR");
 
@@ -57,18 +61,28 @@ async function request<T>(url: string, body?: URLSearchParams): Promise<T> {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
   });
-  const value = await response.json() as T | ApiErrorBody;
-  if (!response.ok) throw (value as ApiErrorBody).error;
-  return value as T;
+  const value: unknown = await response.json().catch((error: unknown) => {
+    if (isTimeOver(error)) throw error;
+    return null;
+  });
+  if (isApiError(value)) throw value.error;
+  if (response.ok && value && typeof value === "object") return value as T;
+  // No answer of our API. A proxy that gave up waiting is the same as our own limit; its other 4xx never let us through.
+  if (isGatewayTimeout(response.status)) throw new DOMException("gateway timeout", "TimeoutError");
+  if (response.status >= 400 && response.status < 500 && response.status !== 408)
+    throw { code: "not_sent", message: TRANSPORT_ERROR } satisfies ApiErrorBody["error"];
+  throw new Error("no usable answer");
 }
 
-function feedbackFor(error: unknown): Feedback {
+/** `saving`: a lost answer of the estimate changes nothing, one of the save leaves its end open. */
+function feedbackFor(error: unknown, saving: boolean): Feedback {
+  if (isTimeOver(error)) return saving ? { error: TIMEOUT_RELOAD, unknown: true } : { error: TRANSPORT_ERROR };
   if (typeof error === "object" && error !== null && "fieldErrors" in error && error.fieldErrors) {
     return { fields: error.fieldErrors as Record<string, string> };
   }
   if (typeof error === "object" && error !== null && "code" in error && "message" in error
     && typeof error.message === "string") return { error: error.message };
-  return { error: "API 서버에 요청을 전달하지 못했습니다. 잠시 후 다시 시도하세요." };
+  return saving ? { error: NO_ANSWER_RELOAD, unknown: true } : { error: TRANSPORT_ERROR };
 }
 
 function NextRun({ value }: { value: RetentionCollectionView }) {
@@ -106,6 +120,9 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
     setEdit(changed ? { baseline, draft: next } : null);
   }
   const [feedback, setFeedback] = useState<Feedback>({});
+  const focusError = useFormErrorFocus(feedback, {
+    failed: Boolean(feedback.error || feedback.fields),
+  });
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -129,7 +146,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
       setFeedback({ saved: result.schedulesCleanup ? "scheduled" : "direct" });
       router.refresh();
     } catch (error) {
-      const failure = feedbackFor(error);
+      const failure = feedbackFor(error, true);
       if (failure.fields || (typeof error === "object" && error !== null && "code" in error && error.code === "conflict")) setConfirmation(null);
       setFeedback(failure);
     } finally {
@@ -138,6 +155,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
+    if (!pending) focusError(event);
     event.preventDefault();
     if (pending) return;
     const fields: Record<string, string> = {};
@@ -173,7 +191,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
       const estimates = await request<RetentionEstimates>(`${PATH}/estimate?${query}`);
       setConfirmation({ targets, estimates, body });
     } catch (error) {
-      setFeedback(feedbackFor(error));
+      setFeedback(feedbackFor(error, false));
     } finally {
       setPending(false);
     }
@@ -199,23 +217,23 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
                     <h3 id={field + "-heading"}>{label}</h3>
                     <Field
                       label="보존 기간 (일)" htmlFor={field} error={feedback.fields?.[field]}
-                      hint={`${minimum}–3650일`}
+                      hint={`${minimum}–3650일, 비우면 무제한`}
                     >
-                      <TextInput name={field} inputMode="numeric" placeholder="비우면 무제한" value={draft[key]} readOnly={pending || confirmation !== null}
+                      <TextInput name={field} inputMode="numeric" value={draft[key]} readOnly={pending || confirmation !== null}
                         onChange={(event) => changeDays(key, event.target.value)} />
                     </Field>
                     <Facts items={[
                       { term: "상태", value: <StatusBadge tone={STATUS[status].tone}>{STATUS[status].label}</StatusBadge> },
                       { term: "기록 수", value: <>{number(value.count)}건</> },
                       { term: "가장 오래된 기록", value: oldestAt ? <Time value={oldestAt} precision="date" /> : "—" },
-                      { term: "마지막 정리", value: lastCleanup ? <><Time value={lastCleanup.at} /> · {number(lastCleanup.deleted)}건</> : "한 번도 없음" },
+                      { term: "마지막 정리", value: lastCleanup ? <><Time value={lastCleanup.at} /> · {number(lastCleanup.deleted)}건</> : "—" },
                       { term: "다음 정리", value: <NextRun value={value} /> },
                     ]} />
                   </section>
                 );
               })}
             </div>
-            {feedback.error && !confirmation && <Banner tone="error" title={<>저장 실패 — {feedback.error}</>} />}
+            {feedback.error && !confirmation && <Banner tone="error" title={<>{feedback.unknown ? null : "저장 실패: "}{feedback.error}</>} />}
             {feedback.saved === "direct" && <Banner tone="success" title="보존 기간을 저장했습니다." />}
             {feedback.saved === "scheduled" && (
               <Banner tone="success" title="보존 기간을 저장했습니다 — 약 10분 뒤 첫 정리를 시작합니다.">
@@ -264,7 +282,7 @@ export function RetentionForm({ values }: { values: RetentionSettingsView }) {
               );
             })}
           </div>
-          {feedback.error && <Banner tone="error" title={<>저장 실패 — {feedback.error}</>} />}
+          {feedback.error && <Banner tone="error" title={<>{feedback.unknown ? null : "저장 실패: "}{feedback.error}</>} />}
         </>}
       </Modal>
     </form>

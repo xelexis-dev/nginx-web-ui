@@ -1,7 +1,7 @@
 import { Combobox, Field, type ComboboxOption } from "@repo/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useArgs } from "storybook/preview-api";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 // Common values are suggested; anything else can still be typed (an open list).
 const headers: ComboboxOption[] = [
@@ -154,6 +154,23 @@ export const Open: Story = {
   },
 };
 export const Selected: Story = { args: { value: "Host" }, play: Open.play };
+/** `Select`와 같이 열린 동안 포커스 선이 테두리 안쪽에 있어, 필드와 목록의 양 끝이 한 줄에 맞는다. */
+export const OpenLineInside: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const field = c.getByRole("combobox");
+    await userEvent.click(field);
+    await waitFor(() => {
+      const style = getComputedStyle(field);
+      expect(style.outlineStyle).toBe("none");
+      expect(style.boxShadow).toContain("inset");
+      const list = c.getByRole("listbox").parentElement!.getBoundingClientRect();
+      const box = field.getBoundingClientRect();
+      expect(list.left).toBeCloseTo(box.left, 1);
+      expect(list.right).toBeCloseTo(box.right, 1);
+    });
+  },
+};
 export const Many: Story = {
   args: {
     options: Array.from({ length: 20 }, (_, i) => ({

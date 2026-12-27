@@ -74,6 +74,10 @@
   gap: var(--sp-6);
   min-width: 0;
 }
+.bannerParagraphs {
+  display: grid;
+  gap: var(--sp-2);
+}
 .form {
   display: grid;
   gap: var(--gap-field);
@@ -218,11 +222,4 @@
   background: var(--bg-disabled);
   border-color: var(--line);
   color: var(--text-disabled);
-}
-
-.unavailable {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
 }

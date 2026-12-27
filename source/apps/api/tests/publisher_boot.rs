@@ -43,7 +43,7 @@ async fn boot_applied_state_skipped_notice_and_this_boot_adoption_match_119() {
     assert_eq!(pending::status(&db.state).await.unwrap().count,1);
     let first=boot::prepare_payload(&boot_config,&db.state.secrets,boot::PgSource::Pool(&db.state.db),&store,nwui_api::publisher::boot::BootMode::Conversion).await.unwrap();
     assert!(!conf.join(format!("server-{GOOD}.conf")).exists(),"prepare must not publish live files");
-    g13_support::publish_stopped(&db.state,&boot_config,&store,&first.id).await.unwrap();assert!(marker(&db.state));
+    g13_support::publish_stopped(&db.state,&boot_config,&store,&first).await.unwrap();assert!(marker(&db.state));
     g13_support::witness(&mut db.state);test_support::adopt_current(&db.state,&store).await.unwrap();
     assert!(!marker(&db.state));assert_eq!(pending::status(&db.state).await.unwrap().count,0);
     assert!(std::fs::read_to_string(conf.join(format!("server-{GOOD}.conf"))).unwrap().contains("127.0.0.1:19000"));
@@ -53,7 +53,7 @@ async fn boot_applied_state_skipped_notice_and_this_boot_adoption_match_119() {
     test_support::adopt_current(&db.state,&store).await.unwrap();assert!(marker(&db.state));assert!(pending::status(&db.state).await.unwrap().count>0);
     db.client.execute("UPDATE nginx_servers SET config=$1 WHERE id=$2",&[&json!({"proxyPass":"http://127.0.0.1:19001"}),&GOOD]).await.unwrap();
     let replacement=boot::prepare_payload(&boot_config,&db.state.secrets,boot::PgSource::Pool(&db.state.db),&store,nwui_api::publisher::boot::BootMode::Conversion).await.unwrap();
-    g13_support::publish_stopped(&db.state,&boot_config,&store,&replacement.id).await.unwrap();assert!(marker(&db.state));
+    g13_support::publish_stopped(&db.state,&boot_config,&store,&replacement).await.unwrap();assert!(marker(&db.state));
     test_support::adopt_current(&db.state,&store).await.unwrap();assert!(!marker(&db.state));assert_eq!(pending::status(&db.state).await.unwrap().count,0);
     assert!(std::fs::read_to_string(conf.join(format!("server-{GOOD}.conf"))).unwrap().contains("127.0.0.1:19001"));
     // Legacy-invalid rows are omitted with the same applied marker and deduped notice as apply_current.
@@ -61,11 +61,11 @@ async fn boot_applied_state_skipped_notice_and_this_boot_adoption_match_119() {
     let skipped=boot::prepare_payload(&boot_config,&db.state.secrets,boot::PgSource::Pool(&db.state.db),&store,nwui_api::publisher::boot::BootMode::Conversion).await.unwrap();assert_eq!(skipped.skipped.len(),1);assert_eq!(skipped.skipped[0].id,BAD);
     let prepared_marker:serde_json::Value=db.client.query_one("SELECT data FROM applied_config WHERE id='current'",&[]).await.unwrap().get(0);
     assert_eq!(prepared_marker["servers"].as_array().unwrap().len(),1);assert_eq!(prepared_marker["skipped"],serde_json::to_value(&skipped.skipped).unwrap());
-    g13_support::publish_stopped(&db.state,&boot_config,&store,&skipped.id).await.unwrap();test_support::adopt_current(&db.state,&store).await.unwrap();
+    g13_support::publish_stopped(&db.state,&boot_config,&store,&skipped).await.unwrap();test_support::adopt_current(&db.state,&store).await.unwrap();
     assert!(!conf.join(format!("server-{BAD}.conf")).exists());assert_eq!(pending::status(&db.state).await.unwrap().count,1);
     let notice:i64=db.client.query_one("SELECT count(*) FROM notifications WHERE type='config.apply-skipped'",&[]).await.unwrap().get(0);assert_eq!(notice,1);
     let repeated=boot::prepare_payload(&boot_config,&db.state.secrets,boot::PgSource::Pool(&db.state.db),&store,nwui_api::publisher::boot::BootMode::Conversion).await.unwrap();
-    g13_support::publish_stopped(&db.state,&boot_config,&store,&repeated.id).await.unwrap();
+    g13_support::publish_stopped(&db.state,&boot_config,&store,&repeated).await.unwrap();
     test_support::adopt_current(&db.state,&store).await.unwrap();
     let legacy_marker:serde_json::Value=db.client.query_one("SELECT data FROM applied_config WHERE id='current'",&[]).await.unwrap().get(0);assert_eq!(legacy_marker,prepared_marker);
     assert_eq!(db.client.query_one("SELECT count(*) FROM notifications WHERE type='config.apply-skipped'",&[]).await.unwrap().get::<_,i64>(0),notice);

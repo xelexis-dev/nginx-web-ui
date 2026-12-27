@@ -38,3 +38,38 @@ it("refreshes every 2 s only while the tab is visible and stops on unmount", () 
   vi.advanceTimersByTime(10_000);
   expect(h.refresh).not.toHaveBeenCalled();
 });
+
+it("slows down to 30 s after `slowAfter` and stops on unmount in either phase", () => {
+  IssuancePoller({ slowAfter: 60_000 });
+  vi.advanceTimersByTime(60_000);
+  expect(h.refresh).toHaveBeenCalledTimes(30);
+  h.refresh.mockClear();
+  vi.advanceTimersByTime(60_000);
+  expect(h.refresh).toHaveBeenCalledTimes(2);
+
+  // Only one listener is left: a tab that becomes visible refreshes once.
+  h.refresh.mockClear();
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(h.refresh).toHaveBeenCalledTimes(1);
+
+  h.cleanups[0]!();
+  h.refresh.mockClear();
+  vi.advanceTimersByTime(120_000);
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(h.refresh).not.toHaveBeenCalled();
+
+  IssuancePoller({ slowAfter: 60_000 });
+  vi.advanceTimersByTime(10_000);
+  h.cleanups[1]!();
+  h.refresh.mockClear();
+  vi.advanceTimersByTime(120_000);
+  expect(h.refresh).not.toHaveBeenCalled();
+});
+
+it("keeps its delay without `slowAfter`", () => {
+  IssuancePoller();
+  vi.advanceTimersByTime(60_000);
+  h.refresh.mockClear();
+  vi.advanceTimersByTime(60_000);
+  expect(h.refresh).toHaveBeenCalledTimes(30);
+});

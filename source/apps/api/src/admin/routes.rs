@@ -11,8 +11,8 @@
 //! | `POST /api/ui/v1/forms/admin.users.resetPassword` | `resetPassword` → `/admin/users/<id>` |
 //! | `POST /api/ui/v1/forms/admin.users.delete` | `deleteUser` → `/admin/users` |
 //! | `POST /api/ui/v1/forms/admin.users.toggle` | `toggleUser` → `{refresh: true}` (stays on the page) |
-//! | `POST /api/ui/v1/forms/admin.pending.approve` | `approveUser` → `/admin/pending` |
-//! | `POST /api/ui/v1/forms/admin.pending.reject` | `rejectUser` → `/admin/pending` |
+//! | `POST /api/ui/v1/forms/admin.pending.approve` | `approveUser` → `{result: {outcome, role, user}}` + `/admin/pending` |
+//! | `POST /api/ui/v1/forms/admin.pending.reject` | `rejectUser` → `{result: {outcome, user}}` + `/admin/pending` |
 //! | `GET /api/ui/v1/admin/security` | `admin/security/page.tsx` + `connected-gateways.tsx` |
 //! | `POST /api/ui/v1/forms/admin.security.updateTwoFactorPolicy` | `updateTwoFactorPolicy` → `{refresh: true}` |
 //! | `POST /api/ui/v1/forms/admin.security.revokeGateway` | `revokeGatewayToken` → `{refresh: true}` |
@@ -29,7 +29,7 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::oauth;
 use super::security::{self, TwoFactorPolicy};
@@ -137,20 +137,25 @@ async fn create_provider(State(state): State<AppState>, Extension(ctx): Extensio
 
 async fn update_provider(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
     let (actor, form) = manager_form(&state, &ctx, request).await?;
-    let id = oauth::update(&state, actor.session()?, &ctx, &form).await?;
-    Ok(redirect(format!("/admin/oauth/{id}")))
+    let (id, caller_signed_out) = oauth::update(&state, actor.session()?, &ctx, &form).await?;
+    Ok(if caller_signed_out { signed_out() } else { redirect(format!("/admin/oauth/{id}")) })
 }
 
 async fn delete_provider(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
     let (actor, form) = manager_form(&state, &ctx, request).await?;
-    oauth::delete(&state, actor.session()?, &ctx, form.get("id").unwrap_or("")).await?;
-    Ok(redirect("/admin/oauth"))
+    let caller_signed_out = oauth::delete(&state, actor.session()?, &ctx, form.get("id").unwrap_or("")).await?;
+    Ok(if caller_signed_out { signed_out() } else { redirect("/admin/oauth") })
 }
 
 async fn toggle_provider(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
     let (actor, form) = manager_form(&state, &ctx, request).await?;
-    oauth::toggle(&state, actor.session()?, &ctx, form.get("id").unwrap_or("")).await?;
-    Ok(redirect("/admin/oauth"))
+    let wanted = match form.get("enabled") {
+        Some("true") => Some(true),
+        Some("false") => Some(false),
+        _ => None,
+    };
+    let caller_signed_out = oauth::toggle(&state, actor.session()?, &ctx, form.get("id").unwrap_or(""), wanted).await?;
+    Ok(if caller_signed_out { signed_out() } else { redirect("/admin/oauth") })
 }
 
 // Server tokens: the scope is `Server` in code only — never from the form or URL.
@@ -181,6 +186,11 @@ fn refresh() -> Json<FormResult> {
     Json(FormResult { result: Some(serde_json::json!({"ok": true})), refresh: Some(true), ..FormResult::default() })
 }
 
+/// The change is saved and ended the caller's own session too.
+fn signed_out() -> Json<FormResult> {
+    Json(FormResult { result: Some(serde_json::json!({"ok": true})), redirect_to: Some("/login".into()), ..FormResult::default() })
+}
+
 async fn security_view(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     manager(&state, &headers, &ctx).await?;
     to_json(security::view(&state).await?)
@@ -196,8 +206,8 @@ async fn update_policy(State(state): State<AppState>, Extension(ctx): Extension<
         Ok(form.get(name)==Some("true"))
     };
     let next = TwoFactorPolicy { require2fa_admin: on("require2faAdmin")?, require2fa_user: on("require2faUser")?, require2fa_oauth: on("require2faOauth")? };
-    security::update_policy(&state, actor.session()?, &ctx, next).await?;
-    Ok(refresh())
+    let caller_signed_out = security::update_policy(&state, actor.session()?, &ctx, next).await?;
+    Ok(if caller_signed_out { signed_out() } else { refresh() })
 }
 
 async fn revoke_gateway(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
@@ -290,14 +300,25 @@ async fn toggle_user(State(state): State<AppState>, Extension(ctx): Extension<Re
     Ok(refresh())
 }
 
+/// The queue page tells the result, so the answer says what really happened to whom.
+fn pending_answer(outcome: users::PendingOutcome) -> Json<FormResult> {
+    use users::PendingOutcome::{Approved, Rejected, Unchanged};
+    let result = match outcome {
+        Approved { role, user } => json!({"ok": true, "outcome": "approved", "role": role, "user": user}),
+        Rejected { user } => json!({"ok": true, "outcome": "rejected", "user": user}),
+        Unchanged => json!({"ok": true, "outcome": "unchanged"}),
+    };
+    Json(FormResult { result: Some(result), redirect_to: Some("/admin/pending".into()), ..FormResult::default() })
+}
+
 async fn approve_user(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
     let (actor, form) = manager_form(&state, &ctx, request).await?;
-    users::approve(&state, &actor, &ctx, form.get("id").unwrap_or(""), form.get("role").unwrap_or("")).await?;
-    Ok(redirect("/admin/pending"))
+    let outcome = users::approve(&state, &actor, &ctx, form.get("id").unwrap_or(""), form.get("role").unwrap_or("")).await?;
+    Ok(pending_answer(outcome))
 }
 
 async fn reject_user(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
     let (actor, form) = manager_form(&state, &ctx, request).await?;
-    users::reject(&state, &actor, &ctx, form.get("id").unwrap_or("")).await?;
-    Ok(redirect("/admin/pending"))
+    let outcome = users::reject(&state, &actor, &ctx, form.get("id").unwrap_or("")).await?;
+    Ok(pending_answer(outcome))
 }

@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
@@ -5,9 +6,12 @@ import { configPreview, type ConfigPreview } from "@/lib/config-preview";
 import { can } from "@/lib/permissions";
 import { StreamDetail, type StreamDetailVM } from "@/components/streams/stream-detail";
 import { loadNodePage } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
+import { readOperationsShellData } from "@/lib/operations-shell-data";
+import { pendingIndex } from "@/components/reverse-proxy/server-status";
 
-// 노드의 stream 상세. `GET /api/v1/streams/:id` 하나로 그린다
-// (app/api/v1/streams/[id]/route.ts 가 정본). 화면 본문은
+// 노드의 stream 상세. `GET /api/v1/streams/:id` 응답과 적용 상태를 읽는다.
+// 화면 본문은
 // components/streams/stream-detail.tsx — 로컬 상세와 같은 컴포넌트다.
 //
 // **라우트 파라미터 이름에 주의.** `[id]` 는 노드, `[streamId]` 는 이 화면이 보는
@@ -24,21 +28,26 @@ interface NodeStreamDetailResponse extends TargetNoticeData {
   stream: { id: string; listen: number; protocol: "tcp" | "udp"; proxyPass: string; enabled: boolean; resolveAtRuntime?: boolean };
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/stream/[streamId]", "Stream", props);
+}
+
 export default async function NodeStreamDetailPage({
   params,
 }: {
   params: Promise<{ id: string; streamId: string }>;
 }) {
-  const { id, streamId } = await params;
+  const { id, streamId: segment } = await params;
+  const streamId = routeParam(segment);
   const basePath = `/nodes/${id}/stream`;
 
-  const loaded = await loadNodePage<StreamDetailVM>({
+  const detailView = loadNodePage<StreamDetailVM>({
     nodeId: id,
     action: "config:read",
     path: `/api/v1/streams/${encodeURIComponent(streamId)}`,
     // 「다시 시도」는 이 화면, 「목록으로 돌아가기」는 목록이다. 이 항목이
     // 사라져서 카드가 뜬 것이므로 되돌려 보내면 같은 카드가 다시 뜬다.
-    retryHref: `${basePath}/${streamId}`,
+    retryHref: `${basePath}/${encodeURIComponent(streamId)}`,
     listHref: basePath,
     toViewModel: (raw) => {
       const detail = raw as NodeStreamDetailResponse;
@@ -57,6 +66,7 @@ export default async function NodeStreamDetailPage({
       };
     },
   });
+  const [loaded, shell] = await Promise.all([detailView, readOperationsShellData(id)]);
 
   if (!loaded.ok) return (
     <section className={layout.page}>
@@ -72,6 +82,7 @@ export default async function NodeStreamDetailPage({
 
   return (
     <StreamDetail
+      skippedReason={shell.available ? pendingIndex(shell.pendingDiff, "streams").skipped.get(loaded.data.id) ?? null : undefined}
       runtimeDns={loaded.runtimeDns}
       data={loaded.data}
       basePath={basePath}

@@ -311,7 +311,11 @@ async fn g35_real_nginx_start_overlap_refuses_writes_then_uses_running_recovery(
     state.config=Arc::new(config.clone());
     assert_eq!(super::coordinator::recover_before_readiness(&state,&store).await.unwrap_err().code,"nginx_starting");
     assert!(recovery::before_start(&config,&store).await.is_err());assert!(confirmation::ensure_nginx_stopped(&config).await.is_err());
-    assert!(super::boot::publish_live(&config,&store,&next).await.is_err());
+    let staged = super::boot::StagedPayload {
+        manifest_sha256: store.payload(&next).unwrap().manifest_sha256,
+        id: next, skipped: Vec::new(), exclusions_boot: None,
+    };
+    assert!(super::boot::publish_live(&config,&store,&staged).await.is_err());
     assert_eq!(files::capture_payload_files(&config).await.unwrap(),before);assert_eq!(serde_json::to_value(store.manifest().unwrap()).unwrap(),manifest);assert_eq!(serde_json::to_value(Operation::load(&store,&operation.id).unwrap()).unwrap(),op);
     let mut pipe=[0;2];assert_eq!(unsafe{libc::pipe2(pipe.as_mut_ptr(),libc::O_CLOEXEC|libc::O_NONBLOCK)},0);
     use std::os::fd::{FromRawFd,AsRawFd};

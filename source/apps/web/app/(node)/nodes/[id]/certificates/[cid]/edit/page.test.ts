@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
+import { PageHeader } from "@repo/ui";
 import { CertificateEditForm, type CertificateEditFormProps } from "@/components/certificates/certificate-edit-form";
 import type { LoadNodePageAllArgs } from "@/lib/node-page";
 
@@ -101,6 +102,23 @@ async function formProps(certificate: unknown = certificateResponse()): Promise<
   return found[0]!;
 }
 
+/** What the page writes under its title. */
+async function description(certificate: unknown): Promise<unknown> {
+  loadNodePageAllMock.mockReset();
+  loadNodePageAllMock.mockImplementation((args: Args) =>
+    Promise.resolve({ ok: true, node: { id: NODE_ID }, effectiveRole: "editor", data: args.toViewModel({ certificate } as Record<"certificate", unknown>) }));
+  const tree = await EditNodeCertificatePage({ params: Promise.resolve({ id: NODE_ID, cid: CERT_ID }) });
+  const children = (tree.props as { children: unknown[] }).children;
+  const header = children.find((child) => isValidElement(child) && child.type === PageHeader);
+  return (header as { props: { description?: unknown } }).props.description;
+}
+
+it("names the certificate under the title: the alias, else the first domain", async () => {
+  expect(await description(certificateResponse({ alias: "Shop", domains: ["shop.example.com"] }))).toBe("Shop");
+  // An older node sends no alias key.
+  expect(await description(certificateResponse({ domains: ["shop.example.com", "www.example.com"] }))).toBe("shop.example.com");
+});
+
 describe("노드 인증서 수정 — 무엇을 어디서 읽는가", () => {
   it("인증서 한 건만 읽고, 노드 id 가 아니라 인증서 id 로 조회한다", async () => {
     const args = await captureArgs();
@@ -115,7 +133,10 @@ describe("노드 인증서 수정 — 무엇을 어디서 읽는가", () => {
   });
 
   it("경로의 인증서 id 를 이스케이프한다", async () => {
-    expect((await captureArgs("../../apply")).paths.certificate).toBe("/api/v1/certificates/..%2F..%2Fapply");
+    const args = await captureArgs("..%2F..%2Fapply");
+
+    expect(args.paths.certificate).toBe("/api/v1/certificates/..%2F..%2Fapply");
+    expect(args.retryHref).toBe(`${BASE}/..%2F..%2Fapply/edit`);
   });
 
   it("「다시 시도」는 이 수정 화면, 「목록으로」는 목록이다", async () => {

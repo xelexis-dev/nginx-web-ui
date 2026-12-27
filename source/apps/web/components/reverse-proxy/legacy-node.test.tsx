@@ -13,6 +13,36 @@ vi.mock("@/components/notifications/toast-provider", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
+it.each([
+  ["upstream", "경로 2 Upstream", undefined],
+  ["upstream", "경로 2 Upstream (node-seoul의 목록)", "node-seoul"],
+  ["direct", "경로 2 proxy_pass 주소", undefined],
+] as const)("names every control of a path by its number and its visible label (%s, %s)", (mode, target, nodeName) => {
+  const html = renderToStaticMarkup(
+    <RouteEditor
+      location={{ path: "/api", mode, upstreamId: "", proxyPass: "", directives: emptyDirectiveState() }}
+      index={1}
+      upstreams={[{ id: "u", name: "pool" }]}
+      serverDirectives={emptyDirectiveState()}
+      cacheEnabled={false}
+      gzipEnabled={false}
+      onChange={() => {}}
+      nodeName={nodeName}
+    />,
+  );
+  for (const name of ["경로 2: 경로 (location path)", target, "경로 2 응답 캐시", "경로 2 gzip 압축", "경로 2: 이 경로 IP 접근 제어"])
+    expect(html).toContain(`aria-label="${name}"`);
+  expect(html).not.toContain('aria-label="location');
+});
+
+it("names the two server switches with their visible word 「사용」", () => {
+  const html = renderToStaticMarkup(
+    <ServerForm action={{ id: "reverse-proxy.createServer", args: [] }} upstreams={[]} certificates={[]} cancelHref="/reverse-proxy" />,
+  );
+  for (const name of ["서버 기본 캐시 사용", "서버 기본 gzip 사용"])
+    expect(html).toMatch(new RegExp(`<button[^>]*role="switch"[^>]*aria-label="${name}"`));
+});
+
 it("keeps a 1.19 route upstream and disables unsupported DNS and retry settings", () => {
   const html = renderToStaticMarkup(
     <ServerForm

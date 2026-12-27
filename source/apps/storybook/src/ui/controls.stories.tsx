@@ -82,7 +82,7 @@ const meta = {
       description: {
         component: [
           "- `FilterChips`: 개수가 붙은 상태 필터. 누른 것 하나가 `aria-pressed`. 묶음 높이는 32px, 선택한 항목은 control 면과 옅은 경계로 구분한다. `disabled`는 `SegmentedControl`처럼 묶음 전체를 막는다(눌린 칩은 `--bg-disabled`에 남는다).",
-          "- `SearchField`: 앞에 돋보기가 있는 검색 입력. 이름표는 화면 읽기 프로그램용이다.",
+          "- `SearchField`: 앞에 돋보기가 있는 검색 입력. 이름표는 화면 읽기 프로그램용이다. 글자가 있는 동안에만 칸 끝에 지우기 버튼 「검색어 지우기」가 있고, 지운 뒤 포커스는 칸에 남는다.",
           '- `Switch`: 실제 `<button role="switch" aria-checked>`. `onCheckedChange`로 제어하거나, 폼 안에서 `type="submit"`과 `name`/`value`로 서버에 보낸다. 이름(`label`)에는 무엇을 켜는지 적는다.',
         ].join("\n"),
       },
@@ -144,6 +144,23 @@ export const SearchFocus: Story = {
     await userEvent.click(input);
     await userEvent.keyboard("app.example.test");
     await expect(input).toHaveValue("app.example.test");
+  },
+};
+/** 글자가 있을 때만 지우기 버튼이 있다. Tab으로 가서 Enter를 누르면 지워지고 포커스는 칸으로 돌아온다. */
+export const SearchClear: Story = {
+  render: () => <ListToolbar />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const input = c.getByRole("searchbox", { name: "서버 검색" });
+    await expect(c.queryByRole("button", { name: "검색어 지우기" })).toBeNull();
+    await userEvent.click(input);
+    await userEvent.keyboard("app");
+    await userEvent.tab();
+    await expect(c.getByRole("button", { name: "검색어 지우기" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(input).toHaveValue("");
+    await expect(input).toHaveFocus();
+    await expect(c.queryByRole("button", { name: "검색어 지우기" })).toBeNull();
   },
 };
 export const FilterFocus: Story = {

@@ -19,6 +19,7 @@ use tokio_postgres::error::SqlState;
 use super::{AdminError, AdminResult, ApiErrorCode, field, unavailable};
 use crate::auth::audit::{self, AuditEntry};
 use crate::auth::principal::SessionPrincipal;
+use crate::auth::way_in;
 use crate::contracts::FormInput;
 use crate::crypto::{is_ecmascript_whitespace, js_trim};
 use crate::request_context::RequestContext;
@@ -27,6 +28,7 @@ use crate::state::AppState;
 pub const DEFAULT_SCOPE: &str = "openid email profile";
 /// Sent by the edit form in place of the secret: "keep the stored one".
 pub const KEEP_SECRET: &str = "__keep__";
+const SECRET_OTHER_ISSUER: &str = "다른 로그인 서버를 쓰려면 비밀키를 다시 입력하세요. 저장된 비밀키는 저장된 서버로만 보냅니다.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,11 +59,11 @@ pub fn validate_provider_id(id: &str) -> Result<(), String> {
         && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
         && bytes.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     if !shape {
-        return Err(format!("공급자 ID 는 영소문자로 시작하고 소문자·숫자·하이픈만 쓸 수 있습니다(최대 64자): \"{id}\""));
+        return Err(format!("공급자 ID는 영소문자로 시작하고 소문자·숫자·하이픈만 쓸 수 있습니다(최대 64자): \"{id}\""));
     }
     // Auth.js's own provider id: taking it would remove password sign-in.
     if id == "credentials" {
-        return Err(format!("\"{id}\" 는 예약된 ID 라 쓸 수 없습니다."));
+        return Err(format!("\"{id}\"는 예약된 ID라 쓸 수 없습니다."));
     }
     Ok(())
 }
@@ -70,7 +72,7 @@ pub fn validate_provider_id(id: &str) -> Result<(), String> {
 pub fn validate_issuer(url: &str) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|_| format!("로그인 서버 주소가 올바르지 않습니다: \"{url}\""))?;
     if parsed.scheme() != "https" {
-        return Err("로그인 서버 주소는 https 여야 합니다.".to_owned());
+        return Err("로그인 서버 주소는 https여야 합니다.".to_owned());
     }
     Ok(())
 }
@@ -132,7 +134,7 @@ fn parse_form(form: &FormInput) -> (Parsed, Fields) {
     }
     let client_id = text("clientId");
     if client_id.is_empty() {
-        errors.insert("clientId".into(), "클라이언트 ID 를 입력하세요.".into());
+        errors.insert("clientId".into(), "클라이언트 ID를 입력하세요.".into());
     }
     let raw_secret = text("clientSecret");
     let client_secret = if raw_secret == KEEP_SECRET {
@@ -248,7 +250,7 @@ pub async fn create(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
         .await;
     if let Err(error) = inserted {
         if error.code() == Some(&SqlState::UNIQUE_VIOLATION) {
-            return Err(field("id", "이미 같은 ID 의 공급자가 있습니다."));
+            return Err(field("id", "이미 같은 ID의 공급자가 있습니다."));
         }
         return Err(unavailable(error));
     }
@@ -259,7 +261,116 @@ pub async fn create(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
     Ok(id)
 }
 
-pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, form: &FormInput) -> AdminResult<String> {
+const LAST_WAY_IN_STOP: &str = "활성 admin이 모두 이 공급자로만 로그인해 사용을 중지할 수 없습니다. 비밀번호로 로그인하는 admin을 먼저 추가하거나, admin 계정에 다른 외부 로그인을 연결하세요.";
+const LAST_WAY_IN_DELETE: &str = "활성 admin이 모두 이 공급자로만 로그인해 삭제할 수 없습니다. 비밀번호로 로그인하는 admin을 먼저 추가하거나, admin 계정에 다른 외부 로그인을 연결하세요.";
+
+/// How often a change is tried when somebody links an account between its two locks.
+const HOLD_TRIES: usize = 3;
+
+enum Hold {
+    Missing,
+    /// Somebody linked an account before the provider was locked: that person is not locked.
+    LinkedMeanwhile,
+    Held(Held),
+}
+
+struct Held {
+    /// `name`, `issuer`, `enabled`.
+    provider: tokio_postgres::Row,
+    /// The ids of everybody locked with it.
+    people: Vec<String>,
+    /// Those of them who are linked to it: they are signed out when it goes away.
+    linked: Vec<String>,
+}
+
+/// Locks everything a provider change touches. The order is the rule for all of these writes:
+/// app_settings, users by id, provider, links, audit. The people are the actor (`actor_id`), every
+/// active admin (whoever takes a way in from an admin holds that admin's row) and everybody linked.
+/// Nobody may wait for a user row while holding a provider.
+async fn hold_provider(tx: &tokio_postgres::Transaction<'_>, actor: &SessionPrincipal, id: &str) -> AdminResult<Hold> {
+    let people: Vec<String> = tx
+        .query(
+            "SELECT id FROM users WHERE id = $1 OR (role = 'admin' AND enabled AND approved) \
+             OR id IN (SELECT user_id FROM oauth_accounts WHERE provider_id = $2) ORDER BY id FOR NO KEY UPDATE",
+            &[&actor.user_id, &id],
+        )
+        .await
+        .map_err(unavailable)?
+        .iter()
+        .map(|row| row.get("id"))
+        .collect();
+    let Some(provider) = tx
+        .query_opt("SELECT name, issuer, enabled FROM oauth_providers WHERE id = $1 FOR UPDATE", &[&id])
+        .await
+        .map_err(unavailable)?
+    else {
+        return Ok(Hold::Missing);
+    };
+    // Read again: the links the locks waited for. From here on no link can appear, because linking
+    // and signing in share-lock the provider. Somebody waiting for approval has no session and gets
+    // none meanwhile, so new sign-ups cannot hold up a switch-off.
+    let linked: Vec<String> = tx
+        .query(
+            "SELECT u.id FROM users u WHERE u.approved \
+             AND EXISTS (SELECT 1 FROM oauth_accounts a WHERE a.user_id = u.id AND a.provider_id = $1)",
+            &[&id],
+        )
+        .await
+        .map_err(unavailable)?
+        .iter()
+        .map(|row| row.get("id"))
+        .collect();
+    if linked.iter().any(|person| !people.contains(person)) {
+        return Ok(Hold::LinkedMeanwhile);
+    }
+    Ok(Hold::Held(Held { provider, people, linked }))
+}
+
+/// Ends every session of the people linked to a provider that goes away, those opened with a
+/// password too. They are all locked by `hold_provider`, so this waits for nobody.
+/// Returns how many they are, and whether the caller is one of them.
+async fn sign_out_linked(tx: &tokio_postgres::Transaction<'_>, actor: &SessionPrincipal, linked: &[String]) -> AdminResult<(usize, bool)> {
+    let rows = tx
+        .query("UPDATE users SET session_version = session_version + 1 WHERE id = ANY($1) RETURNING id", &[&linked])
+        .await
+        .map_err(unavailable)?;
+    let caller = rows.iter().any(|row| row.get::<_, &str>("id") == actor.user_id.as_str());
+    Ok((rows.len(), caller))
+}
+
+/// Refuses to take `id` away when an active admin can sign in now and none could without it.
+/// When nobody can sign in now either, this provider changes nothing and the act goes on.
+async fn keep_a_way_in(tx: &tokio_postgres::Transaction<'_>, state: &AppState, people: &[String], id: &str, message: &str) -> AdminResult<()> {
+    let admins: Vec<String> = tx
+        .query("SELECT id FROM users WHERE id = ANY($1) AND role = 'admin' AND enabled AND approved", &[&people])
+        .await
+        .map_err(unavailable)?
+        .iter()
+        .map(|row| row.get("id"))
+        .collect();
+    let mut usable = way_in::usable_providers(tx, &state.secrets).await.map_err(unavailable)?;
+    if way_in::with_way_in(tx, &admins, &usable).await.map_err(unavailable)?.is_empty() {
+        return Ok(());
+    }
+    usable.retain(|provider| provider != id);
+    if way_in::with_way_in(tx, &admins, &usable).await.map_err(unavailable)?.is_empty() {
+        return Err(AdminError::Refused(message.to_owned()));
+    }
+    Ok(())
+}
+
+/// Returns the id, and whether the caller was signed out: saving with 「사용」 off is a switch-off.
+pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, form: &FormInput) -> AdminResult<(String, bool)> {
+    for _ in 0..HOLD_TRIES {
+        if let Some(saved) = try_update(state, actor, ctx, form).await? {
+            return Ok(saved);
+        }
+    }
+    Err(unavailable(()))
+}
+
+/// `None`: somebody linked an account meanwhile, nothing is written.
+async fn try_update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, form: &FormInput) -> AdminResult<Option<(String, bool)>> {
     let id = js_trim(form.get("id").unwrap_or("")).to_owned();
     if id.is_empty() {
         return Err(AdminError::Refused("잘못된 요청입니다.".to_owned()));
@@ -276,16 +387,25 @@ pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
         .map_err(|_| AdminError::Api(ApiErrorCode::Internal))?;
     let mut client = state.db.get().await.map_err(unavailable)?;
     let tx = client.transaction().await.map_err(unavailable)?;
-    let before = tx
-        .query_opt("SELECT name, issuer, enabled FROM oauth_providers WHERE id = $1 FOR UPDATE", &[&id])
-        .await
-        .map_err(unavailable)?
-        .ok_or(AdminError::NotFound)?;
+    let Held { provider: before, people, linked } = match hold_provider(&tx, actor, &id).await? {
+        Hold::Held(held) => held,
+        Hold::LinkedMeanwhile => return Ok(None),
+        Hold::Missing => return Err(AdminError::NotFound),
+    };
+    let stops = before.get::<_, bool>("enabled") && !parsed.enabled;
+    if stops {
+        keep_a_way_in(&tx, state, &people, &id, LAST_WAY_IN_STOP).await?;
+    }
     if before.get::<_, String>("issuer") != parsed.issuer
         && tx.query_one("SELECT EXISTS(SELECT 1 FROM oauth_accounts WHERE provider_id=$1)", &[&id])
             .await.map_err(unavailable)?.get::<_, bool>(0)
     {
         return Err(field("issuer", "연결된 계정이 있는 로그인 서버의 주소는 바꿀 수 없습니다. 새 로그인 서버를 추가해 다시 연결하세요."));
+    }
+    // A kept secret only goes to the address it was typed for. The whole address counts, not the
+    // host alone (admin/smtp.rs): one host can carry several realms.
+    if before.get::<_, String>("issuer") != parsed.issuer && sealed.is_none() {
+        return Err(field("clientSecret", SECRET_OTHER_ISSUER));
     }
     tx.execute(
         "UPDATE oauth_providers SET name = $2, issuer = $3, client_id = $4, scope = $5, enabled = $6, sort_order = $7, \
@@ -295,52 +415,100 @@ pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
     .await
     .map_err(unavailable)?;
     let before = json!({"name": before.get::<_, String>("name"), "issuer": before.get::<_, String>("issuer"), "enabled": before.get::<_, bool>("enabled")});
-    let after = json!({"name": parsed.name, "issuer": parsed.issuer, "enabled": parsed.enabled, "secretChanged": sealed.is_some()});
+    let mut after = json!({"name": parsed.name, "issuer": parsed.issuer, "enabled": parsed.enabled, "secretChanged": sealed.is_some()});
+    let mut caller_signed_out = false;
+    if stops {
+        let (signed_out, caller) = sign_out_linked(&tx, actor, &linked).await?;
+        after["signedOutUsers"] = json!(signed_out);
+        caller_signed_out = caller;
+    }
     audit_in(&tx, actor, ctx, "oauth:provider-update", &id, Some(before), Some(after)).await?;
     tx.commit().await.map_err(unavailable)?;
-    Ok(id)
+    Ok(Some((id, caller_signed_out)))
 }
 
 /// Deletes the provider; its links cascade, the users stay (those who only had this provider
-/// can no longer sign in — the count goes into the audit row). Missing id → nothing.
-pub async fn delete(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, id: &str) -> AdminResult<()> {
-    let id = js_trim(id);
-    let mut client = state.db.get().await.map_err(unavailable)?;
-    let tx = client.transaction().await.map_err(unavailable)?;
-    let Some(before) = tx
-        .query_opt(
-            "SELECT name, issuer, (SELECT count(*) FROM oauth_accounts WHERE provider_id = $1) AS linked FROM oauth_providers WHERE id = $1 FOR UPDATE",
-            &[&id],
-        )
-        .await
-        .map_err(unavailable)?
-    else {
-        return Ok(());
-    };
-    tx.execute("DELETE FROM oauth_providers WHERE id = $1", &[&id]).await.map_err(unavailable)?;
-    let before = json!({"name": before.get::<_, String>("name"), "issuer": before.get::<_, String>("issuer"), "linkedUsers": before.get::<_, i64>("linked")});
-    audit_in(&tx, actor, ctx, "oauth:provider-delete", id, Some(before), None).await?;
-    tx.commit().await.map_err(unavailable)
+/// can no longer sign in — the count goes into the audit row) and are signed out, also when the
+/// provider was off already. Returns whether the caller was. Missing id → nothing.
+pub async fn delete(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, id: &str) -> AdminResult<bool> {
+    for _ in 0..HOLD_TRIES {
+        if let Some(caller_signed_out) = try_delete(state, actor, ctx, js_trim(id)).await? {
+            return Ok(caller_signed_out);
+        }
+    }
+    Err(unavailable(()))
 }
 
-/// Missing id → nothing.
-pub async fn toggle(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, id: &str) -> AdminResult<()> {
-    let id = js_trim(id);
+/// `None`: somebody linked an account meanwhile, nothing is written.
+async fn try_delete(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, id: &str) -> AdminResult<Option<bool>> {
     let mut client = state.db.get().await.map_err(unavailable)?;
     let tx = client.transaction().await.map_err(unavailable)?;
-    let Some(row) = tx
-        .query_opt(
-            "UPDATE oauth_providers SET enabled = NOT enabled, updated_at = now(), actor_id = $2 WHERE id = $1 RETURNING enabled",
-            &[&id, &actor.user_id],
-        )
+    let Held { provider: before, people, linked } = match hold_provider(&tx, actor, id).await? {
+        Hold::Held(held) => held,
+        Hold::LinkedMeanwhile => return Ok(None),
+        Hold::Missing => return Ok(Some(false)),
+    };
+    if before.get::<_, bool>("enabled") {
+        keep_a_way_in(&tx, state, &people, id, LAST_WAY_IN_DELETE).await?;
+    }
+    let links: i64 = tx
+        .query_one("SELECT count(*) FROM oauth_accounts WHERE provider_id = $1", &[&id])
         .await
         .map_err(unavailable)?
-    else {
-        return Ok(());
+        .get(0);
+    tx.execute("DELETE FROM oauth_providers WHERE id = $1", &[&id]).await.map_err(unavailable)?;
+    let (signed_out, caller_signed_out) = sign_out_linked(&tx, actor, &linked).await?;
+    let before = json!({
+        "name": before.get::<_, String>("name"), "issuer": before.get::<_, String>("issuer"),
+        "linkedUsers": links, "signedOutUsers": signed_out,
+    });
+    audit_in(&tx, actor, ctx, "oauth:provider-delete", id, Some(before), None).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Some(caller_signed_out))
+}
+
+/// `wanted` is the state the person asked for: when it already holds, nothing is written, so two
+/// people who both stop a provider do not start it again. `None` flips the stored state.
+/// Stopping signs out everybody linked; returns whether the caller was. Missing id → nothing.
+pub async fn toggle(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, id: &str, wanted: Option<bool>) -> AdminResult<bool> {
+    for _ in 0..HOLD_TRIES {
+        if let Some(caller_signed_out) = try_toggle(state, actor, ctx, js_trim(id), wanted).await? {
+            return Ok(caller_signed_out);
+        }
+    }
+    Err(unavailable(()))
+}
+
+/// `None`: somebody linked an account meanwhile, nothing is written.
+async fn try_toggle(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, id: &str, wanted: Option<bool>) -> AdminResult<Option<bool>> {
+    let mut client = state.db.get().await.map_err(unavailable)?;
+    let tx = client.transaction().await.map_err(unavailable)?;
+    let Held { provider, people, linked } = match hold_provider(&tx, actor, id).await? {
+        Hold::Held(held) => held,
+        Hold::LinkedMeanwhile => return Ok(None),
+        Hold::Missing => return Ok(Some(false)),
     };
-    let enabled: bool = row.get(0);
-    audit_in(&tx, actor, ctx, "oauth:provider-toggle", id, Some(json!({"enabled": !enabled})), Some(json!({"enabled": enabled}))).await?;
-    tx.commit().await.map_err(unavailable)
+    let before: bool = provider.get("enabled");
+    let enabled = wanted.unwrap_or(!before);
+    if enabled == before {
+        return Ok(Some(false));
+    }
+    if !enabled {
+        keep_a_way_in(&tx, state, &people, id, LAST_WAY_IN_STOP).await?;
+    }
+    tx.execute("UPDATE oauth_providers SET enabled = $2, updated_at = now(), actor_id = $3 WHERE id = $1", &[&id, &enabled, &actor.user_id])
+        .await
+        .map_err(unavailable)?;
+    let mut after = json!({"enabled": enabled});
+    let mut caller_signed_out = false;
+    if !enabled {
+        let (signed_out, caller) = sign_out_linked(&tx, actor, &linked).await?;
+        after["signedOutUsers"] = json!(signed_out);
+        caller_signed_out = caller;
+    }
+    audit_in(&tx, actor, ctx, "oauth:provider-toggle", id, Some(json!({"enabled": before})), Some(after)).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Some(caller_signed_out))
 }
 
 #[cfg(test)]
@@ -353,15 +521,15 @@ mod tests {
             assert_eq!(validate_provider_id(ok), Ok(()), "{ok}");
         }
         for bad in ["", "-idp", "KeyCloak", "a_b", "a.b", "a/b", "a b", &"a".repeat(65)] {
-            assert_eq!(validate_provider_id(bad).unwrap_err(), format!("공급자 ID 는 영소문자로 시작하고 소문자·숫자·하이픈만 쓸 수 있습니다(최대 64자): \"{bad}\""));
+            assert_eq!(validate_provider_id(bad).unwrap_err(), format!("공급자 ID는 영소문자로 시작하고 소문자·숫자·하이픈만 쓸 수 있습니다(최대 64자): \"{bad}\""));
         }
-        assert_eq!(validate_provider_id("credentials").unwrap_err(), "\"credentials\" 는 예약된 ID 라 쓸 수 없습니다.");
+        assert_eq!(validate_provider_id("credentials").unwrap_err(), "\"credentials\"는 예약된 ID라 쓸 수 없습니다.");
     }
 
     #[test]
     fn issuers_must_be_https_urls() {
         assert_eq!(validate_issuer("https://idp.example.test/realms/main"), Ok(()));
-        assert_eq!(validate_issuer("http://idp.example.test").unwrap_err(), "로그인 서버 주소는 https 여야 합니다.");
+        assert_eq!(validate_issuer("http://idp.example.test").unwrap_err(), "로그인 서버 주소는 https여야 합니다.");
         assert_eq!(validate_issuer("idp.example.test").unwrap_err(), "로그인 서버 주소가 올바르지 않습니다: \"idp.example.test\"");
     }
 

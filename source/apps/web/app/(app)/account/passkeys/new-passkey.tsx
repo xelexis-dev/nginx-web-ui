@@ -24,7 +24,7 @@ export function NewPasskeyView({
           {!data.hasPassword ? (
             <Banner
               tone="info"
-              title="외부 로그인만 쓰는 계정은 패스키를 등록할 수 없습니다."
+              title="외부 로그인 전용 계정은 패스키를 등록할 수 없습니다."
             />
           ) : data.passkeys.length >= 10 ? (
             <Banner

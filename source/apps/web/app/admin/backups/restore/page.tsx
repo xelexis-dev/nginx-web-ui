@@ -12,6 +12,8 @@ const key = "nwui-backup-key-a1b2c3d4-1234-4abc-8def-123456789abc.txt";
 const ARM64_TAG = `${APP_SEMVER}-arm64`;
 const IMAGE = `ghcr.io/xelexis-dev/nginx-web-ui:${ARM64_TAG}`;
 
+export const metadata = { title: "복원 방법" };
+
 export default async function RestoreGuidePage() {
   const [{ restore }, holds] = await Promise.all([
     readPageApi<BackupSchema<"BackupRestoreRecordResponse">>(`${API}/restore`),
@@ -58,7 +60,7 @@ export default async function RestoreGuidePage() {
         </section>
         <section className={styles.guideStep}>
           <h3>5 · compose 파일의 볼륨을 새 볼륨으로 바꾸고 시작합니다</h3>
-          <CodePane title="compose.yaml" headingLevel={4} code={"volumes:\n  pg-data:\n    name: nwu-pg-restored\n  app-data:\n    name: nwu-app-restored"} />
+          <CodePane title="compose.yaml" headingLevel={4} code={"volumes:\n  pg-data:\n    external: true\n    name: nwu-pg-restored\n  app-data:\n    external: true\n    name: nwu-app-restored"} />
           <CodePane title="명령" headingLevel={4} code="docker compose up -d" />
         </section>
         <section className={styles.guideStep}>

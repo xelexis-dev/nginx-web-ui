@@ -23,6 +23,16 @@ it("keeps the closed explanation in the DOM and links it to the named trigger", 
   expect(html).toContain("기존 설명");
 });
 
+it("uses its content as the trigger name and still describes it with the reason", () => {
+  const html = renderToStaticMarkup(
+    <InfoTip id="status-reason" trigger={<span>확인 필요</span>}>적용 제외: 대상 없음</InfoTip>,
+  );
+  expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-describedby="status-reason"[^>]*><span>확인 필요<\/span><\/button>/);
+  expect(html).not.toContain("aria-label=");
+  expect(html).not.toContain("data-floating-open");
+  expect(html).toMatch(/id="status-reason" role="tooltip" hidden=""[^>]*>적용 제외: 대상 없음</);
+});
+
 it("floats the explanation out of flow, so opening it moves no other box", () => {
   const html = renderToStaticMarkup(
     <PageHeader title="사용자" info="기존 설명" actions={<button>새 사용자</button>} />,

@@ -61,6 +61,11 @@ describe("who reaches the second step", () => {
     expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(path);
   });
 
+  it("the locked address alone, without a pending sign-in, shows nothing about the lock", async () => {
+    mocks.readAuthOptions.mockResolvedValue({ ...pending, twoFactorPending: false });
+    await expect(render({ error: "locked" })).rejects.toThrow("redirect:/login?error=TwoFactorExpired");
+  });
+
   it("a pending sign-in gets the code form", async () => {
     mocks.readAuthOptions.mockResolvedValue(pending);
     const html = await render();
@@ -73,6 +78,7 @@ describe("who reaches the second step", () => {
 const matchesPattern = (pattern: string, value: string) => new RegExp(`^(?:${pattern})$`, "v").test(value);
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, "i").exec(tag)?.[1];
 const forms = (html: string) => html.match(/<form[\s\S]*?<\/form>/g) ?? [];
+const LOCKED_TITLE = "지금은 인증 앱 코드로 로그인할 수 없습니다.";
 
 describe("the authenticator code form", () => {
   it("takes exactly six digits, as text so a leading zero stays", async () => {
@@ -160,5 +166,56 @@ describe("after a wrong code", () => {
     const html = await render(params);
     expect(html).not.toMatch(/role="alert"/);
     expect(input(html, "totp")).not.toMatch(/aria-invalid/);
+    expect(html).not.toContain(LOCKED_TITLE);
+  });
+
+  it("a single wrong code does not say that codes are closed", async () => {
+    mocks.readAuthOptions.mockResolvedValue(pending);
+    expect(await render({ error: "invalid" })).not.toContain(LOCKED_TITLE);
+  });
+});
+
+describe("while authenticator codes are closed for the account", () => {
+  it("says so in one warning above the form, with the two approved paragraphs in order", async () => {
+    mocks.readAuthOptions.mockResolvedValue(pending);
+    const html = await render({ error: "locked" });
+    expect(html.match(/data-tone="warning"/g)).toHaveLength(1);
+    // A warning is a status; role alert is for errors (DESIGN.md C15).
+    expect(tag(html, /<div[^>]*data-tone="warning"[^>]*>/)).toContain('role="status"');
+    expect(html).not.toMatch(/role="alert"/);
+    const banner = html.slice(html.indexOf('data-tone="warning"'), html.indexOf("<form"));
+    expect([...banner.matchAll(/<p(?:\s[^>]*)?>([^<]*)<\/p>/g)].map((match) => match[1])).toEqual([
+      LOCKED_TITLE,
+      "이 계정에 틀린 코드가 여러 번 입력되어 잠시 막았습니다. 보통 15분 안에 풀리지만, 틀린 코드가 계속 입력되면 하루 넘게 막힐 수 있습니다. 남은 백업 코드로는 지금 로그인할 수 있습니다. 패스키를 등록했다면 「처음부터 다시 로그인」을 누른 뒤 패스키로 로그인하세요.",
+      "직접 입력하지 않았다면 다른 사람이 비밀번호를 알고 있을 수 있습니다. 로그인한 뒤 비밀번호를 바꾸세요. 바꾸면 바로 풀립니다. 로그인할 방법이 없으면 관리자에게 비밀번호 재설정을 요청하세요.",
+    ]);
+  });
+
+  it("is not reported as a wrong code", async () => {
+    mocks.readAuthOptions.mockResolvedValue(pending);
+    const html = await render({ error: "locked" });
+    expect(html).not.toContain("코드가 올바르지 않습니다.");
+    expect(input(html, "totp")).not.toMatch(/aria-invalid/);
+  });
+
+  it("the code field, where the focus starts, points to the warning", async () => {
+    mocks.readAuthOptions.mockResolvedValue(pending);
+    const html = await render({ error: "locked" });
+    const bannerId = attr(tag(html, /<div[^>]*data-tone="warning"[^>]*>/), "id");
+    expect(bannerId).toBeTruthy();
+    expect(attr(input(html, "totp"), "aria-describedby")).toBe(bannerId);
+    // Without the lock there is no warning to point to.
+    expect(input(await render(), "totp")).not.toMatch(/aria-describedby/);
+  });
+
+  it("leaves the code, the backup code and starting again usable", async () => {
+    mocks.readAuthOptions.mockResolvedValue(pending);
+    const html = await render({ error: "locked" });
+    expect(input(html, "totp")).not.toBe("");
+    expect(html).not.toMatch(/\sdisabled/);
+    expect(forms(html)).toHaveLength(2);
+    expect(forms(html)[0]).toMatch(/>인증 확인</);
+    expect(html).toMatch(/<a[^>]*href="\/login\/2fa\/backup"[^>]*>백업 코드로 인증<\/a>/);
+    expect(forms(html)[1]).toMatch(/>처음부터 다시 로그인</);
   });
 });

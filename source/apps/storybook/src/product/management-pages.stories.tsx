@@ -19,7 +19,7 @@ const pages = {
   account: { path: "/account", title: "계정" },
 } as const;
 function ManagementPage({ kind, canWrite = true }: { kind: keyof typeof pages; canWrite?: boolean }) {
-  if (kind === "nodes") return <NodeList canWrite={canWrite} unpairWarningText={null} nodes={[node, { ...node, id: "new-node", name: "신규 노드", baseUrl: "https://new-node.example.test", lastSeenAt: null, lastStatus: null, lastVersion: null }]} />;
+  if (kind === "nodes") return <NodeList canWrite={canWrite} showAddress={canWrite} unpairWarningText={null} nodes={[node, { ...node, id: "new-node", name: "신규 노드", baseUrl: "https://new-node.example.test", lastSeenAt: null, lastStatus: null, lastVersion: null }]} />;
   if (kind === "node") return <NodeOverview id={node.id} result={{ node, canManage: canWrite, ok: true,
     data: { semver: APP_SEMVER, counts: { servers: 5, streams: 2, upstreams: 3 }, pending: { count: 2, hasBaseline: true }, certificates: { total: 4, expiringSoon: 1 }, nginx: { configOk: true, output: "nginx: the configuration file syntax is ok\nnginx: configuration file test is successful" } } }} />;
   if (kind === "users") return <UserList selfUserId="operator" items={[
@@ -27,7 +27,7 @@ function ManagementPage({ kind, canWrite = true }: { kind: keyof typeof pages; c
     { id: "editor", email: "editor@example.test", displayName: null, role: "editor", enabled: true, approved: true, methods: "비밀번호 · 회사 로그인", lastSeenAt: "2026-10-05T08:30:00Z", createdAt: "2026-10-01T14:10:00Z" },
     { id: "pending", email: "viewer@example.test", displayName: null, role: "viewer", enabled: true, approved: false, methods: "회사 로그인", lastSeenAt: null, createdAt: "2026-10-02T14:00:00Z" },
   ]} />;
-  return <AccountOverview account={{ email: "operator@example.test", hasPassword: true, totpEnabled: true, logins: [
+  return <AccountOverview role="editor" account={{ email: "operator@example.test", hasPassword: true, totpEnabled: true, logins: [
     { providerId: "company", name: "회사 로그인", linkedAt: "2026-10-01T05:00:00Z" },
   ] }} />;
 }

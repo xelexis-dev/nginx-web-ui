@@ -30,6 +30,14 @@ export function renderGeneric(event: NotificationEvent, ctx: RenderContext = {})
   return { body: JSON.stringify(buildGenericPayload(event, ctx)), contentType: JSON_CONTENT_TYPE };
 }
 
+/** 남은 날이 0이면 이미 만료된 것이다. 그때는 날을 세지 않는다. 남은 날이 없는 사건은 만료일로 판단한다. */
+function hasEnded(event: NotificationEvent): boolean {
+  const days = event.data?.daysLeft;
+  if (typeof days === "number") return days <= 0;
+  const end = event.data?.expiresAt;
+  return typeof end === "string" && Date.parse(end) <= event.occurredAt.getTime();
+}
+
 // ---------------------------------------------------------------- discord
 
 /** severity → embed 색. 앱의 상태 색과 같은 계열로 맞춘다. */
@@ -63,7 +71,7 @@ function discordFields(event: NotificationEvent): DiscordField[] {
   if (domains.length > 0) {
     fields.push({ name: "도메인", value: clip(domains.join("\n"), FIELD_VALUE_MAX) });
   }
-  if (typeof data.daysLeft === "number") {
+  if (typeof data.daysLeft === "number" && !hasEnded(event)) {
     fields.push({ name: "남은 기간", value: `${data.daysLeft}일`, inline: true });
   }
   if (typeof data.expiresAt === "string" && data.expiresAt) {
@@ -82,7 +90,8 @@ export function renderDiscord(event: NotificationEvent, ctx: RenderContext = {})
 
   const embed: Record<string, unknown> = {
     title: clip(event.title, TITLE_MAX),
-    color: DISCORD_COLOR[event.severity] ?? DISCORD_COLOR.info,
+    // 만료된 뒤에는 메일처럼 빨간색이다. severity 값은 바꾸지 않는다.
+    color: hasEnded(event) ? DISCORD_COLOR.error : (DISCORD_COLOR[event.severity] ?? DISCORD_COLOR.info),
     timestamp: payload.occurredAt,
     footer: { text: `nginx-web-ui · ${event.event}` },
   };
@@ -128,7 +137,7 @@ function doorayDetailLines(event: NotificationEvent): string[] {
   const domains = Array.isArray(data.domains) ? data.domains : [];
   return [
     domains.length > 0 ? `도메인: ${domains.join(", ")}` : null,
-    typeof data.daysLeft === "number" ? `남은 기간: ${data.daysLeft}일` : null,
+    typeof data.daysLeft === "number" && !hasEnded(event) ? `남은 기간: ${data.daysLeft}일` : null,
     typeof data.expiresAt === "string" && data.expiresAt ? `만료: ${data.expiresAt}` : null,
     data.staging === true ? `구분: STAGING (테스트 발급)` : null,
   ].filter((line): line is string => line !== null);
@@ -142,7 +151,7 @@ export function renderDooray(event: NotificationEvent, ctx: RenderContext = {}):
   const attachment: Record<string, unknown> = {
     // 요약 줄이 곧 링크가 되도록 title 에 메시지를 둔다. 메시지가 없는 사건은 제목으로 대신한다.
     title: clip(payload.message || event.title, DOORAY_TITLE_MAX),
-    color: DOORAY_COLOR[event.severity] ?? DOORAY_COLOR.info,
+    color: hasEnded(event) ? DOORAY_COLOR.error : (DOORAY_COLOR[event.severity] ?? DOORAY_COLOR.info),
   };
   if (url) attachment.titleLink = url;
 

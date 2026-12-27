@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { installationTimeZone } from "@/lib/time-zone";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
@@ -6,6 +7,7 @@ import { CertificateDetail } from "@/components/certificates/certificate-detail"
 import { CertificateDetailActions } from "@/components/certificates/certificate-detail-actions";
 import { DnsChallengePanel } from "@/components/certificates/dns-challenge-panel";
 import {
+  renewalButtonLabel,
   dnsCheckStopped,
   stoppedDnsNames,
   readAcmeAccount,
@@ -27,6 +29,7 @@ import {
   type DnsChallengeRecordView,
 } from "@/components/certificates/certificate-vm";
 import { loadNodePageAll } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 인증서 상세. 화면 본문은
 // components/certificates/certificate-detail.tsx — 로컬 상세와 같은 컴포넌트다.
@@ -85,7 +88,11 @@ interface NodeCertificateResponse {
  * `orderBy asc(serverName)` 로 읽는 것과 같은 순서라 여기서 다시 정렬하지 않는다.
  */
 interface NodeServersResponse {
-  servers: { id: string; serverName: string; listen: number; certificateId: string | null }[];
+  servers: { id: string; serverName: string; certificateId: string | null; config: unknown }[];
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/certificates/[cid]", "인증서", props);
 }
 
 export default async function NodeCertificateDetailPage({
@@ -99,7 +106,8 @@ export default async function NodeCertificateDetailPage({
    */
   searchParams: Promise<{ uncovered?: string }>;
 }) {
-  const { id, cid } = await params;
+  const { id, cid: segment } = await params;
+  const cid = routeParam(segment);
   const basePath = `/nodes/${id}/certificates`;
   const uncovered = (await searchParams).uncovered?.split(",").filter(Boolean) ?? [];
 
@@ -115,7 +123,7 @@ export default async function NodeCertificateDetailPage({
     subjects: { certificate: "그 인증서를", servers: "서버 목록을" },
     // 「다시 시도」는 이 화면, 「목록으로 돌아가기」는 목록이다. 이 항목이
     // 사라져서 카드가 뜬 것이므로 되돌려 보내면 같은 카드가 다시 뜬다.
-    retryHref: `${basePath}/${cid}`,
+    retryHref: `${basePath}/${encodeURIComponent(cid)}`,
     listHref: basePath,
     toViewModel: (raw) => {
       const { certificate } = raw.certificate as NodeCertificateResponse;
@@ -162,8 +170,8 @@ export default async function NodeCertificateDetailPage({
           certificate.dnsRecords,
           readNullableText(certificate.dnsSubmittedAt, "dnsSubmittedAt"),
         ),
-        // `toLinkedServer` 가 표의 두 셀(`serverName`·`listen`)을 원소 깊이로
-        // 읽는다 — 로컬 상세와 같은 함수다.
+        // `toLinkedServer` 가 표의 두 셀(`serverName`·`config.tlsPort`)을 원소
+        // 깊이로 읽는다.
         linkedServers: servers.filter((s) => s.certificateId === certificate.id).map(toLinkedServer),
       };
     },
@@ -183,10 +191,12 @@ export default async function NodeCertificateDetailPage({
   // 중단은 서버 액션이 아니라 이 중계 경로다(파일 헤더). **여기서 한 번 만들어
   // 두 컴포넌트에 같은 값을 넘긴다** — 한쪽만 로컬 경로로 두면 그 버튼이
   // 게이트웨이 자신의 발급을 끊으러 간다.
-  const cancelPath = `/api/nodes/${encodeURIComponent(id)}/certificates/${encodeURIComponent(cid)}/cancel`;
+  const cancelPath = `/api/nodes/${id}/certificates/${encodeURIComponent(cid)}/cancel`;
 
+  const renewLabel = canWrite ? renewalButtonLabel(loaded.data) : undefined;
   return (
     <CertificateDetail
+      renewLabel={renewLabel}
       data={loaded.data}
       basePath={basePath}
       // **인증서 경로에서 파생하지 않는다** — 연결된 서버 행은 노드의 리버스
@@ -217,18 +227,17 @@ export default async function NodeCertificateDetailPage({
             targetName={loaded.data.alias ?? loaded.data.domains.primary ?? "인증서"}
             id={cid}
             cancelPath={cancelPath}
-            editHref={`${basePath}/${cid}/edit`}
+            editHref={`${basePath}/${encodeURIComponent(cid)}/edit`}
             // **노드 경로여야 한다.** 로컬 경로를 넘기면 노드의 수동 인증서를
             // 고치러 갔다가 게이트웨이 **자신의** 인증서를 열게 된다 — 같은 id
             // 가 양쪽에 있을 리 없어 대개 404 지만, 있으면 남의 인증서를 덮는다.
-            replaceHref={`${basePath}/${cid}/replace`}
+            replaceHref={`${basePath}/${encodeURIComponent(cid)}/replace`}
             status={loaded.data.status}
             linkedCount={loaded.data.linkedServers.length}
             source={loaded.data.source}
             challengeType={loaded.data.challengeType}
             dnsCheckStopReason={loaded.data.dnsCheckStopped ? loaded.data.lastError : null}
-            dnsAutomated={loaded.data.dnsProvider === "cloudflare"}
-            dnsOrderInFlight={!!loaded.data.dnsOrder}
+            renewLabel={renewLabel}
             dnsVerifying={loaded.data.dnsOrder?.phase === "verifying"}
             retryAction={{ id: "node.retryNodeCertificate", args: [id] }}
             renewAction={{ id: "node.renewNodeCertificate", args: [id] }}

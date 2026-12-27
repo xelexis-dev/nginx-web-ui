@@ -1,9 +1,10 @@
+import type { Role } from "@repo/contracts";
 import { PROXY_RESOURCES, type NavCategory } from "../../../(app)/nav-links";
 
 /** Existing node sections; the proxy resources share the local resource list. */
-export function nodeNavCategories(nodeId: string): NavCategory[] {
+export function nodeNavCategories(nodeId: string, role: Role): NavCategory[] {
   const base = `/nodes/${nodeId}`;
-  return [
+  const categories: NavCategory[] = [
     {
       id: "overview",
       label: "개요",
@@ -33,7 +34,10 @@ export function nodeNavCategories(nodeId: string): NavCategory[] {
     {
       id: "settings",
       label: "설정",
-      items: [{ href: `${base}/edit`, label: "연결 설정" }],
+      items: [{ href: `${base}/edit`, label: "연결 설정", adminOnly: true }],
     },
   ];
+  return categories
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.adminOnly || role === "admin") }))
+    .filter((group) => group.items.length);
 }

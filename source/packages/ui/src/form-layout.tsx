@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { FormBarFooter } from "./form-bar-footer";
 import { Icon } from "./icon";
 import { InfoTip } from "./info-tip";
 import styles from "./form-layout.module.css";
@@ -175,10 +176,10 @@ export interface FormBarProps {
 }
 export function FormBar({ note, children }: FormBarProps) {
   return (
-    <footer className={styles.formBar}>
+    <FormBarFooter>
       {note ? <div className={styles.formNote}>{note}</div> : null}
       <div className={styles.formActions}>{children}</div>
-    </footer>
+    </FormBarFooter>
   );
 }
 

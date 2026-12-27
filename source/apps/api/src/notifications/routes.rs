@@ -37,7 +37,8 @@ async fn feed(
         TwoFactorGate::Enforce, crate::auth::principal::Use::SessionOrToken)
     .await?;
     let client = state.db.get().await.map_err(|_| db_unavailable())?;
-    let rows=client.query("SELECT id,type,severity::text,title,body,link,created_at FROM notifications ORDER BY created_at DESC,id DESC LIMIT 20",&[]).await.map_err(|_|db_unavailable())?;
+    // The notice of a deleted certificate stays readable, but its link would lead nowhere.
+    let rows=client.query("SELECT n.id,n.type,n.severity::text,n.title,n.body,CASE WHEN n.link LIKE '/certificates/%' AND NOT EXISTS(SELECT 1 FROM certificates c WHERE c.id=substr(n.link,length('/certificates/')+1)) THEN NULL ELSE n.link END AS link,n.created_at FROM notifications n ORDER BY n.created_at DESC,n.id DESC LIMIT 20",&[]).await.map_err(|_|db_unavailable())?;
     let count:i64=client.query_one("SELECT count(*) FROM notifications WHERE created_at>coalesce((SELECT notifications_seen_at FROM users WHERE id=$1),'-infinity'::timestamptz)",&[&session.user_id]).await.map_err(|_|db_unavailable())?.get(0);
     let items:Vec<Value>=rows.iter().map(|r|json!({"id":r.get::<_,String>("id"),"type":r.get::<_,String>("type"),"severity":r.get::<_,String>("severity"),"title":r.get::<_,String>("title"),"body":r.get::<_,Option<String>>("body"),"link":r.get::<_,Option<String>>("link"),"createdAt":r.get::<_,DateTime<Utc>>("created_at").to_rfc3339_opts(chrono::SecondsFormat::Millis,true)})).collect();
     Ok(Json(json!({"items":items,"unreadCount":count})))

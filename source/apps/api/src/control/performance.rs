@@ -188,18 +188,37 @@ pub fn is_gzip_effective(gzip: Option<&GzipConfig>, override_value: Option<bool>
     override_value.unwrap_or_else(|| gzip.is_some_and(|g| g.enabled))
 }
 
-fn explicit_buffering(list: &Value) -> Option<&str> {
+fn explicit_buffering(list: &Value, any_case: bool) -> Option<bool> {
     list.as_array()
         .into_iter()
         .flatten()
         .filter(|d| d["name"] == "proxy_buffering")
-        .filter_map(|d| d["args"][0].as_str().filter(|s| matches!(*s, "on" | "off")))
+        .filter_map(|d| {
+            let value = d["args"][0].as_str()?;
+            let is = |word: &str| value == word || (any_case && value.eq_ignore_ascii_case(word));
+            if is("on") {
+                Some(true)
+            } else if is("off") {
+                Some(false)
+            } else {
+                None
+            }
+        })
         .next_back()
 }
 
 /// Expects normalized performance objects and overrides, as in the original
-/// service contract. The renderer parses all untrusted values before this check.
+/// service contract. The caller parses all untrusted values before this check.
 pub fn validate_performance_conflicts(cfg: &Value) -> Result<()> {
+    // nginx reads on/off without regard to capitals.
+    performance_conflicts(cfg, true)
+}
+/// The check of the renderer. A row saved with `OFF` in capitals next to a cache was
+/// accepted and applied, so it is not left out of an apply now; its next save is refused.
+pub(crate) fn validate_stored_performance_conflicts(cfg: &Value) -> Result<()> {
+    performance_conflicts(cfg, false)
+}
+fn performance_conflicts(cfg: &Value, any_case: bool) -> Result<()> {
     if cfg.get("gzip").is_some_and(|v| !v.is_null() && v != false)
         && cfg["serverDirectives"]
             .as_array()
@@ -209,13 +228,13 @@ pub fn validate_performance_conflicts(cfg: &Value) -> Result<()> {
     {
         return Err("gzip 설정과 고급 디렉티브의 gzip 이 함께 있습니다. 디렉티브 탭의 고급 설정에서 gzip 줄을 지우세요.".into());
     }
-    let server_buffering = explicit_buffering(&cfg["serverDirectives"]);
+    let server_buffering = explicit_buffering(&cfg["serverDirectives"], any_case);
     let server_enabled = cfg["cache"]["enabled"].as_bool().unwrap_or(false);
     let check = |path: &str, directives: &Value, override_value: &Value| -> Result<()> {
         if override_value.as_bool().unwrap_or(server_enabled)
-            && explicit_buffering(directives).or(server_buffering) == Some("off")
+            && explicit_buffering(directives, any_case).or(server_buffering) == Some(false)
         {
-            return Err(format!("location {path}: proxy_buffering off 이면 캐시가 동작하지 않습니다. 이 경로의 캐시를 끄거나 proxy_buffering 을 지우세요.").into());
+            return Err(format!("경로 {path}: proxy_buffering off이면 캐시가 동작하지 않습니다. 이 경로의 캐시를 끄거나 proxy_buffering을 지우세요.").into());
         }
         Ok(())
     };

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import {
@@ -10,13 +11,14 @@ import {
   Card,
   FormStack,
   FormBar,
-  linkClassName,
   Banner,
   formFieldsClassName,
   buttonClassName,
 } from "@repo/ui";
 import { targetLabel } from "@repo/presentation/operations-target";
 import type { ActionState } from "../../../../(app)/nodes/types";
+import { FormErrors, focusFormErrorLink, orderedErrors } from "@/components/form-errors";
+import summary from "@/components/form-errors.module.css";
 import { useApiAction } from "@/lib/use-api-action";
 import styles from "../../../../(app)/nodes/nodes.module.css";
 
@@ -63,9 +65,9 @@ export function NodeEditForm({
     useApiAction<ActionState>({ id: "nodes.updateNode", args: [] }),
     INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
 
   const [name, setName] = useState(defaults.name);
-  const [baseUrl, setBaseUrl] = useState(defaults.baseUrl);
   const [allowInsecureTls, setAllowInsecureTls] = useState(
     defaults.allowInsecureTls,
   );
@@ -74,26 +76,27 @@ export function NodeEditForm({
     <>
       <form
         id="node-edit-form"
-        action={formAction}
+        action={formAction} onSubmit={focusError}
         ref={preserveEditForm}
+        noValidate
         className={styles.formStack}
       >
         <input type="hidden" name="id" value={id} />
 
         {state.error ? (
           <Banner tone="error" role="alert" title={state.error}>
-            {Object.entries(state.fieldErrors ?? {}).map(([field, message]) => (
+            {orderedErrors(state.fieldErrors, FIELD_IDS).map(([field, message]) => (
               <div key={field}>
                 <a
-                  className={linkClassName()}
-                  href={`#${FIELD_IDS[field] ?? "node-connection-heading"}`}
+                  className={summary.errorLink}
+                  href={`#${FIELD_IDS[field] ?? "node-connection-heading"}`} onClick={(event) => focusFormErrorLink(event, field, FIELD_IDS[field])}
                 >
                   {message}
                 </a>
               </div>
             ))}
           </Banner>
-        ) : null}
+        ) : <FormErrors errors={state.fieldErrors} targets={FIELD_IDS} />}
         <FormStack>
           {/* An error takes the hint's place, as before. */}
           <Card
@@ -120,22 +123,20 @@ export function NodeEditForm({
                 label="주소"
                 htmlFor="node-base-url"
                 hint={
-                  state.fieldErrors?.baseUrl ? undefined : /^http:\/\//i.test(baseUrl.trim()) ? (
+                  state.fieldErrors?.baseUrl ? undefined : /^http:\/\//i.test(defaults.baseUrl.trim()) ? (
                     <p className={styles.hintWarning}>
-                      평문 http입니다. 신뢰할 수 있는 경로가 아니면 https를 쓰세요.
+                      평문 http입니다. https로 바꾸려면 연결을 해제하고 새 주소로 다시 연결하세요.
                     </p>
                   ) : (
-                    "http:// 또는 https://를 포함하세요."
+                    "주소를 바꾸려면 연결을 해제하고 새 주소로 다시 연결하세요."
                   )
                 }
                 error={state.fieldErrors?.baseUrl}
               >
                 <TextInput
                   name="baseUrl"
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  placeholder="https://node.example.com"
-                  required
+                  value={defaults.baseUrl}
+                  readOnly
                 />
               </Field>
 

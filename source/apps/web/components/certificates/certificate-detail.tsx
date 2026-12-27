@@ -14,14 +14,21 @@ import {
 } from "@repo/ui";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import type { RestoreHold } from "./restore-hold-actions";
 import { RestoreHoldNotice } from "./restore-hold-notice";
-import { holdKind, holdStep } from "./restore-hold-labels";
+import { holdKind, holdStep, type HoldView } from "./restore-hold-labels";
+import { StopRefusalScope } from "./cancel-button";
 import { IssuancePoller } from "./issuance-poller";
 import { IssueLogPanel } from "./issue-log-panel";
 import { Time } from "@/components/time/time";
 import {
+  afterIssueTitles,
+  afterRenewalTitles,
+  certificateValidity,
+  firstIssueLabels,
   isLiveIssuance,
+  renewalLabels,
+  replacementLabels,
+  replacementRetryTitle,
   statusLabel,
   statusTone,
   type CertificateDetailVM,
@@ -47,7 +54,8 @@ import styles from "@/app/(app)/certificates/certificates.module.css";
 
 export interface CertificateDetailProps {
   data: CertificateDetailVM;
-  restore?: { holds: RestoreHold[] };
+  /** Set while work restored from a backup is held. `review`: the reader is an admin and can clear it. */
+  restore?: { holds: HoldView[]; review: boolean };
   /** `/certificates`(로컬) 또는 `/nodes/<id>/certificates`(노드) — 「← 인증서 목록」. */
   basePath: string;
   /**
@@ -80,6 +88,7 @@ export interface CertificateDetailProps {
    * 필수로 만든 것과 같은 계열).
    */
   actions: ReactNode;
+  renewLabel?: string;
 }
 
 export function CertificateDetail({
@@ -89,20 +98,35 @@ export function CertificateDetail({
   uncovered,
   dnsPanel,
   actions,
+  renewLabel,
   restore,
 }: CertificateDetailProps) {
   const heldIssue = restore && data.status !== "issued";
   const live = !restore && isLiveIssuance(data);
   const phase = restore ? null : data.dnsOrder?.phase ?? null;
+  // A first issue has no certificate to show beside its stop, so the one badge says it.
+  const stopping = !restore && data.status !== "issued" && data.renewalPhase === "stopping";
+  // A failed first issue keeps its status beside its cleanup.
+  const renewal = restore || stopping || (data.status !== "issued" && data.status !== "failed") ? undefined : data.renewalPhase;
   const account = data.source === "acme" ? data.acmeAccount : null;
   const manualRenewalStopped = data.dnsCheckStopped && data.status === "issued";
+  const now = Date.now();
+  const validity = certificateValidity(data, now);
+  const expired = validity?.state === "ended";
+  const statusText = validity?.label ?? (stopping ? firstIssueLabels.stopping : statusLabel(data.status));
+  const badge = <StatusBadge tone={validity?.tone ?? (stopping ? "info" : statusTone(data.status))}>
+    {`${statusText}${data.staging ? " · STAGING" : ""}${!renewal && !stopping && phase === "verifying" ? " · TXT 확인·검증 중" : ""}`}
+  </StatusBadge>;
   // A-27: while servers use it, 「삭제」 is hidden (CertificateDetailActions) and this fact says why.
   // Same condition as the actions' delete form: a write path, and not a held issued certificate.
   const deleteBlocked = actions != null && data.linkedServers.length > 0 && !(restore && data.status === "issued");
 
-  return (
+  const page = (
     <section className={layout.page}>
-      {live ? <IssuancePoller /> : null}
+      {live ? <IssuancePoller
+        delay={renewal === "retrying" ? 30_000 : 2_000}
+        slowAfter={renewal === "cleaning" ? 60_000 : undefined}
+      /> : null}
       <PageHeader
         title={data.alias ?? data.domains.primary ?? "인증서"}
         description={data.alias ? data.domains.primary : undefined}
@@ -110,13 +134,14 @@ export function CertificateDetail({
           heldIssue
             ? <StatusBadge tone="warning">보류 · 복원 후 확인</StatusBadge>
             : <>
-                <StatusBadge tone={statusTone(data.status)}>{`${statusLabel(data.status)}${data.staging ? " · STAGING" : ""}${phase === "verifying" ? " · TXT 확인·검증 중" : ""}`}</StatusBadge>
+                {renewal ? <span className={styles.renewalStatus}>
+                  {badge}
+                  <StatusBadge tone={renewal === "awaiting-txt" ? "warning" : "info"}>{(data.source === "manual" ? replacementLabels : data.firstIssue ? firstIssueLabels : renewalLabels)[renewal]}</StatusBadge>
+                </span> : badge}
                 {restore && <StatusBadge tone="warning" size="sm" dot={false}>{restore.holds.every((hold) => hold.step === "cleanup") ? "정리 보류" : "갱신 보류"}</StatusBadge>}
               </>
         }
-        actions={
-          actions ? <div className={styles.headerActions}>{actions}</div> : null
-        }
+        actions={actions}
         eyebrow={
           <Link href={basePath} className={linkClassName({ variant: "back" })}>
             <Icon name="arrowLeft" size={14} />
@@ -126,6 +151,11 @@ export function CertificateDetail({
       />
 
       {restore && <RestoreHoldNotice data={data} {...restore} />}
+
+      {expired ? <Banner tone="error" title={data.source === "manual"
+        ? (actions != null ? "만료된 인증서입니다. 새 인증서로 교체하세요." : "만료된 인증서입니다.")
+        : renewLabel ? `만료된 인증서입니다. 「${renewLabel}」을 누르세요.` : "만료된 인증서입니다."} />
+        : validity?.state === "early" && data.issuedAt ? <Banner tone="warning" title={<><Time value={data.issuedAt} precision="minutes" />부터 유효한 인증서입니다.</>} /> : null}
 
       {uncovered.length > 0 ? (
         <Banner tone="warning" title="교체 완료 — 커버리지 경고">새 인증서가 연결 서버의 다음 이름을 포함하지 않습니다: {uncovered.join(", ")}</Banner>
@@ -182,6 +212,14 @@ export function CertificateDetail({
           />
         </Surface>
 
+        {!restore && data.txtCleanupFailing ? (
+          <Banner tone="warning" title="Cloudflare의 TXT 레코드를 아직 지우지 못했습니다">
+            30초마다 다시 시도합니다. Cloudflare가 응답하지 않으면 하루쯤 걸릴 수 있습니다. 바로 발급하려면 새 인증서를 HTTP-01이나 수동 TXT로 만드세요.
+          </Banner>
+        ) : null}
+        {!restore && data.source === "manual" && data.afterIssue === "apply" ? (
+          <Banner tone="warning" title={replacementRetryTitle} output={data.lastError ?? undefined} />
+        ) : null}
         {!restore && data.source === "acme" && data.lastError ? (
           data.dnsCheckStopped ? (
             <Banner
@@ -201,7 +239,11 @@ export function CertificateDetail({
                 <p>공개 DNS와 다르게 답하는 환경이면 「DNS 확인 없이 {manualRenewalStopped ? "갱신" : "다시 발급"}」을 쓰세요.</p>
               </div>
             </Banner>
-          ) : <Banner tone="error" title="마지막 발급/갱신 실패" output={data.lastError} />
+          ) : <Banner tone={data.afterIssue ? "warning" : "error"} title={data.afterIssue ? (data.afterIssueMode === "renew" ? afterRenewalTitles : afterIssueTitles)[data.afterIssue] : "마지막 발급/갱신 실패"} output={data.lastError}>
+            {data.afterIssue === "not-applied" && data.afterIssueMode === "renew"
+              ? `자동으로 다시 적용하지 않아 nginx가 이전 인증서를 계속 쓸 수 있습니다.${renewLabel ? ` 「${renewLabel}」을 누르면 다시 시도합니다.` : ""}`
+              : undefined}
+          </Banner>
         ) : null}
 
         {!restore && dnsPanel}
@@ -217,8 +259,8 @@ export function CertificateDetail({
           <Table label="연결된 서버">
             <thead>
               <tr>
-                <Th>server_name</Th>
-                <Th align="end">listen</Th>
+                <Th>서버</Th>
+                <Th align="end">포트</Th>
               </tr>
             </thead>
             <tbody>
@@ -234,12 +276,12 @@ export function CertificateDetail({
               {data.linkedServers.map((s) => (
                 <Tr key={s.id}>
                   <Td cell="primary">
-                    <Link href={`${serverBasePath}/${s.id}`}>
+                    <Link href={`${serverBasePath}/${encodeURIComponent(s.id)}`}>
                       {s.serverName}
                     </Link>
                   </Td>
-                  <Td numeric label="listen">
-                    {s.listen}
+                  <Td numeric label="포트">
+                    {s.tlsPort}
                   </Td>
                 </Tr>
               ))}
@@ -252,4 +294,6 @@ export function CertificateDetail({
       </div>
     </section>
   );
+  // Around both places with a stop button, the header's actions and the TXT panel.
+  return <StopRefusalScope>{page}</StopRefusalScope>;
 }

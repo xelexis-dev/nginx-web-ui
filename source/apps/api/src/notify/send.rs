@@ -195,13 +195,28 @@ fn retryable(status: Option<u16>) -> bool {
 }
 
 pub async fn send_webhook(client: &HttpClient, request: &WebhookRequest, options: &SendOptions) -> WebhookSendResult {
+    let Ok(result) = send_webhook_checked(client, request, options, || async {
+        Ok::<_, std::convert::Infallible>(())
+    }).await;
+    result
+}
+
+pub(crate) async fn send_webhook_checked<E, F>(
+    client: &HttpClient,
+    request: &WebhookRequest,
+    options: &SendOptions,
+    before_retry: impl Fn() -> F + Send,
+) -> Result<WebhookSendResult, E>
+where
+    F: Future<Output = Result<(), E>> + Send,
+{
     let url=match super::parse_webhook_url(&request.url) {
         Ok(url)=>url,
-        Err(error)=>return WebhookSendResult { ok:false,status:None,attempts:0,error:Some(error),response_snippet:None },
+        Err(error)=>return Ok(WebhookSendResult { ok:false,status:None,attempts:0,error:Some(error),response_snippet:None }),
     };
     let client=match client.for_url(&url) {
         Ok(client)=>client,
-        Err(_)=>return WebhookSendResult {ok:false,status:None,attempts:0,error:Some("URL 형식이 올바르지 않습니다.".into()),response_snippet:None},
+        Err(_)=>return Ok(WebhookSendResult {ok:false,status:None,attempts:0,error:Some("Webhook 주소의 형식이 올바르지 않습니다.".into()),response_snippet:None}),
     };
     let max_attempts = options.attempts.max(1);
     let secrets = secrets_of(request);
@@ -209,13 +224,14 @@ pub async fn send_webhook(client: &HttpClient, request: &WebhookRequest, options
     loop {
         let last = attempt_once(client, request, options.timeout, &secrets).await;
         if last.error.is_none() {
-            return WebhookSendResult { ok: true, status: last.status, attempts: attempt, error: None, response_snippet: last.snippet };
+            return Ok(WebhookSendResult { ok: true, status: last.status, attempts: attempt, error: None, response_snippet: last.snippet });
         }
         if attempt >= max_attempts || !retryable(last.status) {
-            return WebhookSendResult { ok: false, status: last.status, attempts: attempt, error: last.error, response_snippet: last.snippet };
+            return Ok(WebhookSendResult { ok: false, status: last.status, attempts: attempt, error: last.error, response_snippet: last.snippet });
         }
         let wait = options.backoff.get((attempt - 1) as usize).or(options.backoff.last()).copied().unwrap_or_default();
         tokio::time::sleep(wait).await;
+        before_retry().await?;
         attempt += 1;
     }
 }

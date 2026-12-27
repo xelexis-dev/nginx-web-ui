@@ -1,8 +1,9 @@
 "use client";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { Card, CardFoot, FormStack } from "@repo/ui";
 import adminStyles from "@/app/admin/admin-pages.module.css";
 import resourceStyles from "@/components/resource-layout.module.css";
-import { FormErrors } from "@/components/form-errors";
+import { FormErrors, formError } from "@/components/form-errors";
 import { useActionState, useState } from "react";
 import {
   Banner,
@@ -31,10 +32,11 @@ export function BaseUrlForm({ defaultValue }: { defaultValue: string }) {
     }),
     INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
   const [value, setValue] = useState(defaultValue);
 
   return (
-    <form className={resourceStyles.form} action={action}>
+    <form className={resourceStyles.form} action={action} onSubmit={focusError}>
       <FormErrors errors={state.fieldErrors} />
       <FormStack>
         <Card
@@ -69,10 +71,10 @@ export function BaseUrlForm({ defaultValue }: { defaultValue: string }) {
               </Field>
             </div>
 
-            {state.error ? (
+            {formError(state) ? (
               <Banner
                 tone={"error"}
-                title={<>저장 실패 — {state.error}</>}
+                title={<>저장 실패: {state.error}</>}
                 role="alert"
               ></Banner>
             ) : null}

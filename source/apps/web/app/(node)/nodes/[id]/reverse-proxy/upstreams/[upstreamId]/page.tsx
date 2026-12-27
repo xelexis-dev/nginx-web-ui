@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
@@ -7,6 +8,7 @@ import {
   type UpstreamDetailVM,
 } from "@/components/upstreams/upstream-detail";
 import { loadNodePage } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 upstream 상세. `GET /api/v1/upstreams/:id` 하나로 그린다
 // (app/api/v1/upstreams/[id]/route.ts 가 정본). 화면 본문은
@@ -30,12 +32,17 @@ interface NodeUpstreamDetailResponse extends TargetNoticeData {
   };
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy/upstreams/[upstreamId]", "Upstream", props);
+}
+
 export default async function NodeUpstreamDetailPage({
   params,
 }: {
   params: Promise<{ id: string; upstreamId: string }>;
 }) {
-  const { id, upstreamId } = await params;
+  const { id, upstreamId: segment } = await params;
+  const upstreamId = routeParam(segment);
   const basePath = `/nodes/${id}/reverse-proxy/upstreams`;
 
   const loaded = await loadNodePage<UpstreamDetailVM>({
@@ -44,7 +51,7 @@ export default async function NodeUpstreamDetailPage({
     path: `/api/v1/upstreams/${encodeURIComponent(upstreamId)}`,
     // 「다시 시도」는 이 화면, 「목록으로 돌아가기」는 목록이다. 이 항목이
     // 사라져서 카드가 뜬 것이므로 되돌려 보내면 같은 카드가 다시 뜬다.
-    retryHref: `${basePath}/${upstreamId}`,
+    retryHref: `${basePath}/${encodeURIComponent(upstreamId)}`,
     listHref: basePath,
     toViewModel: (raw) => {
       const detail = raw as NodeUpstreamDetailResponse;

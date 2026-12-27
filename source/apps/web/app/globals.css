@@ -17,6 +17,8 @@
   body {
     font-size: var(--fs-md);
     line-height: var(--lh-md);
+    word-break: keep-all;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -67,6 +69,15 @@
   samp,
   pre {
     font-family: var(--font);
+  }
+
+  code,
+  kbd,
+  samp,
+  pre,
+  [data-rendered-code] {
+    word-break: normal;
+    overflow-wrap: normal;
   }
 
   code:not(pre code, [data-rendered-code] code) {

@@ -22,3 +22,17 @@ it("shows the setup Host policy's 403 message as an alert without redirecting", 
   expect(html).toContain(message);
   expect(mocks.action).toHaveBeenCalledWith({ id: "setup.createFirstAdmin", args: [] });
 });
+
+it("tells the password rule before the first try", () => {
+  mocks.state = { ok: false };
+  const html = renderToStaticMarkup(<SetupForm />);
+  expect(html).toMatch(/id="password-hint"[^>]*>8자 이상, 영문·숫자 포함</);
+  expect(html.match(/8자 이상, 영문·숫자 포함/g)).toHaveLength(1);
+});
+
+it("leaves a wrong field to its own message", () => {
+  mocks.state = { ok: false, error: "입력값이 올바르지 않습니다.", fieldErrors: { email: "이메일 형식이 올바르지 않습니다." } };
+  const html = renderToStaticMarkup(<SetupForm />);
+  expect(html).toContain("이메일 형식이 올바르지 않습니다.");
+  expect(html).not.toContain("입력값이 올바르지 않습니다.");
+});

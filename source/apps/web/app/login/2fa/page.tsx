@@ -8,6 +8,8 @@ import { TwoFactorScreen } from "@/components/auth/two-factor-screen";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "2단계 인증" };
+
 export default async function TwoFactorPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   let options;
   try {
@@ -24,5 +26,5 @@ export default async function TwoFactorPage({ searchParams }: { searchParams: Pr
   if (!options.twoFactorPending) redirect("/login?error=TwoFactorExpired");
 
   const { error } = await searchParams;
-  return <TwoFactorScreen state={error === "invalid" ? "error" : "default"} />;
+  return <TwoFactorScreen state={error === "invalid" ? "error" : error === "locked" ? "locked" : "default"} />;
 }

@@ -3,6 +3,8 @@
 import { startVisibleInterval } from "@/lib/visible-interval";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { notificationLink, notificationLinkLabel } from "@/lib/notification-presentation";
+import { useShellAdmin } from "../operations/shell-role";
 import { useToast } from "./toast-provider";
 import { NotificationBellView, type NotificationItem } from "./notification-bell-view";
 
@@ -14,29 +16,31 @@ export function NotificationBell() {
   const seenIds = useRef<Set<string> | null>(null); // null=최초 로드 전(토스트 안 함)
   const router = useRouter();
   const { toast } = useToast();
+  const admin = useShellAdmin();
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/ui/v1/notifications", { cache: "no-store" });
       if (!res.ok) return;
       const data: { items: NotificationItem[]; unreadCount: number } = await res.json();
-      setItems(data.items);
+      const items = data.items.map((it) => ({ ...it, link: notificationLink(it.link, admin) }));
+      setItems(items);
       setUnread(data.unreadCount);
       if (seenIds.current === null) {
-        seenIds.current = new Set(data.items.map((i) => i.id)); // 최초: 토스트 없이 기준선
+        seenIds.current = new Set(items.map((i) => i.id)); // 최초: 토스트 없이 기준선
       } else {
         // 오래된→새 순으로 새 항목만 토스트
-        for (const it of [...data.items].reverse()) {
+        for (const it of [...items].reverse()) {
           if (!seenIds.current.has(it.id)) {
             seenIds.current.add(it.id);
-            toast({ severity: it.severity, title: it.title, body: it.body, link: it.link });
+            toast({ severity: it.severity, title: it.title, body: it.body, link: it.link, linkLabel: notificationLinkLabel(it.link) });
           }
         }
       }
     } catch {
       // 폴 실패는 조용히 무시(다음 주기 재시도)
     }
-  }, [toast]);
+  }, [toast, admin]);
 
   useEffect(() => {
     void load();

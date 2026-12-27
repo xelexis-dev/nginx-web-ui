@@ -81,8 +81,10 @@ export function useProxyFormGuard(form: RefObject<HTMLFormElement | null>, pendi
     return snapshot(new FormData(form.current)) !== baseline.current;
   }), [form]);
   return {
-    begin(data: FormData) {
+    /** Whether the submitted form differs from the one that was opened. */
+    begin(data: FormData): boolean {
       dirty.current = snapshot(data) !== baseline.current;
+      return dirty.current;
     },
     finish(ok: boolean) {
       saved.current = ok;

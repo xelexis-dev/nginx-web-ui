@@ -1,5 +1,5 @@
 //! Authenticated apply/history commands and read-only history presentation.
-use super::{model::{ApplyResult,RollbackKind},pending,rendered_diff};
+use super::{model::{ApplyResult,NotStarted,RollbackKind,RollbackResult},pending,rendered_diff};
 use crate::{
     auth::{
         principal::{
@@ -7,7 +7,7 @@ use crate::{
         },
         rbac::Action,
     },
-    contracts::FormResult,
+    contracts::{Actor, FormResult},
     error::ApiError,
     http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
@@ -44,6 +44,7 @@ fn internal(error: anyhow::Error) -> ApiError {
 fn publisher_error(error: anyhow::Error) -> ApiError {
     use crate::publisher_client::ClientError;
     match error.downcast_ref::<ClientError>() {
+        Some(ClientError::Busy) => ApiError::config_busy(error.to_string()),
         Some(ClientError::Unavailable { .. }) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "publisher_unavailable", "설정 적용 서비스가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요."),
         Some(ClientError::Unconfirmed { .. }) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "apply_unconfirmed", "설정 적용 결과를 아직 확인하지 못했습니다. 적용 기록에서 결과를 확인한 뒤 필요하면 다시 시도하세요."),
         _ => internal(error),
@@ -78,7 +79,33 @@ async fn node_status(
         json!({"semver":state.config.version,"counts":{"servers":counts.0,"streams":counts.1,"upstreams":counts.2},"certificates":{"total":counts.3,"expiringSoon":counts.4},"pending":{"count":pending.count,"hasBaseline":pending.has_baseline},"nginx":nginx}),
     ))
 }
+/// 「적용」, also after a save and for a gateway. Every way to it is here.
+async fn apply_saved(state: &AppState, actor: &Actor, label: Option<&str>) -> Result<ApplyResult, ApiError> {
+    let result = crate::publisher_client::apply_saved(state, actor, label).await.map_err(publisher_error)?;
+    nginx_answered(state, &result).await;
+    Ok(result)
+}
+/// A rollback from the page or for a gateway.
+async fn rollback_snapshot(state: &AppState, id: &str, actor: &Actor) -> Result<RollbackResult, ApiError> {
+    let result = crate::publisher_client::rollback_snapshot(state, id, actor).await.map_err(publisher_error)?;
+    nginx_answered(state, &result.result).await;
+    Ok(result)
+}
+/// nginx that took this configuration may take a certificate it refused before. That never changes
+/// the answer of the apply.
+async fn nginx_answered(state: &AppState, result: &ApplyResult) {
+    if !result.ok {
+        return;
+    }
+    if let Err(error) = crate::certificates::jobs::retry_refused(state, true).await {
+        eprintln!("[nginx-operation] refused certificate deployments keep their time: {error:#}");
+    }
+}
 fn applied_response(result: ApplyResult) -> Result<Json<Value>, ApiError> {
+    // For the gateway this is the same as waiting behind another apply: nothing was applied, send it again.
+    if result.not_started == Some(NotStarted::Timeout) {
+        return Err(ApiError::config_busy(result.output));
+    }
     if !result.ok {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -112,11 +139,8 @@ async fn node_apply(
     let caller = require_gateway(&state, request.headers(), &ctx, &[Action::NginxReload]).await?;
     let actor = caller.actor(&ctx);
     let label = format!("apply via {}", actor.label.as_deref().unwrap_or("null"));
-    applied_response(
-        crate::publisher_client::apply_saved(&state, &actor, Some(&label))
-            .await
-            .map_err(publisher_error)?,
-    )
+    let result = apply_saved(&state, &actor, Some(&label)).await?;
+    applied_response(result)
 }
 fn iso(time: chrono::DateTime<chrono::Utc>) -> String {
     time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -170,9 +194,7 @@ async fn node_rollback(
         &[Action::ConfigWrite, Action::NginxReload],
     )
     .await?;
-    let result = crate::publisher_client::rollback_snapshot(&state, &id, &caller.actor(&ctx))
-        .await
-        .map_err(publisher_error)?;
+    let result = rollback_snapshot(&state, &id, &caller.actor(&ctx)).await?;
     if matches!(result.kind, Some(RollbackKind::NotFound)) {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
@@ -219,11 +241,7 @@ async fn form(
             if !input.args.is_empty() {
                 return Err(form_arity_error(invalid(), &command, &[0], detailed));
             }
-            json!(
-                crate::publisher_client::apply_saved(&state, &session.actor(&ctx), None)
-                    .await
-                    .map_err(publisher_error)?
-            )
+            json!(apply_saved(&state, &session.actor(&ctx), None).await?)
         }
         "history.rollback" => {
             if input.args.len() != 1 {
@@ -232,11 +250,7 @@ async fn form(
             if input.args[0].is_empty() {
                 return Err(if detailed { invalid().with_field("_apiArgs[0]", "스냅샷 ID를 입력하세요.") } else { invalid() });
             }
-            json!(
-                crate::publisher_client::rollback_snapshot(&state, &input.args[0], &session.actor(&ctx))
-                    .await
-                    .map_err(publisher_error)?
-            )
+            json!(rollback_snapshot(&state, &input.args[0], &session.actor(&ctx)).await?)
         }
         _ => return Err(ApiError::not_found()),
     };
@@ -333,6 +347,16 @@ pub(crate) mod publisher_caller_tests {
     use crate::publisher_client::ClientError;
 
     #[test]
+    fn publisher_admission_timeout_is_a_config_busy_503() {
+        use axum::{http::header, response::IntoResponse};
+        let error = publisher_error(ClientError::Busy.into());
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "config_busy");
+        assert_eq!(error.message, "설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.");
+        assert_eq!(error.into_response().headers()[header::RETRY_AFTER], "1");
+    }
+
+    #[test]
     fn publisher_unavailable_is_a_retryable_503() {
         let result=publisher_error(anyhow::Error::new(ClientError::Unavailable {detail:"fixture connection refused".into()}));
         assert_eq!(result.status,StatusCode::SERVICE_UNAVAILABLE);
@@ -391,6 +415,11 @@ pub(crate) mod publisher_caller_tests {
         Fixture{_root:root,state,db}
     }
     async fn send(f:&Fixture,path:&str,args:&[&str])->(u16,Value) {
+        let response = route_response(f, path, args).await;
+        let status=response.status().as_u16();let bytes=axum::body::to_bytes(response.into_body(),65536).await.unwrap();
+        (status,serde_json::from_slice(&bytes).unwrap())
+    }
+    async fn route_response(f:&Fixture,path:&str,args:&[&str])->axum::response::Response {
         use axum::body::Body;
         use tower::ServiceExt;
         let is_form=path.starts_with("/api/ui/");
@@ -406,12 +435,10 @@ pub(crate) mod publisher_caller_tests {
         };
         let context=RequestContext{ip:Some("198.51.100.42".into()),external_origin:"http://caller.example.test".into(),secure:false,origin_configured:false,protected_ui_route:false};
         let app=router().with_state(f.state.clone()).layer(Extension(context));
-        let response=tokio::time::timeout(Duration::from_secs(5),app.oneshot(request.body(Body::from(body)).unwrap())).await.unwrap().unwrap();
-        let status=response.status().as_u16();let bytes=axum::body::to_bytes(response.into_body(),65536).await.unwrap();
-        (status,serde_json::from_slice(&bytes).unwrap())
+        tokio::time::timeout(Duration::from_secs(5),app.oneshot(request.body(Body::from(body)).unwrap())).await.unwrap().unwrap()
     }
     fn success(ok:bool)->OpResult {
-        OpResult::Ok{apply:Some(ApplyResult{ok,output:"publisher-fixture".into(),rolled_back_to:None}),skipped:vec![],uncertain:false,phase:"done".into()}
+        OpResult::Ok{apply:Some(ApplyResult{ok,output:"publisher-fixture".into(),rolled_back_to:None,not_started:None}),skipped:vec![],uncertain:false,phase:"done".into()}
     }
     #[tokio::test]
     #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
@@ -495,10 +522,17 @@ pub(crate) mod publisher_caller_tests {
     }
 
     async fn audit_count(f:&Fixture)->i64 {f.db.query_one("SELECT count(*) FROM audit_logs",&[]).await.unwrap().get(0)}
+    /// A certificate that nginx refused, as it waits for its 15 minutes.
+    async fn refused_deployment(f:&Fixture) {
+        f.db.execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,deploy_pending,payload_enc,actor,error,updated_at) VALUES('refused','refused','http','renew','cleanup',true,'','{}','refused',now()+interval '15 minutes')",&[]).await.unwrap();
+    }
+    async fn deployment_is_due(f:&Fixture)->bool {f.db.query_one("SELECT updated_at<now()-interval '30 seconds' FROM certificate_jobs WHERE id='refused'",&[]).await.unwrap().get(0)}
     async fn socket_route(path:&str,args:&[&str],operation:&str) {
         let server=Server::start([Script::Reply(success(true))]).await.unwrap();
         let f=database(Client::socket_for_tests(server.path().to_owned(),Bounds::default())).await;let before=audit_count(&f).await;
+        refused_deployment(&f).await;
         let(status,body)=send(&f,path,args).await;assert_eq!(status,200,"{body}");
+        assert_eq!(deployment_is_due(&f).await,operation!="ValidateLive","{operation}");
         if operation=="ValidateLive" {assert_eq!(body["nginx"],json!({"configOk":true,"output":"publisher-fixture"}));}
         else if path.starts_with("/api/ui/"){assert_eq!(body["result"]["ok"],true);assert_eq!(body["refresh"],true);}
         else {assert_eq!(body["ok"],true);}
@@ -527,6 +561,33 @@ pub(crate) mod publisher_caller_tests {
     #[tokio::test] #[ignore="real DB and socket client: NWUI_TEST_DATABASE_URL"]
     async fn form_rollback_uses_the_socket_result(){socket_route("/api/ui/v1/forms/history.rollback",&[SNAPSHOT],"RollbackSnapshot").await;}
 
+    #[tokio::test] #[ignore="real DB and socket client: NWUI_TEST_DATABASE_URL"]
+    async fn only_an_apply_that_nginx_took_makes_a_refused_deployment_due() {
+        let rollback=format!("/api/v1/history/{SNAPSHOT}/rollback");
+        let(none,snapshot):(&[&str],&[&str])=(&[],&[SNAPSHOT]);
+        for reply in [(||success(false)) as fn()->OpResult,||OpResult::Busy,||OpResult::Unavailable] {
+            for(path,args)in [("/api/v1/apply",none),(rollback.as_str(),none),("/api/ui/v1/forms/apply.applyConfig",none),("/api/ui/v1/forms/history.rollback",snapshot)] {
+                let server=Server::start([Script::Reply(reply())]).await.unwrap();
+                let f=database(Client::socket_for_tests(server.path().to_owned(),Bounds::default())).await;
+                refused_deployment(&f).await;
+                let(status,body)=send(&f,path,args).await;
+                assert!(status!=200||body["result"]["ok"]==false,"{path}: {body}");
+                assert!(!deployment_is_due(&f).await,"{path}: {body}");
+            }
+        }
+    }
+    /// Someone who settles or replaces the certificate holds the job: the apply is done all the same.
+    #[tokio::test] #[ignore="real DB and socket client: NWUI_TEST_DATABASE_URL"]
+    async fn a_locked_deployment_does_not_change_the_answer_of_an_apply() {
+        let server=Server::start([Script::Reply(success(true))]).await.unwrap();
+        let f=database(Client::socket_for_tests(server.path().to_owned(),Bounds::default())).await;
+        refused_deployment(&f).await;
+        f.db.batch_execute("BEGIN; SELECT id FROM certificate_jobs WHERE id='refused' FOR UPDATE").await.unwrap();
+        let(status,body)=send(&f,"/api/v1/apply",&[]).await;
+        f.db.batch_execute("ROLLBACK").await.unwrap();
+        assert_eq!(status,200,"{body}");assert_eq!(body["ok"],true);
+        assert!(!deployment_is_due(&f).await);
+    }
     #[tokio::test] #[ignore="real DB and socket client: NWUI_TEST_DATABASE_URL"]
     async fn node_status_busy_and_every_error_fail_closed() {
         for(reply,expected)in [(OpResult::Busy,"nginx_busy"),(OpResult::Unavailable,"publisher_unavailable"),(OpResult::Unknown,"publisher_unavailable")] {
@@ -570,6 +631,78 @@ pub(crate) mod publisher_caller_tests {
         assert_eq!(server.connections.load(std::sync::atomic::Ordering::SeqCst),1);
         assert!(server.errors.lock().await.is_empty());assert_eq!(audit_count(&f).await,before);
     }
+    #[tokio::test]
+    #[ignore = "real DB and socket client: NWUI_TEST_DATABASE_URL"]
+    async fn busy_apply_and_rollback_keep_retry_header_and_do_not_audit() {
+        let server = Server::start((0..4).map(|_| Script::Reply(OpResult::Busy))).await.unwrap();
+        let fixture = database(Client::socket_for_tests(server.path().to_owned(),
+            Bounds { admission: Duration::from_millis(20), ..Default::default() })).await;
+        let before = audit_count(&fixture).await;
+        let rollback_path = format!("/api/v1/history/{SNAPSHOT}/rollback");
+        let paths = [
+            ("/api/v1/apply", &[][..]),
+            (rollback_path.as_str(), &[][..]),
+            ("/api/ui/v1/forms/apply.applyConfig", &[][..]),
+            ("/api/ui/v1/forms/history.rollback", &[SNAPSHOT][..]),
+        ];
+        for local_contention in [true, false] {
+            let guard = if local_contention { Some(fixture.state.runtime.apply_lock.lock().await) } else { None };
+            for (path, args) in paths {
+                let response = route_response(&fixture, path, args).await;
+                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+                assert_eq!(response.headers()["retry-after"], "1");
+                let body = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["error"], json!({"code":"config_busy","message":
+                    "설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요."}));
+            }
+            drop(guard);
+            assert_eq!(audit_count(&fixture).await, before);
+            assert_eq!(server.requests.lock().await.len(), if local_contention { 0 } else { 4 });
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "real DB and socket client: NWUI_TEST_DATABASE_URL"]
+    async fn an_apply_or_rollback_that_never_started_is_busy_only_for_a_time_over() {
+        const TEXT: &str = "30초 안에 적용 준비를 마치지 못했습니다. nginx 설정은 그대로입니다.\n잠시 후 다시 시도하세요.";
+        let reply = |not_started: NotStarted, output: &str| Script::Reply(OpResult::Ok {
+            apply: Some(ApplyResult { ok: false, output: output.into(), rolled_back_to: None, not_started: Some(not_started) }),
+            skipped: vec![], uncertain: false, phase: "done".into(),
+        });
+        let replies = || [
+            reply(NotStarted::Timeout, TEXT), reply(NotStarted::Timeout, TEXT),
+            reply(NotStarted::Refused, "refused-fixture"), reply(NotStarted::Refused, "refused-fixture"),
+        ];
+        let server = Server::start(replies().into_iter().chain(replies())).await.unwrap();
+        let f = database(Client::socket_for_tests(server.path().to_owned(), Bounds::default())).await;
+
+        let rollback = format!("/api/v1/history/{SNAPSHOT}/rollback");
+        for (node, form, args) in [
+            ("/api/v1/apply", "/api/ui/v1/forms/apply.applyConfig", &[][..]),
+            (rollback.as_str(), "/api/ui/v1/forms/history.rollback", &[SNAPSHOT][..]),
+        ] {
+            let response = route_response(&f, node, &[]).await;
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.headers()["retry-after"], "1");
+            let bytes = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+            // The node contract allows nothing beside these two fields.
+            assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), json!({"error":{"code":"config_busy","message":TEXT}}));
+            let (status, body) = send(&f, form, args).await;
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["result"], json!({"ok":false,"output":TEXT,"notStarted":"timeout"}));
+
+            let (status, body) = send(&f, node, &[]).await;
+            assert_eq!(status, 422, "{body}");
+            assert_eq!(body, json!({"error":{"code":"apply_failed","message":"refused-fixture"}}));
+            let (status, body) = send(&f, form, args).await;
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["result"], json!({"ok":false,"output":"refused-fixture","notStarted":"refused"}));
+        }
+        assert_eq!(server.requests.lock().await.len(), 8);
+        assert!(server.errors.lock().await.is_empty());
+    }
+
     #[tokio::test] #[ignore="real DB and socket client: NWUI_TEST_DATABASE_URL"]
     async fn mutation_route_errors_distinguish_unavailable_and_unconfirmed_without_api_audits() {
         for(unconfirmed,expected)in [(false,"publisher_unavailable"),(true,"apply_unconfirmed")] {

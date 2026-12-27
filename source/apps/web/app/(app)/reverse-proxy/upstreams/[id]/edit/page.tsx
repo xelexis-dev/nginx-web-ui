@@ -1,10 +1,13 @@
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
-import { readPageView } from "@/lib/api-page";
+import { RefusedView } from "@/components/refused-view";
+import { readRefusableView } from "@/lib/api-page";
 import { UpstreamForm } from "@/components/upstreams/upstream-form";
 import type { UpstreamItemView } from "@/components/reverse-proxy/control-view";
 
 export const runtime = "nodejs";
+
+export const metadata = { title: "Upstream 수정" };
 
 export default async function EditUpstreamPage({
   params,
@@ -12,9 +15,11 @@ export default async function EditUpstreamPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { upstream, runtimeDns } = await readPageView<UpstreamItemView>(
+  const view = await readRefusableView<UpstreamItemView>(
     "/reverse-proxy/upstreams/" + encodeURIComponent(id) + "/edit",
   );
+  if (!view) return <RefusedView />;
+  const { upstream, runtimeDns } = view;
   const servers = Array.isArray(upstream.servers)
     ? (upstream.servers as string[])
     : [];
@@ -22,6 +27,7 @@ export default async function EditUpstreamPage({
     <section className={layout.page}>
       <PageHeader
         title="Upstream 수정"
+        description={upstream.name}
       />
       <UpstreamForm
         runtimeDns={runtimeDns}

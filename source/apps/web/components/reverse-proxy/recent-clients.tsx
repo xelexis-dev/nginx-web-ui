@@ -22,7 +22,7 @@ const unavailable: Record<Unavailable["reason"], string> = {
   unreadable: "접속 기록을 읽을 수 없습니다. 파일 권한이나 디스크 상태를 확인하세요.",
   node_too_old: "2.3 이상에서 볼 수 있습니다.",
   not_found: "이 서버를 찾을 수 없습니다. 다른 곳에서 삭제됐을 수 있습니다.",
-  busy: "다른 조회가 진행 중입니다. 잠시 뒤 다시 불러오세요.",
+  busy: "다른 조회가 진행 중입니다. 잠시 뒤 새로고침하세요.",
 };
 
 function basisText(basis: components["schemas"]["RecentClientsBasis"]) {
@@ -71,7 +71,7 @@ export function RecentClientsPanel({ path, stale, mode, entries }: RecentClients
     tag={stale ? <StatusBadge tone="neutral" size="sm" dot={false}>바꾸기 전 기준</StatusBadge>
       : approximate ? <StatusBadge tone="info" size="sm" dot={false}>대략</StatusBadge> : undefined}
     actions={data && <Button type="button" size="sm" variant="ghost" onClick={() => setRefresh(refresh + 1)}>
-      <Icon name="refresh" />{data.status === "unavailable" && data.reason === "busy" ? "다시 불러오기" : "새로 고침"}
+      <Icon name="refresh" />새로고침
     </Button>}
   >
     <>

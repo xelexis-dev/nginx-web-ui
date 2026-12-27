@@ -1,4 +1,4 @@
-*{box-sizing:border-box}html{background:var(--bg-canvas)}body{margin:0;background:var(--bg-canvas);color:var(--text-1);font:var(--fw-regular) var(--fs-md)/var(--lh-md) var(--font);color-scheme:var(--color-scheme)}
+*{box-sizing:border-box}html{background:var(--bg-canvas)}body{margin:0;background:var(--bg-canvas);color:var(--text-1);font:var(--fw-regular) var(--fs-md)/var(--lh-md) var(--font);color-scheme:var(--color-scheme);word-break:keep-all;overflow-wrap:break-word}
 p,h1,h2,h3,ul,dl,dd{margin:0}[hidden]{display:none!important}
 main{max-width:var(--size-content);margin-inline:auto;padding:var(--page-top) var(--page-x) var(--page-bottom);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-section)}
 header{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);min-height:var(--size-topbar)}
@@ -23,6 +23,7 @@ progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height
 .notice{display:grid;grid-template-columns:var(--size-icon) minmax(0,1fr);gap:var(--sp-1) var(--sp-3);min-width:0;padding:var(--sp-3) var(--sp-4);border:var(--bw) solid;border-radius:var(--r-2);overflow-wrap:anywhere}.notice[data-tone=warning]{background:var(--warning-bg);border-color:var(--warning-line)}.notice[data-tone=error]{background:var(--danger-bg);border-color:var(--danger-line)}.notice[data-tone=success]{background:var(--success-bg);border-color:var(--success-line)}
 .notice-title{grid-column:2;color:var(--text-1);font-size:var(--fs-sm);line-height:var(--lh-sm);font-weight:var(--fw-semibold)}
 .notice-body{grid-column:2;color:var(--text-2);font-size:var(--fs-sm);line-height:var(--lh-sm)}.notice-body ul,.data-list{display:grid;gap:var(--sp-2);padding-left:var(--sp-5);overflow-wrap:anywhere}
+.data-list{word-break:normal}
 .failure-detail{grid-column:2;margin:0;color:var(--text-1);font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}.failure-detail:focus-visible{outline:var(--bw-2) solid var(--focus);outline-offset:var(--sp-0-5)}
 .detail-section{display:grid;gap:var(--sp-2);min-width:0}.detail-section h3{font-size:var(--fs-md);line-height:var(--lh-md);font-weight:var(--fw-semibold)}
 .retry{padding:var(--sp-3) var(--sp-4);border-radius:var(--r-2);background:var(--bg-sunken);overflow-wrap:anywhere}

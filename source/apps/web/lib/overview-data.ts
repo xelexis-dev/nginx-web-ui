@@ -18,6 +18,7 @@ import {
   type ServerOpsRowVM,
   type Tone,
 } from "@/components/reverse-proxy/server-status";
+import { itemKind } from "./config-diff-summary";
 import { mapOptional, type Optional } from "./optional";
 
 /**
@@ -76,7 +77,8 @@ export interface OverviewVM {
     attention: number;
     pendingCount: number;
     pendingHasBaseline: boolean;
-    pendingItems: { key: string; label: string; status: string }[];
+    /** `keepsPrevious`: a refused edit, its earlier settings still run. Without it a left-out item does not run at all. */
+    pendingItems: { key: string; label: string; status: string; reason?: string; keepsPrevious?: boolean }[];
     canApply: boolean;
     canWrite: boolean;
     /** 인증서 목록을 못 읽었으면 true — TLS 칸이 「확인 불가」인 이유. */
@@ -103,7 +105,7 @@ const NODE_STATUS: Record<string, { label: string; tone: Tone }> = {
 
 export function toOverviewVM(src: OverviewSources): OverviewVM {
   const certs: CertificateIndex = src.certificates.ok
-    ? certificateIndex(src.certificates.data.data.items.map((c) => ({ id: c.id, status: c.status, expiresAt: readInstant(c.expiresAt) })))
+    ? certificateIndex(src.certificates.data.data.items.map((c) => ({ id: c.id, status: c.status, source: c.source, issuedAt: readInstant(c.issuedAt), expiresAt: readInstant(c.expiresAt), held: c.held, applyRetry: c.applyRetry })))
     : null;
 
   return {
@@ -127,8 +129,10 @@ export function toOverviewVM(src: OverviewSources): OverviewVM {
         pendingCount: view.pending.count,
         pendingHasBaseline: view.pending.hasBaseline === true,
         pendingItems: [...view.pending.diff.servers, ...view.pending.diff.upstreams, ...view.pending.diff.streams]
-          .filter((i) => i.status !== "skipped")
-          .map((i) => ({ key: i.key, label: i.label, status: i.status })),
+          // Everything the number counts, an item that an apply left out as well (told as the dialog tells it).
+          .map((i) => ({ key: i.key, label: i.label, status: itemKind(i), reason: i.reason, keepsPrevious: i.status === "changed" }))
+          // What needs a hand comes first, so that the overview's short list cannot hide it. The rest keeps its order.
+          .sort((a, b) => Number(b.status === "skipped") - Number(a.status === "skipped")),
         canApply: view.canApply,
         canWrite: view.canWrite,
         certificatesUnknown: certs === null,

@@ -5,6 +5,7 @@ use crate::{
         principal::{UserPrincipal, db_unavailable},
         rbac::Action,
     },
+    certificates::views::instant,
     error::ApiError,
     state::AppState,
 };
@@ -83,11 +84,17 @@ pub async fn view(
         if let Some(rows)=out.get_mut("servers").and_then(Value::as_array_mut){for row in rows{*row=super::location_refs::project_for_read(row,&names);}}
 
         if !tail.is_empty() {
-            let certs=client.query("SELECT jsonb_build_object('id',id,'domains',domains,'alias',alias,'staging',staging,'status',status::text,'tlsReady',status::text='issued' AND coalesce(cert_pem,'')<>'' AND coalesce(key_pem,'')<>'') FROM certificates ORDER BY created_at DESC,id",&[]).await.map_err(|_|db_unavailable())?;
+            let certs=client.query(&format!("SELECT jsonb_build_object('id',id,'domains',domains,'alias',alias,'staging',staging,'status',status::text,'source',source::text,'issuedAt',issued_at,'expiresAt',expires_at,'held',{},'applyRetry',{},'tlsReady',status::text='issued' AND coalesce(cert_pem,'')<>'' AND coalesce(key_pem,'')<>'') FROM certificates ORDER BY created_at DESC,id",crate::certificates::restore_holds::HELD,crate::certificates::views::APPLY_RETRY),&[]).await.map_err(|_|db_unavailable())?;
             out["certificates"] = json!(
                 certs
                     .into_iter()
-                    .map(|r| r.get::<_, Value>(0))
+                    .map(|r| {
+                        let mut option = r.get::<_, Value>(0);
+                        for key in ["issuedAt", "expiresAt"] {
+                            option[key] = instant(&option[key]);
+                        }
+                        option
+                    })
                     .collect::<Vec<_>>()
             );
             if detail {

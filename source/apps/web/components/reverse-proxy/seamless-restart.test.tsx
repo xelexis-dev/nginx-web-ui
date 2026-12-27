@@ -63,7 +63,7 @@ it.each(["direct", "upstream"] as const)(
       route({ mode, upstreamId: mode === "upstream" ? "u" : "" }),
     );
     expect(html).toContain("재시작 중 다른 인스턴스로 재시도");
-    expect(html).toContain("추가 재시도: 끄기");
+    expect(html).toContain("추가 재시도: 끄기 · HTTP 기본값 · buffering 기본값 · 헤더 없음");
   },
 );
 it("passes only the optional retry flag without modifying the directive editor state", () => {

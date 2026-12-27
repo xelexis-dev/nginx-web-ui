@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState } from "react";
 import Link from "next/link";
 import { Button, Banner, buttonClassName, ConfirmDialog } from "@repo/ui";
 import { NodeErrorCard } from "@/components/node-error";
 import type { NodeActionState, NodeFormAction } from "@/lib/node-action-state";
+import { useActionQuestion } from "@/lib/use-action-question";
 import { useApiAction } from "@/lib/use-api-action";
 // 로컬 리버스 프록시 화면들의 공용 시트를 그대로 쓴다 — 왜 복사하지 않고
 // 들여오는지(그리고 공유 컴포넌트 CSS 규칙)는 `upstream-list.tsx` 헤더 참고.
@@ -46,22 +47,14 @@ export function UpstreamDetailActions({
     INITIAL,
   );
 
-  const deleteForm = useRef<HTMLFormElement>(null);
-  const approvedId = useRef<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const { form, question } = useActionQuestion(id, deleteAction, deletePending);
 
   return (
     <div className={styles.opsDetailActions}>
       <div className={styles.detailActionsRow}>
-        <form ref={deleteForm} action={deleteAction} onSubmit={(event) => {
-          if (deletePending || approvedId.current !== id) {
-            event.preventDefault();
-            if (!(deletePending)) setConfirmId(id);
-          }
-          approvedId.current = null;
-        }}>
+        <form {...form}>
           <input type="hidden" name="id" value={id} />
-          <Button type="submit" variant="dangerOutline" disabled={deletePending}>
+          <Button type="submit" variant="dangerOutline" pending={deletePending} pendingLabel="삭제 중…">
             삭제
           </Button>
         </form>
@@ -70,19 +63,12 @@ export function UpstreamDetailActions({
         </Link>
       </div>
       <ConfirmDialog
-        open={confirmId === id}
-        onClose={() => setConfirmId(null)}
+        {...question}
         title="삭제"
         description="이 Upstream을 삭제하시겠습니까?"
         target={targetName}
         confirmLabel="삭제"
         pending={deletePending}
-        onConfirm={() => {
-          if (confirmId !== id || deletePending) return;
-          approvedId.current = id;
-          setConfirmId(null);
-          deleteForm.current?.requestSubmit();
-        }}
       />
       {deleteState.nodeError ? (
         <NodeErrorCard {...deleteState.nodeError} />

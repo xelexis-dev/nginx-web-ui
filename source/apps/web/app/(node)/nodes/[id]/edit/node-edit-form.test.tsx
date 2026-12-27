@@ -13,6 +13,11 @@ vi.mock("react", async (original) => ({
 vi.mock("@/lib/use-api-action", () => ({
   useApiAction: () => () => undefined,
 }));
+// The first two cases call the form outside React, where its useRef has no renderer.
+vi.mock("@/lib/use-form-error-focus", async (original) => ({
+  ...(await original<typeof import("@/lib/use-form-error-focus")>()),
+  useFormErrorFocus: () => () => undefined,
+}));
 import { NodeEditForm } from "./node-edit-form";
 function render() {
   const element = NodeEditForm({
@@ -91,17 +96,21 @@ it("puts the one unpair button in the page title row, outside the settings form,
   expect(settings.slice(1, settings.indexOf("</form>"))).not.toContain("<form");
   expect(html).not.toContain('id="node-unpair"');
   for (const card of html.matchAll(/<section[^>]*data-card[^>]*>.*?<\/section>/g))
-    expect(card[0]).not.toContain("연결 해제");
+    expect(card[0]).not.toMatch(unpair);
 });
 
-it("warns about plain http with the same condition and wording as /nodes/new", () => {
-  const html = (baseUrl: string) => renderToStaticMarkup(
-    <NodeEditForm id="n1" defaults={{ name: "Node", baseUrl, allowInsecureTls: false }} />,
+it.each([
+  [" HTTP://node.example.test:8080/prefix", "평문 http입니다. https로 바꾸려면 연결을 해제하고 새 주소로 다시 연결하세요."],
+  ["https://node.example.test/prefix", "주소를 바꾸려면 연결을 해제하고 새 주소로 다시 연결하세요."],
+])("keeps the address read-only and submitted, with the appropriate hint for %s", (baseUrl, hint) => {
+  const html = renderToStaticMarkup(
+    <NodeEditForm id="n1" defaults={{ name: "Node", baseUrl, allowInsecureTls: true }} />,
   );
-  const warning = "평문 http입니다. 신뢰할 수 있는 경로가 아니면 https를 쓰세요.";
-  expect(html(" HTTP://node.example.test:8080")).toContain(warning);
-  expect(html("http://node.example.test")).not.toContain("http:// 또는 https://를 포함하세요.");
-  const secure = html("https://node.example.test");
-  expect(secure).not.toContain(warning);
-  expect(secure).toContain("http:// 또는 https://를 포함하세요.");
+  const address = html.match(/<input(?=[^>]* name="baseUrl")[^>]*>/)?.[0];
+  expect(address).toContain('readOnly=""');
+  expect(address).toContain(`value="${baseUrl}"`);
+  expect(address).not.toContain("disabled");
+  expect(html).toContain(hint);
+  expect(html).toMatch(/<input(?![^>]*(?:readOnly|disabled))[^>]* name="name"[^>]*>/);
+  expect(html).toMatch(/<input(?![^>]*(?:readOnly|disabled))[^>]* name="allowInsecureTls"[^>]*>/);
 });

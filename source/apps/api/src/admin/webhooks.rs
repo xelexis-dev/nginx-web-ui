@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
@@ -37,7 +37,7 @@ use crate::contracts::{FormInput, FormResult};
 use crate::crypto::js_trim;
 use crate::error::ApiError;
 use crate::notify::send::SendOptions;
-use crate::notify::target::{DeliveryConfig, deliver_with_config, open_target};
+use crate::notify::target::{DeliveryConfig, deliver_checked, open_headers, open_target, open_url};
 use crate::notify::{self, RenderContext, WebhookFormat};
 use crate::request_context::RequestContext;
 use crate::state::AppState;
@@ -46,8 +46,8 @@ pub use crate::notify::target::{HEADERS_DAMAGED, HEADERS_UNREADABLE, URL_UNREADA
 
 /// Sent by the edit form in place of the URL: "keep the stored one".
 pub const KEEP_SECRET: &str = "__keep__";
-pub const URL_REQUIRED: &str = "webhook URL 을 입력하세요.";
-pub const TEST_URL_REQUIRED: &str = "먼저 webhook URL 을 입력한 뒤 다시 시도하세요.";
+pub const URL_REQUIRED: &str = "Webhook 주소를 입력하세요.";
+pub const TEST_URL_REQUIRED: &str = "먼저 Webhook 주소를 입력한 뒤 다시 시도하세요.";
 pub const STORED_HEADERS_OTHER_ORIGIN: &str = "다른 주소로 시험하려면 헤더를 다시 입력하세요. 저장된 헤더는 저장된 주소로만 보냅니다.";
 
 const LIST_PATH: &str = "/admin/notifications/webhooks";
@@ -224,7 +224,7 @@ fn row_of(row: &tokio_postgres::Row) -> WebhookRow {
 }
 
 const ROW_SQL: &str = "SELECT id, name, enabled, format::text AS format, events, last_attempt_at, last_success_at, last_status, last_error, \
-    url_enc, headers_enc, body_template FROM webhook_targets";
+    url_enc, headers_enc, body_template, updated_at FROM webhook_targets";
 
 async fn audit_with(client: &impl tokio_postgres::GenericClient, actor: &crate::contracts::Actor, ctx: &RequestContext, action: &str, target: Option<&str>, before: Option<Value>, after: Option<Value>) -> AdminResult<()> {
     let entry = AuditEntry {
@@ -245,7 +245,36 @@ pub async fn list(state: &AppState) -> AdminResult<Vec<WebhookRow>> {
     Ok(rows.iter().map(row_of).collect())
 }
 
-pub async fn detail(state: &AppState, id: &str) -> AdminResult<WebhookDetail> {
+const EDIT_REVISION_HEADER: &str = "x-nwui-webhook-edit-revision";
+const STALE_EDIT: &str = "Webhook 설정이 변경됐습니다. 새로고침한 뒤 다시 시도하세요.";
+
+fn stale_edit() -> AdminError {
+    AdminError::Refused(STALE_EDIT.into())
+}
+
+fn edit_identity(form: &FormInput) -> AdminResult<Option<(&str, &str)>> {
+    match (form.all("id"), form.all("editRevision")) {
+        ([], []) => Ok(None),
+        ([id], []) if js_trim(id).is_empty() => Ok(None),
+        ([id], [revision]) if !js_trim(id).is_empty() && !revision.is_empty() => {
+            Ok(Some((js_trim(id), revision)))
+        }
+        _ => Err(stale_edit()),
+    }
+}
+
+fn edit_revision(id: &str, updated_at: chrono::DateTime<chrono::Utc>) -> String {
+    format!("{id}:{}", updated_at.timestamp_micros())
+}
+
+fn check_revision(id: &str, revision: &str, updated_at: chrono::DateTime<chrono::Utc>) -> AdminResult<()> {
+    if edit_revision(id, updated_at) != revision {
+        return Err(stale_edit());
+    }
+    Ok(())
+}
+
+async fn detail(state: &AppState, id: &str) -> AdminResult<(WebhookDetail, String)> {
     let client = state.db.get().await.map_err(unavailable)?;
     let row = client.query_opt(&format!("{ROW_SQL} WHERE id = $1"), &[&id]).await.map_err(unavailable)?.ok_or(AdminError::NotFound)?;
     let target = row_of(&row);
@@ -255,7 +284,8 @@ pub async fn detail(state: &AppState, id: &str) -> AdminResult<WebhookDetail> {
         Ok(config) => (Some(notify::mask_webhook_url(&config.url)), config.headers.into_iter().map(|(name, _)| name).collect(), None),
         Err(error) => (None, Vec::new(), Some(error)),
     };
-    Ok(WebhookDetail { target, body_template, masked_url, header_names, open_error })
+    let revision = edit_revision(&target.id, row.get("updated_at"));
+    Ok((WebhookDetail { target, body_template, masked_url, header_names, open_error }, revision))
 }
 
 pub async fn create(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, form: &FormInput) -> AdminResult<String> {
@@ -293,10 +323,7 @@ pub async fn create(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
 }
 
 pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, form: &FormInput) -> AdminResult<String> {
-    let id = js_trim(form.get("id").unwrap_or("")).to_owned();
-    if id.is_empty() {
-        return Err(AdminError::NotFound);
-    }
+    let (id, revision) = edit_identity(form)?.ok_or(AdminError::NotFound)?;
     let (parsed, mut errors) = parse_form(form);
     let url = url_for_save(&parsed, &mut errors);
     if !errors.is_empty() {
@@ -313,15 +340,64 @@ pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
     let mut client = state.db.get().await.map_err(unavailable)?;
     let tx = client.transaction().await.map_err(unavailable)?;
     let before = tx
-        .query_opt("SELECT name, enabled, format::text AS format, events FROM webhook_targets WHERE id = $1 FOR UPDATE", &[&id])
+        .query_opt(
+            "SELECT name, enabled, format::text AS format, events, body_template, updated_at, url_enc,
+                    headers_enc, destination_generation FROM webhook_targets WHERE id=$1 FOR UPDATE",
+            &[&id],
+        )
         .await
         .map_err(unavailable)?
         .ok_or(AdminError::NotFound)?;
+    check_revision(id, revision, before.get("updated_at"))?;
+
+    let old_url = url.as_ref().map(|_| open_url(&state.secrets, before.get("url_enc")));
+    let old_headers = (url.is_some() || parsed.headers.is_some())
+        .then(|| open_headers(&state.secrets, before.get("headers_enc")));
+    if let (Some(url), None, Some(headers)) = (&url, &parsed.headers, &old_headers) {
+        let headers = headers.as_ref().map_err(|error| AdminError::Refused(error.clone()))?;
+        check_header_origin(
+            headers, old_url.as_ref().and_then(|old| old.as_deref().ok()), url,
+            "프로토콜·호스트·포트가 다른 주소로 저장하려면 헤더를 다시 입력하거나 비우세요.",
+        )?;
+    }
+
+    let url_changed = url.as_ref().is_some_and(|url| {
+        old_url.as_ref().and_then(|old| old.as_deref().ok()) != Some(url.as_str())
+    });
+    let headers_changed = parsed.headers.as_ref().is_some_and(|headers| {
+        old_headers.as_ref().and_then(|old| old.as_ref().ok())
+            .is_none_or(|old| !same_headers(old, headers, false))
+    });
+    let replaced = url.as_ref().is_some_and(|url| {
+        let current = old_url.as_ref().and_then(|old| old.as_deref().ok()).and_then(effective_url);
+        current.is_none() || current != effective_url(url)
+    }) || parsed.headers.as_ref().is_some_and(|headers| {
+        old_headers.as_ref().and_then(|old| old.as_ref().ok())
+            .is_none_or(|old| !same_headers(old, headers, true))
+    });
+    let changed = url_changed || headers_changed
+        || before.get::<_, &str>("name") != parsed.name
+        || before.get::<_, bool>("enabled") != parsed.enabled
+        || before.get::<_, &str>("format") != parsed.format.as_str()
+        || before.get::<_, Option<String>>("body_template") != parsed.body_template
+        || before.get::<_, Value>("events") != events;
+    if replaced {
+        crate::notifications::queue::cancel_destination(&tx, "webhook", id, before.get("destination_generation"))
+            .await
+            .map_err(unavailable)?;
+    }
     tx.execute(
-        "UPDATE webhook_targets SET name = $2, enabled = $3, format = $4::text::webhook_format, body_template = $5, events = $6, \
-         updated_at = now(), actor_id = $7, url_enc = COALESCE($8, url_enc), \
-         headers_enc = CASE WHEN $9 THEN $10 ELSE headers_enc END WHERE id = $1",
-        &[&id, &parsed.name, &parsed.enabled, &parsed.format.as_str(), &parsed.body_template, &events, &actor.user_id, &url_enc, &headers_enc.is_some(), &headers_enc.clone().flatten()],
+        "UPDATE webhook_targets SET name=$2, enabled=$3, format=$4::text::webhook_format, body_template=$5,
+         events=$6, actor_id=$7, url_enc=COALESCE($8, url_enc),
+         headers_enc=CASE WHEN $9 THEN $10 ELSE headers_enc END,
+         updated_at=CASE WHEN $11 THEN GREATEST(clock_timestamp(), updated_at + interval '1 microsecond') ELSE updated_at END,
+         destination_generation=destination_generation + $12::bool::int,
+         last_attempt_at=CASE WHEN NOT $12 THEN last_attempt_at END,
+         last_success_at=CASE WHEN NOT $12 THEN last_success_at END,
+         last_error=CASE WHEN NOT $12 THEN last_error END,
+         last_status=CASE WHEN NOT $12 THEN last_status END WHERE id=$1",
+        &[&id, &parsed.name, &parsed.enabled, &parsed.format.as_str(), &parsed.body_template, &events,
+          &actor.user_id, &url_enc, &headers_changed, &headers_enc.flatten(), &changed, &replaced],
     )
     .await
     .map_err(unavailable)?;
@@ -331,11 +407,11 @@ pub async fn update(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
     });
     let after = json!({
         "name": parsed.name, "enabled": parsed.enabled, "format": parsed.format.as_str(), "events": parsed.events,
-        "urlChanged": url_enc.is_some(), "headersChanged": headers_enc.is_some(),
+        "urlChanged": url_changed, "headersChanged": headers_changed,
     });
-    audit_with(&*tx, &actor.actor(ctx), ctx, "settings:webhook-update", Some(&id), Some(before), Some(after)).await?;
+    audit_with(&*tx, &actor.actor(ctx), ctx, "settings:webhook-update", Some(id), Some(before), Some(after)).await?;
     tx.commit().await.map_err(unavailable)?;
-    Ok(id)
+    Ok(id.to_owned())
 }
 
 /// Missing id → nothing.
@@ -362,11 +438,35 @@ fn same_origin(a: &str, b: &str) -> bool {
     }
 }
 
+fn effective_url(raw: &str) -> Option<url::Url> {
+    let mut url = notify::parse_webhook_url(raw).ok()?;
+    url.set_fragment(None);
+    Some(url)
+}
+
+fn same_headers(left: &[(String, String)], right: &[(String, String)], delivery: bool) -> bool {
+    fn values(headers: &[(String, String)], delivery: bool) -> BTreeMap<String, &str> {
+        headers.iter().filter(|(name, _)| !delivery || !name.eq_ignore_ascii_case("idempotency-key"))
+            .map(|(name, value)| {
+                let name = if delivery { name.to_ascii_lowercase() } else { name.clone() };
+                (name, value.as_str())
+            }).collect()
+    }
+    values(left, delivery) == values(right, delivery)
+}
+
+fn check_header_origin(headers: &[(String, String)], stored_url: Option<&str>, url: &str, message: &str) -> AdminResult<()> {
+    if !headers.is_empty() && !stored_url.is_some_and(|stored| same_origin(stored, url)) {
+        return Err(field("headers", message));
+    }
+    Ok(())
+}
+
 /// Sends the sample event once with the form's values, filling what the form did not resend
 /// (`__keep__`, blank URL or headers) from the stored target. Not recorded as the target's last
 /// attempt (that is for real notifications), but audited before it goes out.
 pub async fn test_send(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, form: &FormInput, options: &SendOptions) -> AdminResult<TestOutcome> {
-    let id = js_trim(form.get("id").unwrap_or("")).to_owned();
+    let identity = edit_identity(form)?;
     let (parsed, errors) = parse_form(form);
     // Only what a send needs; name and events do not matter for a test.
     let mut fields: Fields = errors.into_iter().filter(|(key, _)| key == "headers" || key == "bodyTemplate").collect();
@@ -381,44 +481,74 @@ pub async fn test_send(state: &AppState, actor: &SessionPrincipal, ctx: &Request
         _ => None,
     };
 
-    let client = state.db.get().await.map_err(unavailable)?;
-    let stored = if id.is_empty() {
-        None
+    let mut client = state.db.get().await.map_err(unavailable)?;
+    let tx = client.transaction().await.map_err(unavailable)?;
+    let row = if let Some((id, revision)) = identity {
+        let row = tx.query_opt(
+            "SELECT updated_at,url_enc,headers_enc FROM webhook_targets WHERE id=$1 FOR SHARE",
+            &[&id],
+        ).await.map_err(unavailable)?.ok_or(AdminError::NotFound)?;
+        check_revision(id, revision, row.get("updated_at"))?;
+        Some(row)
     } else {
-        let row = client
-            .query_opt("SELECT url_enc, headers_enc, format::text AS format FROM webhook_targets WHERE id = $1", &[&id])
-            .await
-            .map_err(unavailable)?
-            .ok_or(AdminError::NotFound)?;
-        let needed = typed_url.is_none() || parsed.headers.is_none();
-        needed.then(|| open_target(&state.secrets, row.get("url_enc"), row.get("headers_enc"), row.get("format"), None)).transpose().map_err(AdminError::Refused)?
+        None
     };
 
-    let (url, stored_url) = match (typed_url, &stored) {
-        (Some(url), _) => (url, false),
-        (None, Some(stored)) => (stored.url.clone(), true),
-        (None, None) => return Err(field("url", TEST_URL_REQUIRED)),
-    };
-    let (headers, stored_headers) = match (&parsed.headers, &stored) {
+    let (headers, stored_headers) = match (&parsed.headers, &row) {
         (Some(headers), _) => (headers.clone(), false),
-        (None, Some(stored)) if stored.headers.is_empty() => (Vec::new(), false),
-        (None, Some(stored)) if same_origin(&stored.url, &url) => (stored.headers.clone(), true),
-        (None, Some(_)) => return Err(field("headers", STORED_HEADERS_OTHER_ORIGIN)),
+        (None, Some(row)) => {
+            let headers = open_headers(&state.secrets, row.get("headers_enc")).map_err(AdminError::Refused)?;
+            let used = !headers.is_empty();
+            (headers, used)
+        }
         (None, None) => (Vec::new(), false),
     };
-
-    let base_url: Option<String> = client
+    let stored_url = typed_url.is_none();
+    let url = match typed_url {
+        Some(url) => {
+            if stored_headers {
+                let row = row.as_ref().expect("stored headers have a target row");
+                let previous = open_url(&state.secrets, row.get("url_enc")).map_err(AdminError::Refused)?;
+                check_header_origin(&headers, Some(&previous), &url, STORED_HEADERS_OTHER_ORIGIN)?;
+            }
+            url
+        }
+        None => {
+            let row = row.as_ref().ok_or_else(|| field("url", TEST_URL_REQUIRED))?;
+            open_url(&state.secrets, row.get("url_enc")).map_err(AdminError::Refused)?
+        }
+    };
+    let base_url: Option<String> = tx
         .query_opt("SELECT public_base_url FROM app_settings WHERE id = 'current'", &[])
         .await
         .map_err(unavailable)?
         .and_then(|row| row.get(0));
     let after = json!({"host": host_of(&url), "format": parsed.format.as_str(), "storedUrl": stored_url, "storedHeaders": stored_headers});
-    audit_with(&**client, &actor.actor(ctx), ctx, "settings:webhook-test", (!id.is_empty()).then_some(id.as_str()), None, Some(after)).await?;
+    audit_with(&*tx, &actor.actor(ctx), ctx, "settings:webhook-test", identity.map(|(id, _)| id), None, Some(after)).await?;
+    tx.commit().await.map_err(unavailable)?;
     drop(client);
 
     let config = DeliveryConfig { url, headers, format: parsed.format, body_template: parsed.body_template };
     let event = notify::sample_event(crate::auth::principal::now_unix_ms());
-    let result = deliver_with_config(&state.webhook_http, &config, &event, RenderContext { base_url: base_url.as_deref() }, options).await;
+    let pool = state.db.clone();
+    let retry_identity = identity.map(|(id, revision)| (id.to_owned(), revision.to_owned()));
+    let result = deliver_checked(
+        &state.webhook_http, &config, &event, RenderContext { base_url: base_url.as_deref() }, options,
+        move || {
+            let pool = pool.clone();
+            let identity = retry_identity.clone();
+            async move {
+                if let Some((id, revision)) = identity {
+                    let client = pool.get().await.map_err(unavailable)?;
+                    let row = client.query_opt(
+                        "SELECT updated_at FROM webhook_targets WHERE id=$1 FOR SHARE", &[&id],
+                    ).await.map_err(unavailable)?.ok_or_else(stale_edit)?;
+                    check_revision(&id, &revision, row.get(0))?;
+                }
+                Ok(())
+            }
+        },
+    ).await?;
     if result.ok {
         let attempts = if result.attempts > 1 { format!(", {}회 시도", result.attempts) } else { String::new() };
         let status = result.status.map(|s| s.to_string()).unwrap_or_else(|| "?".into());
@@ -442,9 +572,12 @@ async fn list_route(State(state): State<AppState>, Extension(ctx): Extension<Req
     to_json(list(&state).await?)
 }
 
-async fn detail_route(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+async fn detail_route(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, headers: HeaderMap, Path(id): Path<String>) -> Result<(HeaderMap, Json<Value>), ApiError> {
     manager(&state, &headers, &ctx).await?;
-    to_json(detail(&state, &id).await?)
+    let (detail, revision) = detail(&state, &id).await?;
+    let mut headers = HeaderMap::new();
+    headers.insert(EDIT_REVISION_HEADER, HeaderValue::from_str(&revision).map_err(|_| ApiError::internal())?);
+    Ok((headers, to_json(detail)?))
 }
 
 async fn create_route(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {

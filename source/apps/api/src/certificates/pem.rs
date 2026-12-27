@@ -61,7 +61,7 @@ pub fn parse_certificate_pem(cert_pem: &str, key_pem: &str) -> Result<ParsedCert
     let (_, cert) = X509Certificate::from_der(&pem.contents).map_err(|_| invalid_cert())?;
     let key = KeyPair::from_pem(key_pem).map_err(|_| {
         CertificateError::Invalid(if key_pem.contains("ENCRYPTED") {
-            "암호화된 개인키는 지원하지 않습니다 — 암호를 제거한 PEM을 올려주세요.".into()
+            "암호화된 개인키는 지원하지 않습니다. 암호를 제거한 PEM을 올리세요.".into()
         } else {
             "개인키 PEM을 해석할 수 없습니다.".into()
         })

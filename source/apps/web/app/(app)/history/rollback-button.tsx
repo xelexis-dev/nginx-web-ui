@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { Banner, Button, ConfirmDialog, Icon } from "@repo/ui";
 import type { RollbackViewResult } from "@/lib/overview-views";
+import { rollbackDescription } from "@/components/history/rollback-description";
 import { useApiAction } from "@/lib/use-api-action";
 import styles from "@/components/history/history.module.css";
 
@@ -12,9 +13,12 @@ type RollbackState = RollbackViewResult | null;
 export function RollbackButton({
   snapshotId,
   confirmLabel,
+  pendingCount,
 }: {
   snapshotId: string;
   confirmLabel: string;
+  /** Read by the page; null or missing means unknown. */
+  pendingCount?: number | null;
 }) {
   const rollbackAction = useApiAction<RollbackState>({
     id: "history.rollback",
@@ -33,7 +37,8 @@ export function RollbackButton({
   return (
     <div className={styles.rollbackCell}>
       <form
-        action={formAction}
+        // Not the command: React calls this for a press from before the page was ready, and no `onSubmit`.
+        action={() => setConfirmOpen(true)}
         ref={formRef}
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
       >
@@ -43,7 +48,7 @@ export function RollbackButton({
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="이 스냅샷으로 롤백"
-        description="현재 설정을 이 스냅샷으로 덮어씁니다." target={confirmLabel} confirmLabel="이 스냅샷으로 롤백" pending={pending}
+        description={rollbackDescription(pendingCount)} target={confirmLabel} confirmLabel="이 스냅샷으로 롤백" pending={pending}
         onConfirm={() => { if (formRef.current && !pending) startTransition(() => formAction(new FormData(formRef.current!))); }} />
 
       {result ? (

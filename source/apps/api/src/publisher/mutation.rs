@@ -38,7 +38,13 @@ impl Mutation {
         }
         rendered
     }
-    pub async fn write_candidate(&mut self,config:&RuntimeConfig,rendered:&RenderedConfig)->Result<()> {
+    /// Whether this apply loaded the certificate, so that a file naming it can be written.
+    pub fn loaded(&self,id:&str)->bool {self.materials.contains_key(id)&&self.digests.contains_key(id)}
+    pub async fn write_candidate(&mut self,config:&RuntimeConfig,rendered:&RenderedConfig,deadline:Instant)->Result<()> {
+        self.write_candidate_by(config,rendered,(deadline,Instant::now)).await
+    }
+    async fn write_candidate_by(&mut self,config:&RuntimeConfig,rendered:&RenderedConfig,(deadline,now):(Instant,impl Fn()->Instant))->Result<()> {
+        ensure!(now() < deadline, "설정 파일을 적용할 시간이 지났습니다.");
         ensure!(!self.operation.commit_unknown && matches!(self.operation.phase,Phase::Intent|Phase::LiveWriting|Phase::Validated|Phase::P|Phase::C),"Candidate cannot replace a committed or restoring operation");
         super::vocab::validate(config,&rendered.conf,&rendered.stream)?;
         let mut files=BTreeMap::new();
@@ -59,6 +65,7 @@ impl Mutation {
         let id=uuid::Uuid::new_v4().to_string();
         let capacity=super::capacity::StageBudget::new(config,&self.operation,&self.previous_files,!super::confirmation::uncertain(config).await);
         self.store.stage_with_budget(&id,Origin::Publisher,None,digests,files,&capacity)?;
+        ensure!(now() < deadline, "설정 파일을 적용할 시간이 지났습니다.");
         let before=self.operation.clone();
         self.operation.next=Some(id);self.operation.uncertain=true;
         let intent=if self.operation.phase==Phase::Intent {
@@ -69,10 +76,11 @@ impl Mutation {
         };
         if let Err(error)=intent {self.operation=before;return Err(error);}
         if self.operation.phase==Phase::PayloadStaged {self.operation.advance(&self.store,Phase::LiveWriting)?;}
+        ensure!(now() < deadline, "설정 파일을 적용할 시간이 지났습니다.");
         self.store.write_live(config,&self.operation).await
     }
-    pub async fn validate(&self,config:&RuntimeConfig,timeout:Duration)->super::process::ValidationResult {
-        match super::command::execute(self.store.clone(),config.nginx_bin.clone(),vec!["-t".into()],timeout).await {
+    pub async fn validate(&self,config:&RuntimeConfig,deadline:Instant)->super::process::ValidationResult {
+        match super::command::execute_until(self.store.clone(),config.nginx_bin.clone(),vec!["-t".into()],deadline).await {
             Ok(output)=>super::process::ValidationResult{ok:true,output},
             Err(error)=>super::process::ValidationResult{ok:false,output:error.detail.clone().unwrap_or_else(||error.to_string())},
         }
@@ -80,8 +88,10 @@ impl Mutation {
     pub async fn freeze(&mut self,config:&RuntimeConfig,budget:&Budget)->Result<(String,String)> {
         budget.forward()?;
         let first=uuid::Uuid::new_v4().to_string();super::confirmation::publish(config,&first).await?;
-        let frozen=self.validate(config,budget.remaining().min(Duration::from_secs(30))).await;
+        let deadline = budget.containment_deadline().min(Instant::now() + Duration::from_secs(30));
+        let frozen=self.validate(config,deadline).await;
         ensure!(frozen.ok,"{}",frozen.output);
+        ensure!(Instant::now() < budget.containment_deadline(), "nginx 설정 검증 시간이 지났습니다.");
         self.operation.advance(&self.store,Phase::Validated)?;
         Ok((first,frozen.output))
     }
@@ -116,7 +126,7 @@ impl Mutation {
         let result=self.operation.result.clone().context("Restoration result missing")?;
         Ok(match serde_json::from_value::<super::protocol::OpResult>(result)? {
             super::protocol::OpResult::Ok{apply:Some(apply),..}=>apply,
-            super::protocol::OpResult::Failed{output,..}=>ApplyResult{ok:false,output,rolled_back_to:restored},
+            super::protocol::OpResult::Failed{output,..}=>ApplyResult{ok:false,output,rolled_back_to:restored,not_started:None},
             _=>anyhow::bail!("Invalid restoration result"),
         })
     }
@@ -146,17 +156,64 @@ mod tests {
         assert!(mutation.previous_files.contains_key("conf/00-runtime-upstreams.conf"));
     }
     #[tokio::test]
+    async fn expired_candidate_deadline_keeps_the_previous_files() {
+        let (_temp, state, store, operation) = fixture();
+        let mut mutation = Mutation::begin(&state.config, store.clone(), operation, Vec::new()).await.unwrap();
+        let deadline = Instant::now();
+        let result = mutation.write_candidate(&state.config, &candidate(&state), deadline).await;
+        assert!(result.is_err());
+        assert_eq!(Operation::load(&store, &mutation.operation.id).unwrap().phase, Phase::Intent);
+        assert_eq!(super::super::files::capture_payload_files(&state.config).await.unwrap(), mutation.previous_files);
+        assert!(!super::super::confirmation::uncertain(&state.config).await);
+    }
+
+    #[tokio::test]
+    async fn a_deadline_that_ends_between_staging_and_the_write_keeps_the_live_files() {
+        // The clock follows the durable state, so each case ends the time between two exact steps.
+        for (time_ends_once, expected) in [("staged", Phase::Intent), ("recorded", Phase::LiveWriting)] {
+            let (_temp, state, store, operation) = fixture();
+            let previous = BTreeMap::from([("conf/server-old.conf".to_owned(), b"previous server".to_vec())]);
+            let generation = uuid::Uuid::new_v4().to_string();
+            store.stage(&generation, Origin::Publisher, None, BTreeMap::new(), previous.clone()).unwrap();
+            store.select(&generation).unwrap();
+            super::super::files::restore_payload_files(&state.config, &previous).await.unwrap();
+            let id = operation.id.clone();
+            let mut mutation = Mutation::begin(&state.config, store.clone(), operation, Vec::new()).await.unwrap();
+
+            let payloads = || std::fs::read_dir(store.root.join("payloads")).unwrap().count();
+            let before = payloads();
+            let start = Instant::now();
+            let deadline = start + Duration::from_secs(30);
+            let now = || {
+                let over = if time_ends_once == "staged" { payloads() > before }
+                    else { Operation::load(&store, &id).unwrap().phase == Phase::LiveWriting };
+                if over { deadline } else { start }
+            };
+            let result = mutation.write_candidate_by(&state.config, &candidate(&state), (deadline, now)).await;
+
+            let error = result.expect_err(time_ends_once).to_string();
+            assert!(error.contains("설정 파일을 적용할 시간이 지났습니다."), "{time_ends_once}: {error}");
+            assert_eq!(payloads(), before + 1, "{time_ends_once}: the time ended after staging");
+            let record = Operation::load(&store, &id).unwrap();
+            assert_eq!(record.phase, expected, "{time_ends_once}");
+            assert_eq!(record.next.is_some(), expected == Phase::LiveWriting, "{time_ends_once}");
+            assert_eq!(super::super::files::capture_payload_files(&state.config).await.unwrap(), previous, "{time_ends_once}");
+            assert!(!super::super::confirmation::uncertain(&state.config).await, "{time_ends_once}");
+        }
+    }
+
+    #[tokio::test]
     async fn every_candidate_has_a_durable_intent_and_preserves_the_fixed_previous() {
         let (_temp,state,store,operation)=fixture();let previous=store.manifest().unwrap().current.unwrap();
         let mut mutation=Mutation::begin(&state.config,store.clone(),operation,Vec::new()).await.unwrap();
         let intent=Operation::load(&store,&mutation.operation.id).unwrap();
         assert_eq!(intent.phase,Phase::Intent);assert!(!intent.previous_uncertain);
-        mutation.write_candidate(&state.config,&candidate(&state)).await.unwrap();
+        mutation.write_candidate(&state.config,&candidate(&state),Instant::now()+Duration::from_secs(30)).await.unwrap();
         let first=mutation.operation.next.clone().unwrap();
         assert!(super::super::confirmation::uncertain(&state.config).await);
         assert_eq!(Operation::load(&store,&mutation.operation.id).unwrap().phase,Phase::LiveWriting);
         assert_eq!(super::super::files::capture_payload_files(&state.config).await.unwrap(),store.payload(&first).unwrap().files);
-        mutation.write_candidate(&state.config,&RenderedConfig::default()).await.unwrap();
+        mutation.write_candidate(&state.config,&RenderedConfig::default(),Instant::now()+Duration::from_secs(30)).await.unwrap();
         assert_ne!(mutation.operation.next.as_deref(),Some(first.as_str()));assert_eq!(mutation.operation.previous.as_deref(),Some(previous.as_str()));
         assert!(super::super::files::capture_payload_files(&state.config).await.unwrap().is_empty());
         assert_eq!(store.manifest().unwrap().current.as_deref(),Some(previous.as_str()),"uncommitted candidates never replace current");
@@ -165,9 +222,9 @@ mod tests {
     async fn pc_and_committed_completion_persist_the_exact_result_and_clear_a8() {
         let (_temp,state,store,operation)=fixture();let id=operation.id.clone();
         let mut mutation=Mutation::begin(&state.config,store.clone(),operation,Vec::new()).await.unwrap();
-        mutation.write_candidate(&state.config,&candidate(&state)).await.unwrap();
+        mutation.write_candidate(&state.config,&candidate(&state),Instant::now()+Duration::from_secs(30)).await.unwrap();
         mutation.acknowledge(&state.config,&Budget::new()).await.unwrap();assert_eq!(mutation.operation.phase,Phase::C);
-        let result=OpResult::Ok{apply:Some(ApplyResult{ok:true,output:"full result".into(),rolled_back_to:None}),skipped:Vec::new(),uncertain:false,phase:"done".into()};
+        let result=OpResult::Ok{apply:Some(ApplyResult{ok:true,output:"full result".into(),rolled_back_to:None,not_started:None}),skipped:Vec::new(),uncertain:false,phase:"done".into()};
         mutation.complete(&state.config,&result).await.unwrap();
         assert!(!super::super::confirmation::uncertain(&state.config).await);
         let done=Operation::load(&store,&id).unwrap();assert_eq!(done.phase,Phase::Done);assert!(!done.uncertain);
@@ -177,7 +234,7 @@ mod tests {
     async fn unknown_commit_restores_the_full_previous_and_retains_a8() {
         let (_temp,state,store,operation)=fixture();let id=operation.id.clone();let budget=Budget::new();
         let mut mutation=Mutation::begin(&state.config,store.clone(),operation,Vec::new()).await.unwrap();
-        mutation.write_candidate(&state.config,&candidate(&state)).await.unwrap();mutation.acknowledge(&state.config,&budget).await.unwrap();
+        mutation.write_candidate(&state.config,&candidate(&state),Instant::now()+Duration::from_secs(30)).await.unwrap();mutation.acknowledge(&state.config,&budget).await.unwrap();
         mutation.unknown_commit().unwrap();
         // The existing nginx double also supplies the root include-closure header for restoration.
         let original=std::fs::read_to_string(&state.config.nginx_bin).unwrap();

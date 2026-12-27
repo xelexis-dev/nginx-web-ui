@@ -9,6 +9,8 @@ export const runtime = "nodejs";
 // Reads live API state on every request; must not be prerendered at build time.
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "SMTP 설정" };
+
 export default async function SmtpPage() {
   const view = await readPageApi<SmtpView>("/api/ui/v1/admin/settings/smtp");
 

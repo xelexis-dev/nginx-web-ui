@@ -7,7 +7,6 @@ mod outbound_support;
 mod auth_support;
 
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
 
 use auth_support::{TestDb, UserRow, audit_rows, insert_user, test_db};
 use axum::Router;
@@ -49,55 +48,6 @@ async fn call(app: &Router, method: &str, path: &str, cookie: &str, form: Option
     (status, if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() })
 }
 
-/// A plain-text SMTP server that accepts everything and records the lines it saw.
-async fn fake_smtp() -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(),0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let records = seen.clone();
-    tokio::spawn(async move {
-        loop {
-            let (socket, _) = listener.accept().await.unwrap();
-            let records = records.clone();
-            tokio::spawn(async move {
-                let (read, mut write) = socket.into_split();
-                let mut lines = BufReader::new(read).lines();
-                write.write_all(b"220 local.test ESMTP\r\n").await.unwrap();
-                let mut data = false;
-                while let Ok(Some(line)) = lines.next_line().await {
-                    records.lock().unwrap().push(line.clone());
-                    let reply = if data {
-                        if line == "." {
-                            data = false;
-                            Some("250 accepted\r\n")
-                        } else {
-                            None
-                        }
-                    } else if line.starts_with("EHLO") {
-                        Some("250-local.test\r\n250 8BITMIME\r\n")
-                    } else if line == "DATA" {
-                        data = true;
-                        Some("354 continue\r\n")
-                    } else if line == "QUIT" {
-                        Some("221 bye\r\n")
-                    } else {
-                        Some("250 OK\r\n")
-                    };
-                    if let Some(reply) = reply
-                        && write.write_all(reply.as_bytes()).await.is_err()
-                    {
-                        break;
-                    }
-                    if line == "QUIT" {
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    (port, seen)
-}
-
 fn closed_port() -> u16 {
     let listener = std::net::TcpListener::bind((outbound_support::peer_ip(),0)).unwrap();
     listener.local_addr().unwrap().port()
@@ -126,7 +76,7 @@ async fn the_view_never_carries_the_password_and_says_whether_mail_can_go() {
         json!({
             "config": {"enabled": false, "host": "", "port": 587, "secure": false, "username": "", "fromEmail": "", "fromName": "", "rejectUnauthorized": true},
             "hasStoredPassword": false,
-            "readiness": {"ok": false, "reason": "not-configured", "message": "SMTP가 설정되지 않았습니다. 관리자 › SMTP 설정에서 설정하세요."},
+            "readiness": {"ok": false, "reason": "not-configured", "message": "SMTP가 설정되지 않았습니다. 「사이트 설정 › SMTP 설정」에서 설정하세요."},
         })
     );
     let sealed = db.state.secrets.seal("SECRET-PW").unwrap();
@@ -136,7 +86,7 @@ async fn the_view_never_carries_the_password_and_says_whether_mail_can_go() {
         .unwrap();
     let (_, body) = call(&app, "GET", view, &boss, None).await;
     assert_eq!((&body["hasStoredPassword"], &body["readiness"]["reason"]), (&json!(true), &json!("disabled")));
-    assert_eq!(body["readiness"]["message"], "SMTP가 꺼져 있습니다. 관리자 › SMTP 설정에서 켜세요.");
+    assert_eq!(body["readiness"]["message"], "SMTP가 꺼져 있습니다. 「사이트 설정 › SMTP 설정」에서 켜세요.");
     assert!(!body.to_string().contains("SECRET") && !body.to_string().contains("enc:v1"));
     db.client.execute("UPDATE smtp_settings SET enabled = true", &[]).await.unwrap();
     assert_eq!(call(&app, "GET", view, &boss, None).await.1["readiness"], json!({"ok": true}));
@@ -179,7 +129,7 @@ async fn saving_validates_verifies_enabled_settings_and_seals_the_password() {
     assert!(body["error"]["message"].as_str().unwrap().starts_with(&format!("{}:{dead} 연결·인증에 실패해 저장하지 않았습니다 — ",outbound_support::peer_host())), "{body}");
     assert!(!stored(&db).await.get::<_, bool>("enabled"));
 
-    let (port, _) = fake_smtp().await;
+    let (port, _) = outbound_support::fake_smtp().await;
     // Keeping the password for another server would hand it to that server: re-enter it.
     let (status, body) = call(&app, "POST", &update, &boss, Some(&smtp_form(port, "&enabled=true&password=__keep__").replace(&outbound_support::peer_host(), "localhost"))).await;
     assert_eq!((status, body["error"]["fieldErrors"]["password"].as_str()), (StatusCode::BAD_REQUEST, Some("다른 서버를 쓰려면 비밀번호를 다시 입력하세요. 저장된 비밀번호는 저장된 서버로만 보냅니다.")));
@@ -215,7 +165,7 @@ async fn the_test_button_checks_the_connection_and_sends_when_asked() {
     let dead = closed_port();
     let (status, body) = call(&app, "POST", &test, &boss, Some(&smtp_form(dead, "&username=test-user&password=synthetic-smtp-password"))).await;
     assert_eq!((status, body["result"]["ok"].as_bool()), (StatusCode::OK, Some(false)));
-    assert!(body["result"]["error"].as_str().unwrap().starts_with(&format!("{}:{dead} 에 연결하지 못했습니다 — ",outbound_support::peer_host())));
+    assert!(body["result"]["error"].as_str().unwrap().starts_with(&format!("{}:{dead}에 연결하지 못했습니다. ",outbound_support::peer_host())));
 
     let rows = audit_rows(&db.client, "settings:smtp-test").await;
     assert_eq!(rows.len(), 1, "a failed SMTP connection attempt must be audited");
@@ -226,11 +176,11 @@ async fn the_test_button_checks_the_connection_and_sends_when_asked() {
     assert_eq!(after["port"], dead);
     assert!(!after.to_string().contains("synthetic-smtp-password"));
     assert!(after.get("password").is_none());
-    let (port, seen) = fake_smtp().await;
+    let (port, seen) = outbound_support::fake_smtp().await;
     let (status, body) = call(&app, "POST", &test, &boss, Some(&smtp_form(port, "&rejectUnauthorized=false"))).await;
     assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true, "message": "연결·인증에 성공했습니다. (수신 주소를 넣으면 실제 발송까지 시험합니다)"}})));
     let (_, body) = call(&app, "POST", &test, &boss, Some(&smtp_form(port, "&testTo=ops%40example.test"))).await;
-    assert_eq!(body, json!({"result": {"ok": true, "message": "ops@example.test 로 테스트 메일을 보냈습니다."}}));
+    assert_eq!(body, json!({"result": {"ok": true, "message": "ops@example.test 주소로 테스트 메일을 보냈습니다."}}));
     let lines = seen.lock().unwrap().join("\n");
     // The Korean subject travels RFC 2047-encoded; the recipient and a subject line are what show.
     assert!(lines.contains("RCPT TO:<ops@example.test>") && lines.contains("Subject: "), "{lines}");
@@ -251,17 +201,17 @@ async fn a_mail_recipient_test_sends_the_sample_through_the_saved_settings() {
     let (status, body) = call(&app, "POST", &test, &boss, Some("address=nope")).await;
     assert_eq!((status, body["error"]["fieldErrors"]["address"].as_str()), (StatusCode::BAD_REQUEST, Some("먼저 올바른 수신 주소를 입력한 뒤 다시 시도하세요.")));
     let (status, body) = call(&app, "POST", &test, &boss, Some("address=ops%40example.test")).await;
-    assert_eq!((status, body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("메일을 보낼 수 없습니다 — 관리자 › SMTP 설정을 먼저 마치세요.")));
+    assert_eq!((status, body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("메일을 보낼 수 없습니다. 「사이트 설정 › SMTP 설정」을 먼저 마치세요.")));
 
     assert!(audit_rows(&db.client, "settings:mail-recipient-test").await.is_empty());
-    let (port, seen) = fake_smtp().await;
+    let (port, seen) = outbound_support::fake_smtp().await;
     db.client
         .execute("INSERT INTO smtp_settings (id, enabled, host, port, from_email, reject_unauthorized) VALUES ('current', true, $2, $1, 'from@example.test', false)", &[&i32::from(port),&outbound_support::peer_host()])
         .await
         .unwrap();
     db.client.execute("INSERT INTO mail_recipients (id, address, events) VALUES ('r', 'ops@example.test', '[\"cert.issued\"]')", &[]).await.unwrap();
     let (status, body) = call(&app, "POST", &test, &boss, Some("address=+ops%40example.test+")).await;
-    assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true, "message": "ops@example.test 로 테스트 메일을 보냈습니다."}})));
+    assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true, "message": "ops@example.test 주소로 테스트 메일을 보냈습니다."}})));
     assert!(seen.lock().unwrap().iter().any(|l| l == "RCPT TO:<ops@example.test>"));
     let untouched = db.client.query_one("SELECT last_attempt_at IS NULL FROM mail_recipients WHERE id = 'r'", &[]).await.unwrap();
     assert!(untouched.get::<_, bool>(0), "a test is not the recipient's last attempt");

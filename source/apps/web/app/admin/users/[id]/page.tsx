@@ -1,5 +1,7 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { readPageApi } from "@/lib/api-page";
 import { readAdminSession, type AdminUserView } from "@/lib/admin-api";
+import { userTarget } from "@/lib/user-name";
 import { UserDetailActions } from "./detail-actions";
 
 import { AdminTwoFactor, AdminUserResultNotice } from "../admin-two-factor";
@@ -8,6 +10,11 @@ import { AdminPasskeys } from "@/components/passkeys/admin-passkeys";
 import { passkeyListView, type PasskeyList } from "@/lib/passkey-api";
 import { UserDetailView } from "../user-detail";
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/admin/users/[id]", "사용자", props);
+}
+
 export default async function UserDetailPage({
   params,
   searchParams,
@@ -29,6 +36,7 @@ export default async function UserDetailPage({
     ),
   );
   const isSelf = user.id === session.user.id;
+  const target = userTarget(user);
   const resultMessage = [
     query?.twoFactorReset === "1"
       ? "2단계 인증을 초기화했습니다. 인증 앱 등록, 백업 코드와 패스키를 삭제하고 사용자의 로그인을 종료했습니다."
@@ -58,13 +66,13 @@ export default async function UserDetailPage({
           data={passkeys}
           isSelf={isSelf}
           userId={id}
-          email={user.email ?? "이메일 없음"}
+          email={target}
         />
       }
       detailActions={
         <UserDetailActions
           id={user.id}
-          targetName={user.email ?? user.id}
+          targetName={target}
           isSelf={isSelf}
           enabled={user.enabled}
         />

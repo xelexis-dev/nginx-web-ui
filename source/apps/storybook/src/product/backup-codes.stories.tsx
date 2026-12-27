@@ -1,5 +1,5 @@
 // Product: the real apps/web backup codes card (app/(app)/account/2fa/backup-codes-card.tsx) inside
-// the /account/2fa page frame, as the page shows it once new codes exist: after enabling 2FA
+// its page frame, as the page shows it once new codes exist: after enabling 2FA
 // ("enrollment": the finish form ends the setup) or after issuing new codes from 2FA management
 // ("regenerated": a link back to it). The codes are samples of the real shape. 파일로 받기 makes
 // a real .txt download in this browser (nothing is sent); the finish form goes to the Storybook
@@ -7,7 +7,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { PageHeader } from "@repo/ui";
 import { BackupCodesCard } from "@/app/(app)/account/2fa/backup-codes-card";
-import styles from "@/app/(app)/account/2fa/two-factor.module.css";
+import layout from "@/components/page-layout.module.css";
 import { productFrame, productViewports } from "./frame";
 
 const CODES = ["aaaaa-00001", "bbbbb-00002", "ccccc-00003", "ddddd-00004", "eeeee-00005", "fffff-00006", "0a1b2-c3d4e", "9f8e7-d6c5b"];
@@ -18,20 +18,13 @@ const meta = {
   component: BackupCodesCard,
   tags: ["!autodocs"],
   parameters: { layout: "fullscreen", viewport: { options: productViewports } },
-  decorators: [productFrame(() => ({ path: "/account/2fa", label: "2단계 인증", role: "editor" }))],
-  // Composed as app/(app)/account/2fa/page.tsx composes it.
+  decorators: [productFrame((args) => args.context === "regenerated"
+    ? { path: "/account/2fa/backup-codes/new", label: "백업 코드 재발급", role: "editor" }
+    : { path: "/account/2fa", label: "2단계 인증", role: "editor" })],
+  // Composed as app/(app)/account/2fa/page.tsx and backup-codes/new/page.tsx compose it.
   render: (args) => (
-    <section className={styles.wrap}>
-      <div>
-        {args.context === "regenerated" ? (
-          <PageHeader title="백업 코드 재발급" info="인증 앱 설정은 유지하고 백업 코드만 새로 발급합니다." />
-        ) : (
-          <PageHeader
-            title="2단계 인증"
-            description="인증 앱(Google Authenticator, 1Password 등)으로 QR을 스캔한 뒤, 앱에 표시된 6자리 코드를 입력해 활성화합니다."
-          />
-        )}
-      </div>
+    <section className={layout.page}>
+      <PageHeader title={args.context === "regenerated" ? "백업 코드 재발급" : "2단계 인증"} />
       <BackupCodesCard {...args} />
     </section>
   ),

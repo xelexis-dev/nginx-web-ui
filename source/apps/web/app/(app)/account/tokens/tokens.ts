@@ -36,7 +36,7 @@ export const STATUS_LABELS: Record<TokenStatus, string> = {
  * 설치 시간대에 맞춰 그린다. 상태는 이미 판정돼 있다.
  *
  * `revoked` 를 따로 두는 것도 의도다. 「해지 버튼을 그릴까」를 `revokedAt` **문자열**로
- * 되묻게 하면 그 판정이 문구("해지되지 않음")에 걸리고, 문구를 고치는 날 버튼이
+ * 되묻게 하면 그 판정이 문구("—")에 걸리고, 문구를 고치는 날 버튼이
  * 사라지거나 되살아난다.
  */
 export interface TokenRowView {

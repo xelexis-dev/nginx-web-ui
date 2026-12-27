@@ -43,6 +43,8 @@ use crate::state::AppState;
 pub const LOGIN_FAILURE_REDIRECT: &str = "/login?error=CredentialsSignin";
 /// The factor screen of a pending sign-in.
 pub const TWO_FACTOR_PAGE: &str = "/login/2fa";
+/// Codes of the authenticator app are closed for the account; a backup code still works.
+pub const TWO_FACTOR_LOCKED_REDIRECT: &str = "/login/2fa?error=locked";
 pub const TWO_FACTOR_INVALID_REDIRECT: &str = "/login/2fa?error=invalid";
 /// A wrong code sent from the backup-code screen goes back there.
 pub const TWO_FACTOR_BACKUP_INVALID_REDIRECT: &str = "/login/2fa/backup?error=invalid";
@@ -254,14 +256,18 @@ async fn login_action(State(state): State<AppState>, Extension(ctx): Extension<R
         // cannot stand in for the one being established. Not a failure: the address attempt is
         // released.
         LoginOutcome::SecondFactor(factor) => {
-            let Some(id) = state.runtime.pending_logins.create(&factor.user_id, &super::throttle::email_key(email), factor.session_version, factor.factor, now_ms) else {
+            let limit_key = factor.limit_key.clone();
+            let Some(id) = state.runtime.pending_logins.create(factor, &super::throttle::email_key(email), now_ms) else {
                 // No random id, or the store is full of live sign-ins: a generic failure, uncounted.
                 return respond(LOGIN_FAILURE_REDIRECT, Vec::new());
             };
             let mut cookies = session::clear_cookies(session::cookie_name(ctx.secure), &present, ctx.secure);
             cookies.push(pending_login::set_cookie(ctx.secure, &id));
             // The new pending cookie replaces the old one: no expiry line for the same name.
-            return form_response(TWO_FACTOR_PAGE, cookies);
+            // Closed app codes are told at once. The pending sign-in exists all the same: a backup
+            // code completes it.
+            let locked = throttle.is_factor_locked(&limit_key, now_unix_ms());
+            return form_response(if locked { TWO_FACTOR_LOCKED_REDIRECT } else { TWO_FACTOR_PAGE }, cookies);
         }
         LoginOutcome::Disabled => (FailureReason::AccountDisabled, "/login?error=disabled"),
         LoginOutcome::Pending => (FailureReason::AccountPending, "/login?error=pending"),
@@ -301,12 +307,26 @@ pub(super) async fn audit_lock_transitions(state: &AppState, ctx: &RequestContex
     }
 }
 
+/// The wrong code that closed the app codes of an account, once per closing.
+async fn audit_factor_lock(state: &AppState, ctx: &RequestContext, account_key: &str) {
+    let email = account_key.strip_prefix("email:").unwrap_or(account_key);
+    audit_quietly(state, AuditEntry {
+        action: "auth:login-locked".into(),
+        target: Some(bounded_audit_target(email)),
+        ip: ctx.ip.clone(),
+        after: Some(serde_json::json!({ "factor": "totp" })),
+        ..AuditEntry::default()
+    }).await;
+}
+
 /// Completes a pending sign-in with a TOTP or backup code (form field `totp`).
 ///
 /// Only a live pending sign-in of this browser can complete, once: its lock serialises concurrent
 /// submissions, and the first success takes it out of the store before the session exists. The
-/// address and the account are throttled like the password step — factor failures count against
-/// the same account limit — and each pending sign-in dies after [`pending_login::MAX_ATTEMPTS`]
+/// address and the account are throttled like the password step. A wrong code of the authenticator
+/// app counts for the account over all addresses instead of the pair of account and address; while
+/// that limit is reached such codes are refused unread and the pending sign-in stays, so a backup
+/// code can still complete it. Each pending sign-in dies after [`pending_login::MAX_ATTEMPTS`]
 /// wrong codes. The account is read again with the code, and once more in the transaction that
 /// writes the `login` audit, before any session is issued.
 /// Which screen sent the code: `/login/2fa` (`method=totp`) or `/login/2fa/backup`
@@ -347,7 +367,8 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
         store.take_if_current(&id, &slot);
     };
     // Read after the wait for the lock: a verification ahead of this one may have completed or
-    // spent it, a cancel or a new password step may have removed it, or it may have expired.
+    // spent it, a cancel or a new password step of this browser may have removed it, or it may
+    // have expired.
     if !pending.live(now_unix_ms()) || !store.is_current(&id, &slot) {
         end(&mut pending);
         return expired();
@@ -377,8 +398,9 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     };
 
     // Once more right before the code is used: a code spent on a sign-in that cannot complete is
-    // lost to the user. (A cancel or a new password step that lands during the check itself, or a
-    // failed final re-check, still spends it — the pending sign-in is gone either way.)
+    // lost to the user. (A cancel or a new password step of this browser that lands during the
+    // check itself, or a failed final re-check, still spends it — the pending sign-in is gone
+    // either way.)
     if !pending.live(now_unix_ms()) || !store.is_current(&id, &slot) {
         end(&mut pending);
         return expired();
@@ -386,12 +408,38 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     let code = crate::crypto::js_trim(form.get("totp").unwrap_or(""));
     let factor = StoredFactor { totp_secret: account.totp_secret, backup_codes: account.backup_codes };
     // The time the code is checked against is read now, after any wait, not at request start.
+    let checked_ms = now_unix_ms();
+    // Admitted after the last wait before the check; a wrong code is kept below without another
+    // one, so hanging up does not avoid the count.
+    let factor_attempt = if method.is_some_and(|kind| login::is_app_code(kind, code)) {
+        let Some(attempt) = throttle.begin_factor(&pending.limit_key, checked_ms) else {
+            // Refused unread: no time step is recorded, the pending sign-in stays and loses no
+            // attempt, and the address and the pair get theirs back on drop.
+            auth_log::append(log_file, ip, FailureReason::AccountThrottled, now_ms);
+            return form_response(TWO_FACTOR_LOCKED_REDIRECT, Vec::new());
+        };
+        Some(attempt)
+    } else {
+        None
+    };
     let accepted = match method {
-        Some(kind) => login::accept_second_factor(&state, &pending.user_id, factor, kind, code, now_unix_ms()).await?,
+        Some(kind) => login::accept_second_factor(&state, &pending.user_id, factor, kind, code, checked_ms).await?,
         None => false,
     };
     if !accepted {
-        account_attempt.keep();
+        let (locked, announce) = match factor_attempt {
+            // Not for the pair as well: that one also guards the password step, and with it the
+            // way to a backup code. The account limit is the same and covers every address.
+            Some(attempt) => {
+                attempt.keep();
+                drop(account_attempt);
+                (throttle.is_factor_locked(&pending.limit_key, checked_ms), throttle.take_factor_lock_notice(&pending.limit_key, checked_ms))
+            }
+            None => {
+                account_attempt.keep();
+                (false, false)
+            }
+        };
         if let Some(attempt) = ip_attempt {
             attempt.keep();
         }
@@ -403,8 +451,15 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
             end(&mut pending);
         }
         drop(pending);
+        if announce {
+            audit_factor_lock(&state, &ctx, &key).await;
+        }
         audit_lock_transitions(&state, &ctx, &key, now_ms).await;
-        return if spent { expired() } else { form_response(invalid, Vec::new()) };
+        return if spent {
+            expired()
+        } else {
+            form_response(if locked { TWO_FACTOR_LOCKED_REDIRECT } else { invalid }, Vec::new())
+        };
     }
 
     // Consumed here, exactly once: an expired (the code check can take a while), replaced or
@@ -416,6 +471,8 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     }
     let Some(user) = pending_login::complete_login(&state, &pending, &ctx, &now_unix_ms).await? else { return expired() };
     throttle.clear_account(&login_key);
+    // The app-code limit is not cleared: a sign-in of the owner must not hand out new codes.
+    drop(factor_attempt);
     drop(account_attempt);
     drop(ip_attempt);
 

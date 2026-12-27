@@ -98,6 +98,10 @@ async fn users_views_and_commands() {
 
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.create", &boss, Some("email=bad&password=Passw0rd-x&confirmPassword=Passw0rd-x&role=viewer")).await;
     assert_eq!((status, body["error"]["fieldErrors"]["email"].as_str()), (StatusCode::BAD_REQUEST, Some("올바른 이메일 형식을 입력하세요.")));
+    let long_email = format!("email={}%40example.test&password=Passw0rd-x&confirmPassword=Passw0rd-x&role=viewer", "%C3%A9".repeat(160));
+    let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.create", &boss, Some(&long_email)).await;
+    assert_eq!((status, body["error"]["fieldErrors"]["email"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("이메일이 너무 깁니다.")));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.create", &boss, Some("email=v%40example.test&password=Passw0rd-x&confirmPassword=Passw0rd-x&role=viewer")).await;
     assert_eq!(status, StatusCode::OK);
     let redirect = body["redirectTo"].as_str().unwrap();
@@ -106,7 +110,7 @@ async fn users_views_and_commands() {
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.updateRole", &boss, Some("id=ed&role=viewer")).await;
     assert_eq!((status, body), (StatusCode::OK, json!({"redirectTo": "/admin/users/ed"})));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.resetPassword", &boss, Some("id=ed&password=Passw0rd-x&confirmPassword=Passw0rd-x")).await;
-    assert_eq!((status, body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("이 계정은 OAuth 로그인만 사용합니다 — 비밀번호를 설정할 수 없습니다.")));
+    assert_eq!((status, body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("외부 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다.")));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.toggle", &boss, Some("id=ed")).await;
     assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true}, "refresh": true})));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.users.delete", &boss, Some("id=boss")).await;
@@ -144,6 +148,84 @@ async fn security_view_and_commands() {
     assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true}, "refresh": true})));
     let (status, _) = call(&app, "POST", "/api/ui/v1/forms/admin.security.revokeGateway", &boss, Some("id=missing")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn policy_save_redirects_only_when_it_revokes_the_callers_session() {
+    let db = test_db().await;
+    let app = app(&db);
+    let boss = setup(&db).await;
+    let policy_form = "/api/ui/v1/forms/admin.security.updateTwoFactorPolicy";
+    let security_view = "/api/ui/v1/admin/security";
+
+    let (status, body) = call(
+        &app,
+        "POST",
+        policy_form,
+        &boss,
+        Some("require2faOauth=true"),
+    )
+    .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({"result": {"ok": true}, "refresh": true}))
+    );
+    assert_eq!(
+        call(&app, "GET", security_view, &boss, None).await.0,
+        StatusCode::OK
+    );
+
+    db.client
+        .batch_execute(
+            "INSERT INTO oauth_providers (id, name, issuer, client_id, client_secret_enc)
+             VALUES ('kc', 'KC', 'https://idp.example.test', 'c', 'enc:v1:x');
+             INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 's', 'boss')",
+        )
+        .await
+        .unwrap();
+
+    let (status, body) = call(
+        &app,
+        "POST",
+        policy_form,
+        &boss,
+        Some("require2faAdmin=true&require2faUser=true&require2faOauth=false"),
+    )
+    .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({"result": {"ok": true}, "redirectTo": "/login"}))
+    );
+    assert_eq!(
+        call(&app, "GET", security_view, &boss, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let rows = db
+        .client
+        .query("SELECT session_version FROM users ORDER BY id", &[])
+        .await
+        .unwrap();
+    let versions: Vec<i32> = rows.iter().map(|row| row.get(0)).collect();
+    assert_eq!(versions, [5, 4]);
+
+    let renewed = cookie_for("boss", 5, true);
+    let (status, body) = call(
+        &app,
+        "POST",
+        policy_form,
+        &renewed,
+        Some("require2faAdmin=true&require2faUser=true&require2faOauth=true"),
+    )
+    .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({"result": {"ok": true}, "redirectTo": "/login"}))
+    );
+    assert_eq!(
+        call(&app, "GET", security_view, &renewed, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]
@@ -202,7 +284,7 @@ async fn oauth_provider_views_and_commands() {
     let create = "id=kc&name=Keycloak&issuer=https%3A%2F%2Fidp.example.test&clientId=c&clientSecret=s&scope=&enabled=true&sortOrder=0";
 
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.oauth.create", &boss, Some("id=kc&issuer=http%3A%2F%2Fx")).await;
-    assert_eq!((status, body["error"]["fieldErrors"]["issuer"].as_str()), (StatusCode::BAD_REQUEST, Some("로그인 서버 주소는 https 여야 합니다.")));
+    assert_eq!((status, body["error"]["fieldErrors"]["issuer"].as_str()), (StatusCode::BAD_REQUEST, Some("로그인 서버 주소는 https여야 합니다.")));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.oauth.create", &boss, Some(create)).await;
     assert_eq!((status, body), (StatusCode::OK, json!({"redirectTo": "/admin/oauth/kc"})));
 
@@ -221,6 +303,30 @@ async fn oauth_provider_views_and_commands() {
     assert_eq!((status, body), (StatusCode::OK, json!({"redirectTo": "/admin/oauth"})));
     let (status, _) = call(&app, "GET", "/api/ui/v1/admin/oauth/kc", &boss, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn switch_off_sends_a_linked_caller_to_login() {
+    let db = test_db().await;
+    let app = app(&db);
+    let boss = setup(&db).await;
+    let create = "id=kc&name=Keycloak&issuer=https%3A%2F%2Fidp.example.test&clientId=c&clientSecret=s&scope=&enabled=true&sortOrder=0";
+    let keep = create.replace("clientSecret=s", "clientSecret=__keep__");
+    let stop = keep.replace("enabled=true", "enabled=false");
+    call(&app, "POST", "/api/ui/v1/forms/admin.oauth.create", &boss, Some(create)).await;
+    db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 's', 'boss')", &[]).await.unwrap();
+
+    // A save that leaves it on ends no session.
+    let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.oauth.update", &boss, Some(&keep)).await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"redirectTo": "/admin/oauth/kc"})));
+
+    for (command, form) in [("toggle", "id=kc&enabled=false"), ("update", stop.as_str()), ("delete", "id=kc")] {
+        db.client.batch_execute("UPDATE oauth_providers SET enabled = true; UPDATE users SET session_version = 3").await.unwrap();
+        let (status, body) = call(&app, "POST", &format!("/api/ui/v1/forms/admin.oauth.{command}"), &boss, Some(form)).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true}, "redirectTo": "/login"})), "{command}");
+        assert_eq!(call(&app, "GET", "/api/ui/v1/admin/oauth", &boss, None).await.0, StatusCode::UNAUTHORIZED, "{command}: the old cookie is dead");
+    }
 }
 
 #[tokio::test]
@@ -277,17 +383,36 @@ async fn secrets_health_classifies_every_sealed_column() {
         INSERT INTO smtp_settings (id, host, port, from_email, password_enc) VALUES ('current', 'smtp.example.test', 587, 'a@b.c', '{other_key}');
         INSERT INTO webhook_targets (id, name, format, url_enc, headers_enc, events) VALUES ('w', 'hook', 'generic', 'https://plain.example.test', '{other_key}', '[]');
         UPDATE users SET totp_secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' WHERE id = 'boss';
+        INSERT INTO certificates (id, domains, dns_provider_token_enc) VALUES ('c', '[\"c.example.test\"]', '{other_key}'), ('empty', '[]', '{ok}'), ('no-token', '[\"missing.test\"]', '');
+        INSERT INTO nodes (id, name, base_url, token_enc, token_role, instance_id) VALUES
+            ('n', 'Node', 'https://node.test', '{ok}', 'admin', 'instance'),
+            ('empty', 'Empty', 'https://empty.test', ' ', 'admin', 'empty');
+        INSERT INTO backup_keys (id, sealed_key, is_current) VALUES
+            ('11111111-aaaa-4444-8888-111111111111', '{ok}', true),
+            ('11111111-aaaa-4444-8888-222222222222', '', false),
+            ('11111111-aaaa-4444-8888-333333333333', '{other_key}', false);
     ")).await.unwrap();
 
     let (status, view) = call(&app, "GET", "/api/ui/v1/admin/secrets", &boss, None).await;
     assert_eq!(status, StatusCode::OK, "{view}");
     assert_eq!(view, json!([
         {"kind": "oauth", "label": "KC", "state": "sealed-ok", "href": "/admin/oauth/kc/edit"},
+        {"kind": "cloudflare", "label": "c.example.test", "state": "sealed-broken", "href": "/certificates/c"},
+        {"kind": "certificate", "label": "c.example.test", "state": "absent", "href": "/certificates/c"},
+        {"kind": "cloudflare", "label": "empty", "state": "sealed-ok", "href": "/certificates/empty"},
+        {"kind": "certificate", "label": "empty", "state": "absent", "href": "/certificates/empty"},
+        {"kind": "certificate", "label": "missing.test", "state": "absent", "href": "/certificates/no-token"},
         {"kind": "smtp", "label": "smtp.example.test", "state": "sealed-broken", "href": "/admin/settings/smtp"},
         {"kind": "webhook", "label": "hook", "state": "sealed-broken", "href": "/admin/notifications/webhooks/w/edit"},
         {"kind": "totp", "label": "boss@example.test", "state": "plaintext", "href": "/admin/users/boss"},
+        {"kind": "node", "label": "Node", "state": "sealed-ok", "href": "/nodes/n"},
+        {"kind": "backup-key", "label": "11111111-aaaa-4444-8888-111111111111", "state": "sealed-ok", "href": "/admin/backups"},
+        {"kind": "backup-key", "label": "11111111-aaaa-4444-8888-333333333333", "state": "sealed-broken", "href": "/admin/backups"},
     ]), "a broken header outranks a plaintext URL; only 2FA users are listed");
-    assert!(!view.to_string().contains("JBSWY3DP"), "never the values");
+    let text = view.to_string();
+    for value in ["JBSWY3DP", &ok, &other_key] {
+        assert!(!text.contains(value), "never the values");
+    }
 }
 
 #[tokio::test]
@@ -301,12 +426,22 @@ async fn pending_queue_views_and_commands() {
     let (status, queue) = call(&app, "GET", "/api/ui/v1/admin/pending", &boss, None).await;
     assert_eq!((status, queue.as_array().unwrap().len()), (StatusCode::OK, 1));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.pending.approve", &boss, Some("id=p&role=editor")).await;
-    assert_eq!((status, body), (StatusCode::OK, json!({"redirectTo": "/admin/pending"})));
+    assert_eq!((status, body), (StatusCode::OK, json!({
+        "result": {"ok": true, "outcome": "approved", "role": "editor", "user": {"email": "p@example.test", "displayName": null}},
+        "redirectTo": "/admin/pending",
+    })));
     let (_, queue) = call(&app, "GET", "/api/ui/v1/admin/pending", &boss, None).await;
     assert_eq!(queue, json!([]));
     let (status, body) = call(&app, "POST", "/api/ui/v1/forms/admin.pending.reject", &boss, Some("id=p")).await;
-    assert_eq!((status, body), (StatusCode::OK, json!({"redirectTo": "/admin/pending"})));
+    assert_eq!((status, body), (StatusCode::OK, json!({"result": {"ok": true, "outcome": "unchanged"}, "redirectTo": "/admin/pending"})));
     assert_eq!(audit_rows(&db.client, "user:reject").await.len(), 0, "an approved account is not rejected");
+
+    insert_user(&db.client, UserRow { id: "q", email: "q@example.test", role: "viewer", approved: false, ..Default::default() }, None).await;
+    let (_, body) = call(&app, "POST", "/api/ui/v1/forms/admin.pending.reject", &boss, Some("id=q")).await;
+    assert_eq!(body["result"], json!({"ok": true, "outcome": "rejected", "user": {"email": "q@example.test", "displayName": null}}));
+    let (_, body) = call(&app, "POST", "/api/ui/v1/forms/admin.pending.approve", &boss, Some("id=q&role=viewer")).await;
+    assert_eq!(body["result"], json!({"ok": true, "outcome": "unchanged"}), "a rejected account is not approved");
+    assert_eq!(audit_rows(&db.client, "user:approve").await.len(), 1);
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useActionState, useId, useState } from "react";
 import Link from "next/link";
 import type { BasicFormState } from "@repo/contracts";
 import {
@@ -15,16 +15,25 @@ import {
   buttonClassName,
   formFieldsClassName,
 } from "@repo/ui";
+import { formErrorSummary, useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { useApiAction } from "@/lib/use-api-action";
 import { usePasskeyCeremony } from "@/lib/passkey-client";
 import type { PasskeyListView, PasskeyRowView } from "@/lib/passkey-api";
-import { FormErrors } from "@/components/form-errors";
+import { FormErrors, formError } from "@/components/form-errors";
 import styles from "./passkeys.module.css";
+
+/** What a try that did not register says: a refusal is an alert, a cancel or a known device a status. */
+const ANSWER = '[role="alert"],[role="status"]';
 
 export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
   const id = useId();
   const ceremony = usePasskeyCeremony("registration");
   const waiting = ceremony.phase === "waiting";
+  // The phase and not the API's answer: the browser's own refusals and a cancel leave the answer empty.
+  const focusError = useFormErrorFocus(ceremony.phase, {
+    failed: ceremony.phase !== "idle" && !waiting,
+    target: (form) => formErrorSummary(form) ?? form.querySelector<HTMLElement>(ANSWER),
+  });
   const disabled =
     !data.availability.available ||
     !data.hasPassword ||
@@ -32,13 +41,20 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
     !ceremony.supported;
   return (
     <form
+      noValidate
       onSubmit={(event) => {
+        if (!disabled && !waiting) {
+          focusError(event);
+          void ceremony.submit(new FormData(event.currentTarget));
+        }
         event.preventDefault();
-        if (!disabled) void ceremony.submit(new FormData(event.currentTarget));
       }}
     >
-      <FormErrors errors={ceremony.result.fieldErrors} />
       <FormStack>
+        <FormErrors
+          errors={ceremony.result.fieldErrors}
+          targets={{ name: `${id}-name`, currentPassword: `${id}-password` }}
+        />
         <Card
           id={`${id}-register-card`}
           title="패스키"
@@ -96,7 +112,7 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
             ) : null}
             {waiting ? (
               <div data-wide>
-                <Banner tone="info" title="기기에서 확인해 주세요." />
+                <Banner tone="info" title="기기에서 확인하세요." />
               </div>
             ) : null}
             {ceremony.phase === "cancelled" ? (
@@ -112,7 +128,7 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
                 />
               </div>
             ) : null}
-            {ceremony.result.error ? (
+            {formError(ceremony.result) ? (
               <div data-wide>
                 <Banner
                   tone="error"
@@ -120,12 +136,12 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
                   title={ceremony.result.error}
                 />
               </div>
-            ) : ceremony.phase === "failed" ? (
+            ) : ceremony.phase === "failed" && !ceremony.result.error ? (
               <div data-wide>
                 <Banner
                   tone="error"
                   role="alert"
-                  title="패스키를 등록하지 못했습니다. 다시 시도해 주세요."
+                  title="패스키를 등록하지 못했습니다. 다시 시도하세요."
                 />
               </div>
             ) : null}
@@ -146,7 +162,7 @@ export function RegisterPasskeyForm({ data }: { data: PasskeyListView }) {
           )}
           <Button type="submit" disabled={waiting || disabled}>
             <Icon name={waiting ? "pending" : "fingerprint"} />
-            {waiting ? "기기 확인 중" : "패스키 만들기"}
+            {waiting ? "기기 확인 중" : "패스키 등록"}
           </Button>
         </FormBar>
       </FormStack>
@@ -160,19 +176,22 @@ export function RenamePasskeyForm({ row }: { row: PasskeyRowView }) {
     useApiAction<BasicFormState>({ id: "account.passkeys.rename", args: [] }),
     { ok: false },
   );
+  const focusError = useFormErrorFocus(state);
+  // Controlled: a form action resets uncontrolled fields, and a refused name must stay to be corrected.
+  const [name, setName] = useState(row.name);
   return (
-    <form action={action}>
+    <form action={action} onSubmit={focusError} noValidate>
       <input type="hidden" name="id" value={row.id} />
-      <FormErrors errors={state.fieldErrors} />
       <FormStack>
+        <FormErrors errors={state.fieldErrors} targets={{ name: `${id}-name` }} />
         <Card
           id={`${id}-rename-card`}
-          title="표시 이름"
+          title="이름"
           errorCount={
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
         >
-          <div className={formFieldsClassName({ columns: 1 })}>
+          <div className={formFieldsClassName({ columns: 2 })}>
             <Field
               label="이름"
               htmlFor={`${id}-name`}
@@ -182,13 +201,14 @@ export function RenamePasskeyForm({ row }: { row: PasskeyRowView }) {
             >
               <TextInput
                 name="name"
-                defaultValue={row.name}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
                 maxLength={64}
                 required
               />
             </Field>
-            {state.error ? (
-              <Banner tone="error" role="alert" title={state.error} />
+            {formError(state) ? (
+              <Banner tone="error" role="alert" title={state.error} data-wide />
             ) : null}
           </div>
         </Card>
@@ -199,8 +219,8 @@ export function RenamePasskeyForm({ row }: { row: PasskeyRowView }) {
           >
             취소
           </Link>
-          <Button type="submit" disabled={pending}>
-            이름 저장
+          <Button type="submit" pending={pending} pendingLabel="변경 중…">
+            이름 변경
           </Button>
         </FormBar>
       </FormStack>

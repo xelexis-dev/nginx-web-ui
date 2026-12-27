@@ -128,7 +128,7 @@ pub(super) const BACKUP_KEPT_KIND: &str = "system.db_upgrade_backup_kept";
 pub(crate) fn backup_kept_notification(backup: &super::types::RetainedCopy, location: &str) -> UpgradeNotification {
     UpgradeNotification {
         kind:BACKUP_KEPT_KIND, severity:"info", title:"PG15 백업을 보관하고 있습니다",
-        body:format!("업그레이드 전 PG15 데이터 백업({} 바이트)을 {location}에 보관하고 있습니다. 자동으로 지우지 않습니다. 1.19.11로 되돌리려면 컨테이너를 중지하고 2.0.3 이미지의 오프라인 진입점으로 restore-pg15를 실행하세요. 복원하면 업그레이드 이후의 변경은 사라집니다. 2.0.3 이미지를 정상 시작해 2.1 이상에서 사용한 데이터를 열지 마세요. 되돌릴 필요가 없으면 컨테이너를 중지하고 같은 볼륨으로 {} 명령을 실행해 지울 수 있습니다. 자세한 절차는 업그레이드 안내를 참고하세요.",backup.bytes,backup.remove_command),
+        body:format!("업그레이드 전 PG15 데이터 백업({})을 {location}에 보관하고 있습니다. 자동으로 지우지 않습니다. 1.19.11로 되돌리려면 컨테이너를 중지하고 2.0.3 이미지의 오프라인 진입점으로 restore-pg15를 실행하세요. 복원하면 업그레이드 이후의 변경은 사라집니다. 2.0.3 이미지를 정상 시작해 2.1 이상에서 사용한 데이터를 열지 마세요. 되돌릴 필요가 없으면 컨테이너를 중지하고 같은 볼륨으로 {} 명령을 실행해 지울 수 있습니다. 자세한 절차는 업그레이드 안내를 참고하세요.",crate::notifications::mail::mib_display(backup.bytes),backup.remove_command),
         dedupe_key:format!("db-upgrade-backup:{}",backup.id),data:serde_json::json!({"backupId":backup.id,"bytes":backup.bytes}),
     }
 }
@@ -244,7 +244,7 @@ pub(crate) mod tests {
         let value=sample();let backup=value.backup.as_ref().unwrap();let kept=backup_kept_notification(backup,"/var/lib/postgresql/data/.nwui-pg15-backup/kept");
         assert_eq!((kept.kind,kept.severity,kept.title),("system.db_upgrade_backup_kept","info","PG15 백업을 보관하고 있습니다"));
         assert_eq!(kept.dedupe_key,"db-upgrade-backup:kept");assert_eq!(kept.data,serde_json::json!({"backupId":"kept","bytes":2048}));
-        assert_eq!(kept.body,"업그레이드 전 PG15 데이터 백업(2048 바이트)을 /var/lib/postgresql/data/.nwui-pg15-backup/kept에 보관하고 있습니다. 자동으로 지우지 않습니다. 1.19.11로 되돌리려면 컨테이너를 중지하고 2.0.3 이미지의 오프라인 진입점으로 restore-pg15를 실행하세요. 복원하면 업그레이드 이후의 변경은 사라집니다. 2.0.3 이미지를 정상 시작해 2.1 이상에서 사용한 데이터를 열지 마세요. 되돌릴 필요가 없으면 컨테이너를 중지하고 같은 볼륨으로 nwui-db-upgrade remove-pg15-backup --confirm kept 명령을 실행해 지울 수 있습니다. 자세한 절차는 업그레이드 안내를 참고하세요.");
+        assert_eq!(kept.body,"업그레이드 전 PG15 데이터 백업(0MiB)을 /var/lib/postgresql/data/.nwui-pg15-backup/kept에 보관하고 있습니다. 자동으로 지우지 않습니다. 1.19.11로 되돌리려면 컨테이너를 중지하고 2.0.3 이미지의 오프라인 진입점으로 restore-pg15를 실행하세요. 복원하면 업그레이드 이후의 변경은 사라집니다. 2.0.3 이미지를 정상 시작해 2.1 이상에서 사용한 데이터를 열지 마세요. 되돌릴 필요가 없으면 컨테이너를 중지하고 같은 볼륨으로 nwui-db-upgrade remove-pg15-backup --confirm kept 명령을 실행해 지울 수 있습니다. 자세한 절차는 업그레이드 안내를 참고하세요.");
         let failed=activation_failed_notification("attempt","activation_failed");
         assert_eq!((failed.kind,failed.severity,failed.title),("system.db_upgrade_activation_failed","error","업그레이드 후 서비스 시작에 실패했습니다"));
         assert_eq!(failed.dedupe_key,"db-upgrade-activation:attempt:activation_failed");

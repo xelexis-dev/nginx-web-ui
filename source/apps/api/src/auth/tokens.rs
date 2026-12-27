@@ -162,7 +162,13 @@ pub async fn detail_view(state: &AppState, actor: &SessionPrincipal, scope: &Tok
 /// Issue from the form; the plaintext is returned in `result` and nowhere else (no redirect:
 /// that would carry it through a URL, history or logs).
 pub async fn issue_from_form(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, kind: TokenKind, form: &FormInput) -> Result<FormResult, ApiError> {
-    let value = parse_issue_form(form, super::principal::now_unix_ms()).map_err(|fields| issue_error(TokenError::Invalid(fields)))?;
+    let value = match parse_issue_form(form, super::principal::now_unix_ms()) {
+        Ok(value) => value,
+        Err(mut fields) => {
+            super::account::name_missing_password(state, &actor.user_id, form.get("currentPassword"), &mut fields).await?;
+            return Err(issue_error(TokenError::Invalid(fields)));
+        }
+    };
     let name = value.name.clone();
     let proved_hash = super::account::prove_sensitive_action(state, actor, form.get("currentPassword")).await?;
     let issued = issue(state, actor, ctx, kind, proved_hash.as_deref(), value).await.map_err(issue_error)?;

@@ -2,6 +2,7 @@
 import { Button, buttonClassName } from "@repo/ui";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import styles from "./status-screen.module.css";
 import { ThemeSync } from "./theme-sync";
 
@@ -48,6 +49,18 @@ export function ErrorView({
   standalone,
   staleDeployment,
 }: ErrorViewProps) {
+  const title = staleDeployment
+    ? "새 버전이 배포되었습니다"
+    : "화면을 불러오지 못했습니다";
+  useEffect(() => {
+    const previous = document.title;
+    const current = `${title} · nginx-web-ui`;
+    document.title = current;
+    return () => {
+      if (document.title === current) document.title = previous;
+    };
+  }, [title]);
+
   const card = (
     <div className={styles.card}>
       <ThemeSync />
@@ -61,11 +74,7 @@ export function ErrorView({
         {staleDeployment ? "404 Not Found" : "500 Internal Server Error"}
       </p>
       <div className={styles.rule} />
-      <h1 className={styles.title}>
-        {staleDeployment
-          ? "새 버전이 배포되었습니다"
-          : "화면을 불러오지 못했습니다"}
-      </h1>
+      <h1 className={styles.title}>{title}</h1>
       <p className={styles.description}>
         {staleDeployment
           ? "방금 누른 작업은 처리되지 않았습니다. 입력하던 내용을 복사해 둔 뒤 새로고침하세요."
@@ -101,7 +110,7 @@ export function ErrorView({
             href={homeHref}
             className={buttonClassName({ variant: "secondary" })}
           >
-            {homeLabel ?? "처음으로"}
+            {homeLabel ?? "개요로 가기"}
           </Link>
         ) : null}
       </div>

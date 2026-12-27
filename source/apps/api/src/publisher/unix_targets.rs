@@ -55,26 +55,34 @@ pub(super) fn extend_scan(conf:&BTreeMap<String,Vec<u8>>,stream:&BTreeMap<String
     actions
 }
 
-pub(super) fn apply_actions(data:&crate::control::model::ConfigSnapshotData,outcome:&mut crate::control::model::RenderOutcome,actions:&[Action]) {
+pub(super) fn apply_actions(data:&crate::control::model::ConfigSnapshotData,outcome:&mut crate::control::model::RenderOutcome,actions:&[Action]) -> bool {
+    let mut removed = true;
     for action in actions {
         match &action.unit {
-            Unit::ConfFile(name)=>{outcome.rendered.conf.remove(name);},
-            Unit::StreamFile(name)=>{outcome.rendered.stream.remove(name);},
+            Unit::ConfFile(name)=>{removed &= outcome.rendered.conf.remove(name).is_some();},
+            Unit::StreamFile(name)=>{removed &= outcome.rendered.stream.remove(name).is_some();},
             Unit::UpstreamBlock(name)=>{
                 if let Some(bytes)=outcome.rendered.conf.get_mut(guard_targets::UPSTREAMS_FILE) {
                     let mut text=String::from_utf8_lossy(bytes).into_owned();
-                    if let Some(block)=guard_targets::upstream_blocks(&text).into_iter().find(|block|block.name==*name) {text.replace_range(block.range,"");}
+                    if let Some(block)=guard_targets::upstream_blocks(&text).into_iter().find(|block|block.name==*name) {
+                        text.replace_range(block.range,"");
+                    } else {
+                        removed = false;
+                    }
                     *bytes=text.into_bytes();
+                } else {
+                    removed = false;
                 }
             },
         }
     }
-    super::apply::extend_containment(outcome,data,actions);
+    super::apply::extend_containment(outcome,data,actions) && removed
 }
 
-pub(super) fn filter_outcome(data:&crate::control::model::ConfigSnapshotData,outcome:&mut crate::control::model::RenderOutcome)->Vec<Action> {
+pub(super) fn filter_outcome(data:&crate::control::model::ConfigSnapshotData,outcome:&mut crate::control::model::RenderOutcome)->(Vec<Action>,bool) {
     let mut scan=TargetScan::default();let actions=extend_scan(&outcome.rendered.conf,&outcome.rendered.stream,&mut scan);
-    apply_actions(data,outcome,&actions);actions
+    let complete = apply_actions(data,outcome,&actions);
+    (actions, complete)
 }
 
 pub(super) fn notices(actions:&[Action])->Vec<String> {

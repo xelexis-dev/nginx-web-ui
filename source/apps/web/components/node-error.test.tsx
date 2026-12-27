@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { DEFAULT_DOMAIN_FAILURE_TITLE, NodeErrorCard } from "./node-error";
+import { DEFAULT_DOMAIN_FAILURE_TITLE, NodeErrorCard, STORED_TOKEN_UNREADABLE } from "./node-error";
+import { ShellRole } from "./operations/shell-role";
 
 /**
  * **왜 헬퍼의 props 단언만으로는 부족한가.** `lib/node-page.test.tsx` 와
@@ -142,6 +143,44 @@ describe("NodeErrorCard — 이동 대상", () => {
 
     expect(link?.href).toBe("/nodes/node-1/edit");
   });
+
+  it("unauthorized 는 할 일을 말하고, 버튼은 여는 화면의 이름이다", () => {
+    const html = renderToStaticMarkup(
+      <NodeErrorCard {...REFS} failure={{ kind: "unauthorized", message: "끊김" }} />,
+    );
+
+    expect(html).toContain(">연결을 해제한 뒤 새 토큰으로 다시 연결하세요.</p>");
+    expect(html).toContain(">연결 설정</a>");
+    expect(html).not.toContain("다시 연결하기");
+  });
+
+  it.each(["editor", "viewer"] as const)("unauthorized 는 %s 에게 못 여는 화면을 권하지 않는다", (role) => {
+    const card = <NodeErrorCard {...REFS} failure={{ kind: "unauthorized", message: "끊김" }} />;
+    const inShell = (value: typeof role | "admin") => renderToStaticMarkup(<ShellRole.Provider value={value}>{card}</ShellRole.Provider>);
+
+    expect(inShell(role)).toContain("이 노드가 연결을 끊었습니다");
+    expect(inShell(role)).toMatch(/<a[^>]*href="\/nodes"[^>]*>노드 목록으로<\/a>/);
+    expect(inShell(role)).not.toContain("연결 설정");
+    expect(inShell(role)).not.toContain("연결을 해제한 뒤");
+    expect(inShell("admin")).toBe(renderToStaticMarkup(card));
+  });
+
+  it("does not blame the node when the gateway cannot open its own stored token", () => {
+    const card = <NodeErrorCard {...REFS} failure={{ kind: "unauthorized", message: STORED_TOKEN_UNREADABLE }} />;
+    const inShell = (value: "admin" | "editor" | "viewer") => renderToStaticMarkup(<ShellRole.Provider value={value}>{card}</ShellRole.Provider>);
+
+    for (const role of ["admin", "editor", "viewer"] as const) {
+      expect(inShell(role)).toContain("저장된 노드 토큰을 읽을 수 없습니다</p>");
+      expect(inShell(role)).not.toContain("이 노드가 연결을 끊었습니다");
+    }
+    // The remedy and the ways out are those of a node that refused the token.
+    expect(inShell("admin")).toContain(">연결을 해제한 뒤 새 토큰으로 다시 연결하세요.</p>");
+    expect(inShell("admin")).toMatch(/<a[^>]*href="\/nodes\/node-1\/edit"[^>]*>연결 설정<\/a>/);
+    for (const role of ["editor", "viewer"] as const) {
+      expect(inShell(role)).toMatch(/<a[^>]*href="\/nodes"[^>]*>노드 목록으로<\/a>/);
+      expect(inShell(role)).not.toContain("연결을 해제한 뒤");
+    }
+  });
 });
 
 /**
@@ -249,6 +288,17 @@ describe("NodeErrorCard — domain_failure 제목", () => {
     expect(text).toContain("acme: dns-01 challenge failed");
   });
 
+  it("null puts the node's message in the title, once and without output", () => {
+    const message = "인증서를 저장하지 못했습니다.";
+    const html = renderToStaticMarkup(
+      <NodeErrorCard {...REFS} failure={{ kind: "domain_failure", message }} domainFailureTitle={null} />,
+    );
+    expect(html.split(message)).toHaveLength(2);
+    expect(html).not.toContain("nginx");
+    expect(html).not.toContain("<pre");
+    expect(html.match(/role="(?:alert|status)"/g)).toEqual(['role="alert"']);
+  });
+
   /** 제목을 바꿔도 배너는 배너다 — 카드로 승격하면 화면을 떠나는 링크가 생긴다. */
   it("제목을 바꿔도 배너 모양은 그대로다", () => {
     const rendered = NodeErrorCard({
@@ -296,7 +346,12 @@ describe("NodeErrorCard — 막다른 갈래에도 나갈 길이 있다", () => 
 
     // 등급이 모자라 막힌 것은 쓰기 화면이고 목록은 `config:read` 라 열린다 —
     // 되돌아오는 고리가 아니다.
-    expect(link?.href).toBe(REFS.listHref);
+    expect(link).toEqual({ href: REFS.listHref, text: "목록으로 돌아가기" });
+  });
+
+  it("forbidden 에 돌아갈 목록이 없으면 「개요로 가기」다", () => {
+    expect(findLink(NodeErrorCard({ ...REFS, listHref: "/", failure: { kind: "forbidden", message: "" } })))
+      .toEqual({ href: "/", text: "개요로 가기" });
   });
 
   it("version_mismatch 는 목록이 아니라 노드 밖으로 보낸다", () => {
@@ -338,6 +393,20 @@ it("returns no React child for an unknown runtime kind",()=>{
   expect(renderToStaticMarkup(<NodeErrorCard failure={failure} nodeId="n1" retryHref="/nodes/n1" listHref="/nodes"/>)).toBe("");
 });
 
+// 「지금 갱신」 and the TXT check run on the node without the page; a saved change of its state shows on the certificate.
+it("names the certificate after certificate work whose answer got lost, and only then", () => {
+  const card = (failure: Parameters<typeof NodeErrorCard>[0]["failure"], outcome?: "not_sent") => renderToStaticMarkup(
+    <NodeErrorCard {...REFS} failure={failure} outcome={outcome} command="certificate" />);
+  const late = { kind: "unreachable" as const, message: "노드 요청 시간이 초과되었습니다." };
+  const html = card(late);
+  expect(html).toContain("처리 결과를 확인할 수 없습니다");
+  expect(html).toContain("노드에서 이미 처리됐을 수 있습니다. 인증서 상태를 먼저 확인하세요.");
+  expect(html).toContain(`href="${REFS.retryHref}"`);
+  expect(html).toContain("인증서 상세");
+  expect(card(late, "not_sent")).toContain("노드에 연결할 수 없습니다");
+  expect(card({ kind: "domain_failure", message: "ACME" })).not.toContain("처리 결과를");
+});
+
 it("preserves the existing empty explanation paragraph on an unreachable card", () => {
   const html = renderToStaticMarkup(<NodeErrorCard {...REFS} failure={{ kind: "unreachable", message: "" }} />);
   expect(html.match(/<p\b/g)).toHaveLength(2);
@@ -365,4 +434,45 @@ it("drops the repeated title sentence from an unreachable body and keeps other m
   expect(full).toContain(">주소와 인증서 신뢰 설정을 확인하세요.</p>");
   expect(full.match(/노드에 연결할 수 없습니다/g)).toHaveLength(1);
   expect(body("노드 요청 시간이 초과되었습니다.")).toContain(">노드 요청 시간이 초과되었습니다.</p>");
+});
+
+describe("NodeErrorCard — a save without a usable answer", () => {
+  const SAVE = { body: "노드의 Stream 설정이 이미 바뀌었을 수 있습니다.", link: "/nodes/n1/stream/s1", linkLabel: "Stream 상세" };
+  const OFFLINE = { kind: "unreachable" as const, message: "노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요." };
+  const OTHER_SERVER = { kind: "node_error" as const, message: "노드의 버전 또는 식별 정보를 확인할 수 없습니다." };
+  const UNCERTAIN = "저장 결과를 확인할 수 없습니다";
+
+  it.each([OFFLINE, OTHER_SERVER])("$kind before anything was sent: not saved, the whole reason and no way out of the form", (failure) => {
+    const html = renderToStaticMarkup(<NodeErrorCard {...REFS} failure={failure} outcome="not_sent" saveResult={SAVE} />);
+    expect(html).toContain(">저장하지 않았습니다</p>");
+    expect(html).toContain(`>${failure.message}</div>`);
+    expect(html.match(/role="(?:alert|status)"/g)).toEqual(['role="alert"']);
+    expect(html).not.toContain(UNCERTAIN);
+    expect(html).not.toContain("<a ");
+  });
+
+  it.each([OFFLINE, OTHER_SERVER])("$kind after the save was sent: stays uncertain and names the page to check", (failure) => {
+    const html = renderToStaticMarkup(<NodeErrorCard {...REFS} failure={failure} saveResult={SAVE} />);
+    expect(html).toContain(UNCERTAIN);
+    expect(html).toContain("이동하면 이 화면에 입력한 내용이 사라집니다.");
+    expect(html).toMatch(/<a [^>]*href="\/nodes\/n1\/stream\/s1"[^>]*>Stream 상세<\/a>/);
+    expect(html).not.toContain("저장하지 않았습니다");
+  });
+
+  it("changes nothing where the card already says why, or where no form was saved", () => {
+    type Failure = import("@/lib/node-result").NodeFailure;
+    const card = (failure: Failure, save?: typeof SAVE, outcome?: "not_sent") =>
+      renderToStaticMarkup(<NodeErrorCard {...REFS} failure={failure} saveResult={save} outcome={outcome} />);
+    const explained: Failure[] = [
+      { kind: "unauthorized", message: "끊김" },
+      { kind: "forbidden", message: "권한 없음" },
+      { kind: "version_mismatch", message: "안 맞음", nodeVersion: "1.14.0" },
+      { kind: "too_old", message: "노드 기능 없음" },
+      { kind: "not_found", message: "없음" },
+      { kind: "conflict", message: "새로고침한 뒤 다시 저장하세요." },
+      { kind: "rate_limited", message: "요청이 너무 많습니다." },
+    ];
+    for (const failure of explained) expect(card(failure, SAVE, "not_sent"), failure.kind).toBe(card(failure, SAVE));
+    for (const failure of [OFFLINE, OTHER_SERVER]) expect(card(failure, undefined, "not_sent")).toBe(card(failure, undefined));
+  });
 });

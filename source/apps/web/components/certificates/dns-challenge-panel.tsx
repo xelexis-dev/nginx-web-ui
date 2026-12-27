@@ -15,7 +15,7 @@ import {
 // 로컬·노드가 같은 패널을 쓰므로 §9 카드가 이 안에 있어야 한다 —
 // `components/upstreams/upstream-form.tsx` 헤더와 같은 판단.
 import { NodeErrorCard } from "@/components/node-error";
-import { CancelIssuanceButton } from "./cancel-button";
+import { CancelIssuanceButton, useStopRefusal } from "./cancel-button";
 import type {
   DnsChallengeAction,
   DnsChallengeRecordView,
@@ -60,6 +60,9 @@ function CopyValueCell({ value }: { value: string }) {
               : "복사"}
         </Button>
       </div>
+      {/* Always mounted, empty at rest: a new name of the button alone is not announced everywhere.
+          A failure is told by the line below. */}
+      <span className={styles.srOnly} role="status">{copied === "done" ? "복사됨" : ""}</span>
       <p
         className={styles.dnsCopyFailed}
         role="status"
@@ -84,6 +87,7 @@ export function DnsChallengePanel({
   id,
   submitAction,
   cancelPath,
+  stopTarget,
   records,
   mode,
   canWrite,
@@ -100,6 +104,7 @@ export function DnsChallengePanel({
    * 라우트를 넘긴다(`CancelIssuanceButton` 문서).
    */
   cancelPath: string;
+  stopTarget?: string | null;
   records: DnsChallengeRecordView[];
   mode: "initial" | "renew";
   /**
@@ -113,6 +118,7 @@ export function DnsChallengePanel({
     useApiAction(submitAction),
     INITIAL,
   );
+  const refusal = useStopRefusal();
 
   return (
     <Surface
@@ -134,7 +140,8 @@ export function DnsChallengePanel({
           </thead>
           <tbody>
             {records.map((record) => (
-              <Tr key={record.domain}>
+              // A name and its wildcard are proven under the same domain, each with its own value.
+              <Tr key={`${record.recordName} ${record.recordValue}`}>
                 <Td cell="primary" mono>
                   {record.recordName}
                 </Td>
@@ -158,7 +165,7 @@ export function DnsChallengePanel({
               바로잡았다(의도된 변경).
             - 그 밖 — 진짜 실패라 빨간 한 줄. */}
         {submitState.nodeError ? (
-          <NodeErrorCard {...submitState.nodeError} />
+          <NodeErrorCard {...submitState.nodeError} command="certificate" />
         ) : submitState.notPropagated ? (
           <Banner
             tone="warning"
@@ -179,10 +186,13 @@ export function DnsChallengePanel({
             </form>
             {/* 초기 발급도 여기서 접을 수 있다 — 이전에는 삭제 말고는 빠져나갈 길이 없었다.
                 갱신 중단은 주문만 버리고 서빙 중인 인증서를 그대로 둔다. */}
-            <CancelIssuanceButton
+            {stopTarget !== null && <CancelIssuanceButton
+              key={stopTarget}
+              stopTarget={stopTarget}
               cancelPath={cancelPath}
-              label={mode === "renew" ? "갱신 취소" : "발급 중단"}
-            />
+              onRefused={refusal?.tell}
+              label={mode === "renew" ? (stopTarget ? "갱신 중단" : "갱신 취소") : "발급 중단"}
+            />}
           </div>
         ) : null}
       </div>

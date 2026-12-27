@@ -31,9 +31,9 @@ const diff: ConfigDiff = {
       status: "changed",
       changes: [
         {
-          field: "proxy_pass",
-          before: "http://old.example.test:8080",
-          after: "http://new.example.test:8080",
+          field: "config",
+          before: { proxyPass: "http://old.example.test:8080" },
+          after: { proxyPass: "http://new.example.test:8080" },
         },
       ],
     },
@@ -89,7 +89,7 @@ function Profile({
     </div>
   );
 }
-function Pending({ count = 3 }: { count?: number }) {
+function Pending({ count = 3, hasBaseline = true }: { count?: number; hasBaseline?: boolean }) {
   const [visible, setVisible] = useState(true);
   const [reviewed, setReviewed] = useState(false);
   return (
@@ -97,6 +97,7 @@ function Pending({ count = 3 }: { count?: number }) {
       {visible ? (
         <PendingBanner
           count={count}
+          hasBaseline={hasBaseline}
           onReview={() => setReviewed(true)}
           onDismiss={() => setVisible(false)}
         />
@@ -304,6 +305,20 @@ function ToastButtons() {
       >
         짧은 본문 알림
       </Button>
+      <Button
+        variant="secondary"
+        onClick={() =>
+          toast({
+            severity: "warning",
+            title: "인증서 갱신 필요 (DNS-01)",
+            body: "docs.example.com — 약 12일 남음",
+            link: "/certificates/c",
+            linkLabel: "인증서 상세",
+          })
+        }
+      >
+        새 인증서 알림
+      </Button>
     </div>
   );
 }
@@ -313,6 +328,66 @@ function Toasts() {
       <ToastButtons />
       <ToastViewport />
     </ToastProvider>
+  );
+}
+
+const timeOver =
+  "30초 안에 적용 준비를 마치지 못했습니다. nginx 설정은 그대로입니다.\n주소 확인이 오래 걸린 이름: api.example.com, img.example.com\nDNS 응답을 확인한 뒤 다시 적용하세요.";
+/** An apply that ended before its first live write, on this server and on a node. */
+function NotStartedButtons() {
+  const { toast } = useToast();
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
+      <Button
+        variant="secondary"
+        onClick={() =>
+          toast(
+            applyResultToast({
+              ok: false,
+              output: timeOver,
+              notStarted: "timeout",
+            }),
+          )
+        }
+      >
+        이 서버에 적용
+      </Button>
+      <Button
+        variant="secondary"
+        onClick={() =>
+          toast(
+            applyResultToast({
+              ok: false,
+              output:
+                "설정 보관 공간이 부족해 적용하지 않았습니다. 현재 설정은 그대로입니다. 디스크 공간을 확보한 뒤 다시 시도하세요.",
+              notStarted: "refused",
+            }),
+          )
+        }
+      >
+        보관 공간 부족
+      </Button>
+      <Button
+        variant="secondary"
+        onClick={() =>
+          toast(
+            applyResultToast({
+              ok: false,
+              error: timeOver,
+              nodeError: {
+                nodeId: "preview-node",
+                retryHref: "/nodes/preview-node/reverse-proxy",
+                listHref: "/nodes/preview-node/reverse-proxy",
+                failure: { kind: "conflict", message: timeOver },
+                outcome: "not_started",
+              },
+            }),
+          )
+        }
+      >
+        노드에 적용
+      </Button>
+    </div>
   );
 }
 
@@ -412,6 +487,7 @@ export const ProfileLong: Story = {
   play: openProfile,
 };
 export const PendingChanges: Story = { render: () => <Pending /> };
+export const PendingUnknownBaseline: Story = { render: () => <Pending count={12} hasBaseline={false} /> };
 export const PendingEmpty: Story = { render: () => <Pending count={0} /> };
 export const PendingReview: Story = {
   render: () => <Pending />,
@@ -522,6 +598,34 @@ export const ToastShortOutput: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "짧은 진단 알림" }),
+    );
+  },
+};
+export const ToastNotStarted: Story = {
+  name: "적용을 시작하지 못함 · 이 서버",
+  render: () => (
+    <ToastProvider>
+      <NotStartedButtons />
+      <ToastViewport />
+    </ToastProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "이 서버에 적용" }),
+    );
+  },
+};
+export const ToastNotStartedNode: Story = {
+  name: "적용을 시작하지 못함 · 노드",
+  render: () => (
+    <ToastProvider>
+      <NotStartedButtons />
+      <ToastViewport />
+    </ToastProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "노드에 적용" }),
     );
   },
 };

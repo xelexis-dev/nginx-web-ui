@@ -8,7 +8,10 @@ vi.mock("@/lib/node-page", () => ({
   loadNodePageAll: loadNodePageAllMock,
 }));
 
-vi.mock("@/components/streams/stream-list", () => ({ StreamList: () => null }));
+vi.mock("@/components/streams/stream-list", async (original) => ({
+  ...await original<typeof import("@/components/streams/stream-list")>(),
+  StreamList: () => null,
+}));
 vi.mock("@/lib/permissions", () => ({ can: () => true }));
 
 const { default: NodeStreamsPage } = await import("./page");
@@ -23,7 +26,7 @@ const NODE_PENDING = {
   // 읽기가 정상 경로에서 한 번도 안 돌고, 「원소를 안 읽는다」 변이가 살아남는다.
   diff: {
     servers: [{ key: "srv-1", label: "a.example.com:443", status: "changed", changes: [{ field: "listen", before: 80, after: 443 }] }],
-    streams: [],
+    streams: [{ key: "st-1", label: "5432/TCP", status: "skipped", reason: "대상 없음", changes: [] }],
     upstreams: [{ key: "up-1", label: "node-pool", status: "added", changes: [] }],
     hasChanges: true,
   },
@@ -70,7 +73,7 @@ describe("노드 stream 목록 — 응답 검증과 헤더 적용 분리", () =>
     // (동일 객체가 아니라 **같은 내용**이다 — `readConfigDiff` 가 화면 깊이로
     //  읽으면서 읽은 값을 돌려주므로, 그리는 것과 읽은 것이 같은 물건이다.)
     expect(vm.pendingDiff).toStrictEqual(NODE_PENDING.diff);
-    expect(vm.items).toHaveLength(1);
+    expect(vm.items).toMatchObject([{ health: { label: "확인 필요", reason: "적용 제외: 대상 없음" }, pending: false }]);
   });
 
   /**
@@ -135,13 +138,16 @@ describe("노드 stream 목록 — 응답 검증과 헤더 적용 분리", () =>
 
 
 it("passes only list data and node links, leaving apply to the header", async () => {
-  loadNodePageAllMock.mockResolvedValue({ ok: true, effectiveRole: "editor", data: {
-    items: NODE_STREAMS.streams, pendingCount: 3, pendingDiff: NODE_PENDING.diff,
-  } });
+  const { toViewModel } = await captureArgs();
+  loadNodePageAllMock.mockResolvedValue({ ok: true, effectiveRole: "editor", data: toViewModel({ streams: NODE_STREAMS, pending: NODE_PENDING }) });
   const page = await NodeStreamsPage({ params: Promise.resolve({ id: "node-1" }) });
   if (!isValidElement(page)) throw new Error("Expected StreamList");
   expect(page.props).toEqual({
-    data: { items: NODE_STREAMS.streams, canWrite: true },
+    data: { items: [{
+      ...NODE_STREAMS.streams[0],
+      health: { tone: "error", label: "확인 필요", reason: "적용 제외: 대상 없음" },
+      pending: false,
+    }], canWrite: true },
     basePath: "/nodes/node-1/stream",
   });
 });

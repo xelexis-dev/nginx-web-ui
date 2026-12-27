@@ -1,15 +1,9 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Button, Icon, StatusBadge, Td } from "@repo/ui";
+import { Button, Icon, Td } from "@repo/ui";
 import { shownTargetIndex, type ServerRowVM, type ServerTargetVM } from "./server-vm";
 import styles from "./target-line.module.css";
-
-const missingUpstreamBadge = (
-  <StatusBadge tone="warning" variant="outline" size="sm" dot={false}>
-    Upstream 없음
-  </StatusBadge>
-);
 
 function TargetValue({ target }: { target: ServerTargetVM }) {
   return (
@@ -19,7 +13,7 @@ function TargetValue({ target }: { target: ServerTargetVM }) {
           <span>{target.path}</span>
         </span>
       )}
-      {target.missingUpstream ? missingUpstreamBadge : (
+      {!target.missingUpstream && (
         <span className={styles.target}>
           <span>{target.label}</span>
         </span>
@@ -42,11 +36,9 @@ export function TargetLine({
   const shown = shownTargetIndex(row.targets, query);
   const target = row.targets[shown];
   const count = row.targets.length - 1;
-  const hasHiddenWarning = !target?.missingUpstream
-    && row.targets.some((item) => item.missingUpstream);
 
   return (
-    <Td mono label={label} title={count > 0 ? undefined : row.targetLabel} className={styles.cell}>
+    <Td mono label={label} title={count > 0 || target?.missingUpstream ? undefined : row.targetLabel} className={styles.cell}>
       <div className={styles.content}>
         <div className={styles.line}>
           {target && <TargetValue target={target} />}
@@ -62,11 +54,6 @@ export function TargetLine({
               +{count}<span className={styles.srOnly}> 경로 더 보기</span>
               <Icon name="chevronDown" size={14} />
             </Button>
-          )}
-          {hasHiddenWarning && (
-            <span className={open ? styles.hiddenWarning : undefined}>
-              {missingUpstreamBadge}
-            </span>
           )}
         </div>
         {count > 0 && (

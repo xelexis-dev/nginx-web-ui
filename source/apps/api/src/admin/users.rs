@@ -24,9 +24,10 @@ use crate::auth::audit::{self, AuditEntry};
 use crate::auth::password::validate_password;
 use crate::auth::principal::{SessionPrincipal, UserPrincipal};
 use crate::auth::rbac::{Action, can, parse_role, role_str};
-use crate::auth::setup::is_valid_email;
+use crate::auth::setup::email_error;
+use crate::auth::way_in;
 use crate::contracts::Role;
-use crate::crypto::js_trim;
+use crate::crypto::{SecretBox, js_trim};
 use crate::request_context::RequestContext;
 use crate::state::AppState;
 
@@ -52,6 +53,7 @@ pub struct UserListItem {
 pub struct UserDetail {
     pub id: String,
     pub email: Option<String>,
+    pub display_name: Option<String>,
     pub role: Role,
     pub enabled: bool,
     pub approved: bool,
@@ -69,6 +71,23 @@ pub struct PendingUser {
     pub display_name: Option<String>,
     pub provider: Option<String>,
     pub created_at: String,
+}
+
+/// The names the pending list shows for a person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingName {
+    pub email: Option<String>,
+    pub display_name: Option<String>,
+}
+
+/// What an approval or a rejection did. Only `Approved` and `Rejected` may be told as a success.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingOutcome {
+    Approved { role: Role, user: PendingName },
+    Rejected { user: PendingName },
+    /// Gone, or somebody else already decided the same or the opposite.
+    Unchanged,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -137,8 +156,17 @@ pub async fn detail(state: &AppState, id: &str) -> AdminResult<UserDetail> {
     let row = client(state)
         .await?
         .query_opt(
-            "SELECT id, email, role::text AS role, enabled, approved, password_hash IS NOT NULL AS has_password, totp_enabled, created_at, last_seen_at \
-             FROM users WHERE id = $1",
+            "SELECT u.id, COALESCE(u.email, ( \
+                 SELECT a.email FROM oauth_accounts a \
+                 WHERE a.user_id = u.id AND a.email_verified AND a.email IS NOT NULL \
+                 ORDER BY a.linked_at, a.provider_id, a.subject LIMIT 1 \
+             )) AS email, ( \
+                 SELECT a.display_name FROM oauth_accounts a \
+                 WHERE a.user_id = u.id AND a.display_name IS NOT NULL \
+                 ORDER BY a.linked_at, a.provider_id, a.subject LIMIT 1 \
+             ) AS display_name, \
+             u.role::text AS role, u.enabled, u.approved, u.password_hash IS NOT NULL AS has_password, \
+             u.totp_enabled, u.created_at, u.last_seen_at FROM users u WHERE u.id = $1",
             &[&id],
         )
         .await
@@ -147,6 +175,7 @@ pub async fn detail(state: &AppState, id: &str) -> AdminResult<UserDetail> {
     Ok(UserDetail {
         id: row.get("id"),
         email: row.get("email"),
+        display_name: row.get("display_name"),
         role: role_of(&row)?,
         enabled: row.get("enabled"),
         approved: row.get("approved"),
@@ -157,30 +186,50 @@ pub async fn detail(state: &AppState, id: &str) -> AdminResult<UserDetail> {
     })
 }
 
+/// `l` is the first linked login of `u`: it names an account that has no email of its own.
+const FIRST_LOGIN: &str = "LEFT JOIN LATERAL ( \
+     SELECT COALESCE(p.name, a.provider_id) AS provider, a.display_name, CASE WHEN a.email_verified THEN a.email END AS email \
+     FROM oauth_accounts a LEFT JOIN oauth_providers p ON p.id = a.provider_id \
+     WHERE a.user_id = u.id ORDER BY a.linked_at, a.provider_id, a.subject LIMIT 1 \
+ ) l ON true";
+
+/// Reads `u.email`, `l.display_name` and `l.email AS link_email` of a `FIRST_LOGIN` query.
+fn pending_name(row: &tokio_postgres::Row) -> PendingName {
+    PendingName {
+        email: row.get::<_, Option<String>>("email").or_else(|| row.get("link_email")),
+        display_name: row.get("display_name"),
+    }
+}
+
+async fn read_pending_name(tx: &tokio_postgres::Transaction<'_>, id: &str) -> AdminResult<PendingName> {
+    let sql = format!("SELECT u.email, l.display_name, l.email AS link_email FROM users u {FIRST_LOGIN} WHERE u.id = $1");
+    Ok(pending_name(&tx.query_one(&sql, &[&id]).await.map_err(unavailable)?))
+}
+
 /// Awaiting approval and not rejected (`approved = false AND enabled`), oldest first.
 pub async fn pending(state: &AppState) -> AdminResult<Vec<PendingUser>> {
     let rows = client(state)
         .await?
         .query(
-            "SELECT u.id, u.email, u.created_at, l.provider, l.display_name, l.email AS link_email \
-             FROM users u LEFT JOIN LATERAL ( \
-                 SELECT COALESCE(p.name, a.provider_id) AS provider, a.display_name, CASE WHEN a.email_verified THEN a.email END AS email \
-                 FROM oauth_accounts a LEFT JOIN oauth_providers p ON p.id = a.provider_id \
-                 WHERE a.user_id = u.id ORDER BY a.linked_at, a.provider_id, a.subject LIMIT 1 \
-             ) l ON true \
-             WHERE NOT u.approved AND u.enabled ORDER BY u.created_at, u.id",
+            &format!(
+                "SELECT u.id, u.email, u.created_at, l.provider, l.display_name, l.email AS link_email \
+                 FROM users u {FIRST_LOGIN} WHERE NOT u.approved AND u.enabled ORDER BY u.created_at, u.id"
+            ),
             &[],
         )
         .await
         .map_err(unavailable)?;
     Ok(rows
         .iter()
-        .map(|r| PendingUser {
-            id: r.get("id"),
-            email: r.get::<_, Option<String>>("email").or_else(|| r.get("link_email")),
-            display_name: r.get("display_name"),
-            provider: r.get("provider"),
-            created_at: iso(r.get("created_at")),
+        .map(|r| {
+            let PendingName { email, display_name } = pending_name(r);
+            PendingUser {
+                id: r.get("id"),
+                email,
+                display_name,
+                provider: r.get("provider"),
+                created_at: iso(r.get("created_at")),
+            }
         })
         .collect())
 }
@@ -213,8 +262,8 @@ async fn write_audit(tx: &tokio_postgres::Transaction<'_>, actor: &crate::contra
 pub async fn create(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, input: NewUser<'_>) -> AdminResult<String> {
     let email = js_trim(input.email).to_lowercase();
     let mut errors = password_errors(input.password, input.confirm_password);
-    if !is_valid_email(&email) {
-        errors.insert("email".to_owned(), "올바른 이메일 형식을 입력하세요.".to_owned());
+    if let Some(message) = email_error(input.email, &email) {
+        errors.insert("email".to_owned(), message.to_owned());
     }
     let role = parse_role(js_trim(input.role));
     if role.is_none() {
@@ -252,9 +301,22 @@ struct Target {
     approved: bool,
 }
 
+impl Target {
+    fn active_admin(&self) -> bool {
+        self.role == Role::Admin && self.enabled && self.approved
+    }
+}
+
+/// The active (approved, enabled) admins, as seen under the lock.
+struct Admins {
+    active: usize,
+    /// The target is an active admin with a way in, and no other active admin has one.
+    target_is_last_way_in: bool,
+}
+
 /// Locks the target row and every approved, enabled admin row, in id order (no deadlock between two
-/// such transactions), and returns the target plus the enabled-admin count seen under the lock.
-async fn lock_with_admins(tx: &tokio_postgres::Transaction<'_>, id: &str) -> AdminResult<(Option<Target>, usize)> {
+/// such transactions), and returns the target plus what the last-admin rule needs to know.
+async fn lock_with_admins(tx: &tokio_postgres::Transaction<'_>, secrets: &SecretBox, id: &str) -> AdminResult<(Option<Target>, Admins)> {
     let rows = tx
         .query(
             "SELECT id, email, role::text AS role, enabled, approved FROM users \
@@ -263,20 +325,59 @@ async fn lock_with_admins(tx: &tokio_postgres::Transaction<'_>, id: &str) -> Adm
         )
         .await
         .map_err(unavailable)?;
-    let mut target = None;
-    let mut admins = 0;
+    let mut target: Option<Target> = None;
+    let mut active = Vec::new();
     for row in &rows {
         let role = role_of(row)?;
         let enabled: bool = row.get("enabled");
         let approved: bool = row.get("approved");
         if role == Role::Admin && enabled && approved {
-            admins += 1;
+            active.push(row.get::<_, String>("id"));
         }
         if row.get::<_, &str>("id") == id {
             target = Some(Target { email: row.get("email"), role, enabled, approved });
         }
     }
-    Ok((target, admins))
+    let mut target_is_last_way_in = false;
+    if active.len() > 1 && target.as_ref().is_some_and(Target::active_admin) {
+        let usable = way_in::usable_providers(tx, secrets).await.map_err(unavailable)?;
+        let can_sign_in = way_in::with_way_in(tx, &active, &usable).await.map_err(unavailable)?;
+        target_is_last_way_in = can_sign_in.len() == 1 && can_sign_in[0] == id;
+    }
+    Ok((target, Admins { active: active.len(), target_is_last_way_in }))
+}
+
+/// What the change takes from the admin.
+#[derive(Clone, Copy)]
+enum AdminLoss {
+    Role,
+    Deleted,
+    Disabled,
+}
+
+/// The one place of the last-admin rule and its sentences: an active admin stays while no other
+/// one is left, or while no other one could sign in. When the target has no way in either, only
+/// the count decides, so nothing that repairs such a state is refused.
+fn keep_last_admin(target: &Target, admins: &Admins, loss: AdminLoss) -> AdminResult<()> {
+    if !target.active_admin() {
+        return Ok(());
+    }
+    let message = if admins.active <= 1 {
+        match loss {
+            AdminLoss::Role => "마지막 남은 활성 admin의 역할은 변경할 수 없습니다.",
+            AdminLoss::Deleted => "마지막 남은 활성 admin은 삭제할 수 없습니다.",
+            AdminLoss::Disabled => "마지막 남은 활성 admin은 비활성화할 수 없습니다.",
+        }
+    } else if admins.target_is_last_way_in {
+        match loss {
+            AdminLoss::Role => "로그인할 수 있는 마지막 admin의 역할은 변경할 수 없습니다. 비밀번호로 로그인하는 admin을 먼저 추가하거나, 다른 admin이 쓰던 공급자를 다시 켜세요.",
+            AdminLoss::Deleted => "로그인할 수 있는 마지막 admin은 삭제할 수 없습니다. 비밀번호로 로그인하는 admin을 먼저 추가하거나, 다른 admin이 쓰던 공급자를 다시 켜세요.",
+            AdminLoss::Disabled => "로그인할 수 있는 마지막 admin은 비활성화할 수 없습니다. 비밀번호로 로그인하는 admin을 먼저 추가하거나, 다른 admin이 쓰던 공급자를 다시 켜세요.",
+        }
+    } else {
+        return Ok(());
+    };
+    Err(AdminError::Refused(message.to_owned()))
 }
 
 fn token_user_change_denial(actor: &UserPrincipal, ctx: &RequestContext, id: &str, operation: &str, current: Role, resulting: Option<Role>) -> Option<AuditEntry> {
@@ -310,7 +411,7 @@ pub async fn update_role(state: &AppState, actor: &UserPrincipal, ctx: &RequestC
     }
     let mut client = client(state).await?;
     let tx = client.transaction().await.map_err(unavailable)?;
-    let (target, admins) = lock_with_admins(&tx, id).await?;
+    let (target, admins) = lock_with_admins(&tx, &state.secrets, id).await?;
     let before = target.ok_or(AdminError::NotFound)?;
     if let Some(entry) = token_user_change_denial(actor, ctx, id, "user:update", before.role, Some(role)) {
         // Release actor/target row locks before the same-connection autocommit audit.
@@ -319,8 +420,8 @@ pub async fn update_role(state: &AppState, actor: &UserPrincipal, ctx: &RequestC
         }
         return Err(AdminError::Forbidden);
     }
-    if before.role == Role::Admin && before.enabled && before.approved && role != Role::Admin && admins <= 1 {
-        return Err(AdminError::Refused("마지막 남은 활성 admin의 역할은 변경할 수 없습니다.".to_owned()));
+    if role != Role::Admin {
+        keep_last_admin(&before, &admins, AdminLoss::Role)?;
     }
     // New sessionVersion: the target's existing sessions end on their next request.
     tx.execute(
@@ -356,7 +457,7 @@ pub async fn reset_password(state: &AppState, actor: &SessionPrincipal, ctx: &Re
         .ok_or(AdminError::NotFound)?
         .get(0);
     // Never give an OAuth-only account a password: that would bypass the provider's control.
-    let oauth_only = || AdminError::Refused("이 계정은 OAuth 로그인만 사용합니다 — 비밀번호를 설정할 수 없습니다.".to_owned());
+    let oauth_only = || AdminError::Refused("외부 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다.".to_owned());
     if !has_password {
         return Err(oauth_only());
     }
@@ -389,11 +490,12 @@ pub async fn delete(state: &AppState, actor: &SessionPrincipal, ctx: &RequestCon
     }
     let mut client = client(state).await?;
     let tx = client.transaction().await.map_err(unavailable)?;
-    let (target, admins) = lock_with_admins(&tx, id).await?;
+    // Lock order: app_settings, then users. Deleting the last editor of the settings clears
+    // app_settings.actor_id, so without this the row would be taken after the users.
+    tx.query_opt("SELECT 1 FROM app_settings WHERE id = 'current' FOR NO KEY UPDATE", &[]).await.map_err(unavailable)?;
+    let (target, admins) = lock_with_admins(&tx, &state.secrets, id).await?;
     let before = target.ok_or(AdminError::NotFound)?;
-    if before.role == Role::Admin && before.enabled && before.approved && admins <= 1 {
-        return Err(AdminError::Refused("마지막 남은 활성 admin은 삭제할 수 없습니다.".to_owned()));
-    }
+    keep_last_admin(&before, &admins, AdminLoss::Deleted)?;
     // History keeps its rows (actor_id ON DELETE SET NULL); a future FK without a rule is refused.
     if let Err(error) = tx.execute("DELETE FROM users WHERE id = $1", &[&id]).await {
         if error.code() == Some(&SqlState::FOREIGN_KEY_VIOLATION) {
@@ -413,7 +515,7 @@ pub async fn toggle(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
     }
     let mut client = client(state).await?;
     let tx = client.transaction().await.map_err(unavailable)?;
-    let (target, admins) = lock_with_admins(&tx, id).await?;
+    let (target, admins) = lock_with_admins(&tx, &state.secrets, id).await?;
     let before = target.ok_or(AdminError::NotFound)?;
     let enabled = !before.enabled;
     if let Some(entry) = token_user_change_denial(actor, ctx, id, if enabled { "user:enable" } else { "user:disable" }, before.role, enabled.then_some(before.role)) {
@@ -427,9 +529,7 @@ pub async fn toggle(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
         if id == actor.user_id {
             return Err(AdminError::Refused("본인 계정은 비활성화할 수 없습니다.".to_owned()));
         }
-        if before.role == Role::Admin && before.approved && admins <= 1 {
-            return Err(AdminError::Refused("마지막 남은 활성 admin은 비활성화할 수 없습니다.".to_owned()));
-        }
+        keep_last_admin(&before, &admins, AdminLoss::Disabled)?;
     }
     // Enabling keeps the version: tokens from before the disable were already revoked by it.
     let sql = if enabled {
@@ -446,22 +546,23 @@ pub async fn toggle(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
 }
 
 /// Approves a pending account with `role` (anything else becomes viewer, as TS). An account that
-/// is already approved or gone is left alone — the approval screen is not a role editor.
+/// is already approved, rejected or gone is left alone — the approval screen is not a role editor,
+/// and a rejected account comes back to the queue only when 「사용자」 enables it.
 /// No sessionVersion bump: an unapproved account never had a session.
-pub async fn approve(state: &AppState, actor: &UserPrincipal, ctx: &RequestContext, id: &str, role: &str) -> AdminResult<()> {
+pub async fn approve(state: &AppState, actor: &UserPrincipal, ctx: &RequestContext, id: &str, role: &str) -> AdminResult<PendingOutcome> {
     let id = js_trim(id);
     if id.is_empty() {
-        return Ok(());
+        return Ok(PendingOutcome::Unchanged);
     }
     let role = parse_role(js_trim(role)).unwrap_or(Role::Viewer);
     let mut client = client(state).await?;
     let tx = client.transaction().await.map_err(unavailable)?;
     let Some(row) = tx
-        .query_opt("SELECT role::text AS role, approved FROM users WHERE id = $1 FOR UPDATE", &[&id])
+        .query_opt("SELECT role::text AS role, approved, enabled FROM users WHERE id = $1 FOR UPDATE", &[&id])
         .await
         .map_err(unavailable)?
     else {
-        return Ok(());
+        return Ok(PendingOutcome::Unchanged);
     };
     let before = role_of(&row)?;
     if let Some(entry) = token_user_change_denial(actor, ctx, id, "user:approve", before, Some(role)) {
@@ -471,7 +572,7 @@ pub async fn approve(state: &AppState, actor: &UserPrincipal, ctx: &RequestConte
         }
         return Err(AdminError::Forbidden);
     }
-    if row.get::<_,bool>("approved") { return Ok(()); }
+    if row.get::<_,bool>("approved") || !row.get::<_,bool>("enabled") { return Ok(PendingOutcome::Unchanged); }
     tx.execute("UPDATE users SET approved = true, role = $2::text::role WHERE id = $1", &[&id, &role_str(role)])
         .await
         .map_err(unavailable)?;
@@ -481,15 +582,17 @@ pub async fn approve(state: &AppState, actor: &UserPrincipal, ctx: &RequestConte
         Some(json!({"approved": true, "role": role_str(role)})),
     )
     .await?;
-    tx.commit().await.map_err(unavailable)
+    let user = read_pending_name(&tx, id).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(PendingOutcome::Approved { role, user })
 }
 
 /// Rejects a pending account by disabling it (kept, not deleted, so a returning person does not
 /// get a fresh account). Anything not awaiting approval is left alone.
-pub async fn reject(state: &AppState, actor: &UserPrincipal, ctx: &RequestContext, id: &str) -> AdminResult<()> {
+pub async fn reject(state: &AppState, actor: &UserPrincipal, ctx: &RequestContext, id: &str) -> AdminResult<PendingOutcome> {
     let id = js_trim(id);
     if id.is_empty() {
-        return Ok(());
+        return Ok(PendingOutcome::Unchanged);
     }
     let mut client = client(state).await?;
     let tx = client.transaction().await.map_err(unavailable)?;
@@ -498,7 +601,7 @@ pub async fn reject(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
         .await
         .map_err(unavailable)?
     else {
-        return Ok(());
+        return Ok(PendingOutcome::Unchanged);
     };
     let before: bool = row.get(0);
     if let Some(entry) = token_user_change_denial(actor, ctx, id, "user:reject", role_of(&row)?, None) {
@@ -508,9 +611,16 @@ pub async fn reject(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
         }
         return Err(AdminError::Forbidden);
     }
-    if row.get::<_,bool>("approved") { return Ok(()); }
+    if row.get::<_,bool>("approved") { return Ok(PendingOutcome::Unchanged); }
     tx.execute("UPDATE users SET enabled = false WHERE id = $1", &[&id]).await.map_err(unavailable)?;
     crate::auth::tokens::revoke_user_tokens(&tx, id, "pending-reject", &actor.actor(ctx)).await.map_err(unavailable)?;
     write_audit(&tx, &actor.actor(ctx), ctx, "user:reject", id, Some(json!({"enabled": before})), Some(json!({"enabled": false}))).await?;
-    tx.commit().await.map_err(unavailable)
+    // Already rejected by somebody else: written again as before, but nothing changed.
+    let outcome = if before {
+        PendingOutcome::Rejected { user: read_pending_name(&tx, id).await? }
+    } else {
+        PendingOutcome::Unchanged
+    };
+    tx.commit().await.map_err(unavailable)?;
+    Ok(outcome)
 }

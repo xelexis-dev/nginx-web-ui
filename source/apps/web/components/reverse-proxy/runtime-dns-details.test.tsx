@@ -66,5 +66,11 @@ it("WebSocket control is a non-submit action and conflict feedback requires an e
 
 it.each([true,false,undefined])("HTTP/2 detail displays saved value %s", http2 => {
   const html=renderToStaticMarkup(<ServerDetail basePath="/reverse-proxy" configOrigin="this-instance" write={null} data={{...base,certificateId:"cert",config:{tlsOptions:{http2}}}} />);
-  expect(html).toContain("HTTP/2");expect(html).toContain(http2 ? "사용" : "사용 안 함");
+  expect(html).toContain(`<dt>HTTP/2</dt><dd>${http2 ? "켜짐" : "꺼짐"}</dd>`);
+});
+
+it("says a path's cache and gzip as states, like the server's own in 「설정 요약」", () => {
+  const html=renderToStaticMarkup(<ServerDetail basePath="/reverse-proxy" configOrigin="this-instance" write={null} data={{...base,config:{locations:[{path:"/",proxyPass:"http://app.test",cacheEnabled:true,gzipEnabled:false}]}}} />);
+  expect(html).toMatch(/data-label="캐시"[^>]*>(?:<[^>]+>)*켜짐</);
+  expect(html).toMatch(/data-label="gzip"[^>]*>(?:<[^>]+>)*꺼짐</);
 });

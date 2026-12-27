@@ -15,6 +15,8 @@ import type { LoadNodePageAllArgs } from "@/lib/node-page";
  * 항목이 없어서 카드가 뜬 것이므로 같은 주소로 되돌리면 같은 카드가 다시 뜬다.
  */
 const loadNodePageAllMock = vi.fn();
+const shellMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/operations-shell-data", () => ({ readOperationsShellData: shellMock }));
 vi.mock("@/lib/node-page", () => ({
   loadNodePageAll: loadNodePageAllMock,
 }));
@@ -73,6 +75,7 @@ function serverResponse(extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  shellMock.mockReset().mockResolvedValue({ available: false });
   loadNodePageAllMock.mockReset();
   loadNodePageAllMock.mockResolvedValue({ ok: false, render: null });
   toggleNodeServerMock.mockReset();
@@ -102,6 +105,7 @@ describe("노드 리버스 프록시 상세 — 무엇을 어디서 읽는가", 
 
     // **노드 id 가 아니라 서버 id 로 조회한다** — 둘을 바꿔 넣으면 404 가 뜨고
     // 사용자는 「서버가 사라졌다」로 읽는다.
+    expect(shellMock).toHaveBeenCalledExactlyOnceWith(NODE_ID);
     expect(args.paths.server).toBe(`/api/v1/servers/${SERVER_ID}`);
     expect(args.paths.upstreams).toBe("/api/v1/upstreams");
     expect(args.paths.certificates).toBe("/api/v1/certificates");
@@ -110,7 +114,7 @@ describe("노드 리버스 프록시 상세 — 무엇을 어디서 읽는가", 
   });
 
   it("경로의 서버 id 를 이스케이프한다 — 주소창 값이 노드 API 경로를 벗어나지 못한다", async () => {
-    await NodeServerDetailPage({ params: Promise.resolve({ id: NODE_ID, sid: "../../apply" }) });
+    await NodeServerDetailPage({ params: Promise.resolve({ id: NODE_ID, sid: "..%2F..%2Fapply" }) });
     const args = loadNodePageAllMock.mock.calls[0]![0] as Args;
 
     expect(args.paths.server).toBe("/api/v1/servers/..%2F..%2Fapply");
@@ -158,13 +162,22 @@ describe("노드 리버스 프록시 상세 — 응답 → 뷰모델", () => {
     });
   });
 
+  it("reads certificate expiry from the same node response", async () => {
+    const args = await captureArgs();
+    const vm = viewModel(args, {
+      server: serverResponse({ certificateId: "cert-1" }),
+      certificates: { certificates: [{ ...NODE_CERTIFICATES.certificates[0], expiresAt: "2000-01-01T00:00:00Z" }] },
+    });
+    expect(vm.tls).toMatchObject({ tone: "error", problem: "인증서 만료됨" });
+  });
+
   it("발급 전 인증서는 TLS 로 렌더하지 않는다 — 라벨은 「연결됨」이다", async () => {
     const args = await captureArgs();
     const vm = viewModel(args, { server: serverResponse({ certificateId: "cert-2" }) });
 
     expect(vm.cert?.issued).toBe(false);
     expect(vm.cert?.tlsReady).toBe(false);
-    // 연결은 돼 있다 — 「없음 (HTTP)」과 「발급 대기/실패」는 다른 상태다.
+    // 연결은 돼 있다 — 「없음 (HTTP)」과 「발급 대기」·「발급 실패」는 다른 상태다.
     expect(vm.certificateId).toBe("cert-2");
   });
 

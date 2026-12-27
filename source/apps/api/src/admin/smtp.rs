@@ -40,8 +40,8 @@ use crate::request_context::RequestContext;
 use crate::state::AppState;
 
 pub const KEEP_PASSWORD: &str = "__keep__";
-pub const NOT_CONFIGURED: &str = "SMTP가 설정되지 않았습니다. 관리자 › SMTP 설정에서 설정하세요.";
-pub const DISABLED: &str = "SMTP가 꺼져 있습니다. 관리자 › SMTP 설정에서 켜세요.";
+pub const NOT_CONFIGURED: &str = "SMTP가 설정되지 않았습니다. 「사이트 설정 › SMTP 설정」에서 설정하세요.";
+pub const DISABLED: &str = "SMTP가 꺼져 있습니다. 「사이트 설정 › SMTP 설정」에서 켜세요.";
 pub const PASSWORD_UNREADABLE: &str = "저장된 SMTP 비밀번호를 열 수 없습니다. 비밀번호를 다시 입력하세요.";
 pub const PASSWORD_OTHER_SERVER: &str = "다른 서버를 쓰려면 비밀번호를 다시 입력하세요. 저장된 비밀번호는 저장된 서버로만 보냅니다.";
 pub const TEST_NOT_CONFIGURED: &str = "SMTP가 설정되어 있지 않습니다. SMTP 호스트와 발신 주소를 먼저 입력한 뒤 다시 시도하세요.";
@@ -297,7 +297,7 @@ pub async fn test(state: &AppState, actor: &SessionPrincipal, ctx: &RequestConte
         return Err(invalid_with("입력값을 확인하세요.", errors));
     }
     let to = js_trim(form.get("testTo").unwrap_or(""));
-    let config = {
+    let (config, base_url) = {
         let client = state.db.get().await.map_err(|_| crate::auth::principal::db_unavailable())?;
         let stored = load(&**client, false).await?;
         let config = mailer(&parsed, resolve_password(state, &parsed, stored.as_ref())?);
@@ -309,27 +309,23 @@ pub async fn test(state: &AppState, actor: &SessionPrincipal, ctx: &RequestConte
             ..AuditEntry::default()
         };
         audit::write(&**client, &entry).await.map_err(unavailable)?;
-        config
+        let base_url: Option<String> = client.query_opt("SELECT public_base_url FROM app_settings WHERE id = 'current'", &[]).await.map_err(unavailable)?.and_then(|row| row.get(0));
+        (config, base_url)
     };
     let verified = verify_config(&config,&state.config).await;
     if !verified.ok {
-        return Ok(TestOutcome::Failed(format!("{}:{} 에 연결하지 못했습니다 — {}", config.host, config.port, verified.error.unwrap_or_default())));
+        return Ok(TestOutcome::Failed(format!("{}:{}에 연결하지 못했습니다. {}", config.host, config.port, verified.error.unwrap_or_default())));
     }
     if to.is_empty() {
         return Ok(TestOutcome::Sent("연결·인증에 성공했습니다. (수신 주소를 넣으면 실제 발송까지 시험합니다)".into()));
     }
-    let input = MailInput {
-        to: to.to_owned(),
-        subject: "[nginx-web-ui] SMTP 테스트".into(),
-        text: "이 메일이 보이면 nginx-web-ui의 SMTP 설정이 정상입니다.".into(),
-        html: None,
-        message_id: None,
-    };
+    let content = crate::notifications::mail::smtp_test_content(crate::notify::RenderContext { base_url: base_url.as_deref() });
+    let input = MailInput { to: to.to_owned(), subject: content.subject, text: content.text, html: Some(content.html), message_id: None };
     let sent = send_with_config(&config, &input,&state.config).await;
     if !sent.ok {
         return Ok(TestOutcome::Failed(format!("연결·인증은 되었으나 발송이 거부되었습니다 — {}", sent.error.unwrap_or_default())));
     }
-    Ok(TestOutcome::Sent(format!("{to} 로 테스트 메일을 보냈습니다.")))
+    Ok(TestOutcome::Sent(format!("{to} 주소로 테스트 메일을 보냈습니다.")))
 }
 
 pub fn router() -> Router<AppState> {

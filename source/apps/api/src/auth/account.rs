@@ -71,13 +71,13 @@ fn refused(message: &str) -> ApiError {
     ApiError::new(StatusCode::CONFLICT, "conflict", message)
 }
 
-fn invalid(fields: BTreeMap<String, String>) -> ApiError {
+pub(crate) fn invalid(fields: BTreeMap<String, String>) -> ApiError {
     let mut error = ApiError::new(StatusCode::BAD_REQUEST, "validation_failed", "입력값이 올바르지 않습니다.");
     error.field_errors = Some(fields);
     error
 }
 
-fn one_field(name: &str, message: &str) -> ApiError {
+pub(super) fn one_field(name: &str, message: &str) -> ApiError {
     invalid(BTreeMap::from([(name.to_owned(), message.to_owned())]))
 }
 
@@ -156,6 +156,20 @@ async fn stored_password_hash(state: &AppState, user_id: &str) -> Result<Option<
         .map_err(|_| db_unavailable())?
         .ok_or_else(|| refused("사용자를 찾을 수 없습니다."))?;
     Ok(row.get(0))
+}
+
+/// Adds a blank current password to `fields`, so that one answer names every wrong field. An
+/// account without a password has no such field. Never checks the password, so nothing is counted.
+pub(super) async fn name_missing_password(
+    state: &AppState,
+    user_id: &str,
+    current: Option<&str>,
+    fields: &mut BTreeMap<String, String>,
+) -> Result<(), ApiError> {
+    if current.unwrap_or("").is_empty() && stored_password_hash(state, user_id).await?.is_some() {
+        fields.insert("currentPassword".to_owned(), "현재 비밀번호를 입력하세요.".to_owned());
+    }
+    Ok(())
 }
 
 // ─────────────────────────────── account ───────────────────────────────
@@ -270,9 +284,13 @@ async fn enable_two_factor(State(state): State<AppState>, Extension(ctx): Extens
         return Err(refused("설정 세션이 만료되었습니다. 페이지를 새로고침해 다시 시도하세요."));
     }
     // `verify` also refuses secrets under 128 bits.
-    let matched = totp::verify(&secret, code, now_unix_ms().max(0) as u64)
-        .ok_or_else(|| refused("코드가 올바르지 않습니다. 인증 앱의 6자리 코드를 다시 입력하세요."))?;
-    let already = || refused("이미 2FA가 설정되어 있습니다.");
+    let Some(matched) = totp::verify(&secret, code, now_unix_ms().max(0) as u64) else {
+        let message = if code.is_empty() { REGENERATE_CODE_MISSING } else { REGENERATE_CODE_WRONG };
+        let mut fields = BTreeMap::from([("code".to_owned(), message.to_owned())]);
+        name_missing_password(&state, &principal.user_id, form.get("currentPassword"), &mut fields).await?;
+        return Err(invalid(fields));
+    };
+    let already = || refused("이미 2단계 인증이 설정되어 있습니다.");
     if principal.totp_enabled {
         return Err(already());
     }
@@ -348,11 +366,31 @@ pub(crate) async fn prove_sensitive_action(
     if principal.signed_in_at.is_some_and(|time| (now - 10 * 60..=now).contains(&time)) {
         return Ok(None);
     }
-    Err(refused("본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요."))
+    Err(sign_in_again())
+}
+
+/// This session cannot prove what the step asks for; only a new sign-in can.
+pub(super) fn sign_in_again() -> ApiError {
+    refused("본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요.")
+}
+
+/// The name of the password field: on the screens about one's own account, and on the screens
+/// where an admin changes the sign-in of a user.
+pub(super) const OWN_PASSWORD: &str = "현재 비밀번호";
+pub(super) const ADMIN_PASSWORD: &str = "내 관리자 비밀번호";
+
+/// A blank is not a guess: it costs no attempt.
+pub(super) fn blank_password(label: &str) -> ApiError {
+    one_field("currentPassword", &format!("{label}를 입력하세요."))
 }
 
 /// [`check_current_password`] against a hash the caller already read (and will hold the row to).
 pub(crate) async fn check_password_against(state: &AppState, user_id: &str, current: &str, stored: String) -> Result<String, ApiError> {
+    check_labelled_password(state, user_id, current, stored, OWN_PASSWORD).await
+}
+
+/// [`check_password_against`] that calls the password what its field is called.
+pub(super) async fn check_labelled_password(state: &AppState, user_id: &str, current: &str, stored: String, label: &str) -> Result<String, ApiError> {
     let throttle = &state.runtime.login_throttle;
     let key = format!("reauth:user:{user_id}");
     let attempt = throttle.begin_account(&key, now_unix_ms()).ok_or_else(|| {
@@ -360,7 +398,7 @@ pub(crate) async fn check_password_against(state: &AppState, user_id: &str, curr
     })?;
     if !state.passwords.verify(current.to_owned(), stored.clone()).await {
         attempt.keep();
-        return Err(one_field("currentPassword", "현재 비밀번호가 올바르지 않습니다."));
+        return Err(one_field("currentPassword", &format!("{label}가 올바르지 않습니다.")));
     }
     drop(attempt);
     throttle.clear_account(&key);
@@ -427,7 +465,7 @@ async fn reset_two_factor(State(state): State<AppState>, Extension(ctx): Extensi
     let form = read_form(request).await?;
     let target = form.get("id").filter(|id| !id.is_empty()).ok_or_else(ApiError::not_found)?;
     if target == principal.user_id {
-        return Err(refused("본인 계정의 2FA는 계정 화면에서 관리하세요."));
+        return Err(refused("본인 계정의 2단계 인증은 계정 화면에서 관리하세요."));
     }
     let enrolled = state.db.get().await.map_err(|_| db_unavailable())?
         .query_opt("SELECT totp_enabled FROM users WHERE id = $1", &[&target]).await.map_err(|_| db_unavailable())?
@@ -437,10 +475,10 @@ async fn reset_two_factor(State(state): State<AppState>, Extension(ctx): Extensi
     }
     let current = form.get("currentPassword").unwrap_or("");
     if current.is_empty() {
-        return Err(one_field("currentPassword", "현재 비밀번호를 입력하세요."));
+        return Err(blank_password(ADMIN_PASSWORD));
     }
     let hash = password_hash_of(&state, &principal.user_id).await?;
-    let hash = check_password_against(&state, &principal.user_id, current, hash).await?;
+    let hash = check_labelled_password(&state, &principal.user_id, current, hash, ADMIN_PASSWORD).await?;
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     // Every user lock precedes credential locks, in the same order for reciprocal resets.
@@ -469,7 +507,7 @@ async fn reset_two_factor(State(state): State<AppState>, Extension(ctx): Extensi
 }
 
 const NOT_ENROLLED: &str = "2단계 인증이 설정되어 있지 않습니다.";
-const REGENERATE_CODE_MISSING: &str = "인증 앱의 6자리 코드를 입력하세요.";
+pub(crate) const REGENERATE_CODE_MISSING: &str = "인증 앱의 6자리 코드를 입력하세요.";
 const REGENERATE_CODE_WRONG: &str = "코드가 올바르지 않습니다. 인증 앱의 6자리 코드를 다시 입력하세요.";
 const REGENERATE_CHANGED: &str = "인증 정보가 방금 바뀌었습니다. 다시 시도하세요.";
 
@@ -562,6 +600,10 @@ pub(crate) async fn prove_authenticator_code(state: &AppState, ctx: &RequestCont
     if code.is_empty() {
         return Err(one_field("code", REGENERATE_CODE_MISSING));
     }
+    // Only six digits can be accepted here: anything else is told before it can cost an attempt.
+    if code.len() != totp::DIGITS || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(one_field("code", REGENERATE_CODE_WRONG));
+    }
     let now_ms = now_unix_ms();
     let throttle = &state.runtime.login_throttle;
     let limited = || ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "실패가 잦아 잠시 차단되었습니다. 15분 뒤에 다시 시도하세요.");
@@ -595,6 +637,11 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
     if principal.mfa_verified {
         return Ok(redirect("/"));
     }
+    let code = js_trim(form.get("code").unwrap_or(""));
+    // A blank is not a guess: it costs no attempt.
+    if code.is_empty() {
+        return Err(one_field("code", VERIFY_CODE_WRONG));
+    }
     let now_ms = now_unix_ms();
     let throttle = &state.runtime.login_throttle;
     let account = format!("user:{}", principal.user_id);
@@ -615,7 +662,6 @@ async fn verify_two_factor(State(state): State<AppState>, Extension(ctx): Extens
         .await
         .map_err(|_| db_unavailable())?;
     let factor = super::login::StoredFactor { totp_secret: row.get("totp_secret"), backup_codes: row.get("backup_codes") };
-    let code = js_trim(form.get("code").unwrap_or(""));
     if !super::login::accept_second_factor(&state, &principal.user_id, factor, super::login::FactorKind::Either, code, now_ms).await? {
         account_attempt.keep();
         if let Some(attempt) = ip_attempt {

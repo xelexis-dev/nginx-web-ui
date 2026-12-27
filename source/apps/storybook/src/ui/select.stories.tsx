@@ -2,7 +2,7 @@ import { Button, Field, Select, type SelectOption } from "@repo/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { useArgs } from "storybook/preview-api";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 const protocols: SelectOption[] = [
   { value: "tcp", label: "TCP" },
@@ -42,7 +42,7 @@ const meta = {
           "- **폼 제출:** `name`을 주면 숨은 입력이 값을 싣는다(비제어형, `defaultValue`로 초기값).",
           "- **제어형:** `value` + `onChange`. 부모가 값을 가진다.",
           "- **검색:** 옵션이 5개보다 많으면 목록 위에 검색창이 자동으로 나온다(`searchable`로 강제). 이름으로 거르고, 없으면 「결과 없음」.",
-          "- **키보드:** 닫힌 상태에서 Enter·Space·↓로 열고, ↑/↓로 이동, Enter로 선택, Esc로 닫는다. 바깥을 누르면 닫힌다.",
+          "- **키보드:** 닫힌 상태에서 Enter·Space·↓로 열고, ↑/↓로 이동, Enter로 선택, Esc로 닫는다. Tab으로 나가거나 바깥을 누르면 닫힌다.",
           "- 라벨이 화면에 없으면 `aria-label`로 이름을 준다.",
         ].join("\n"),
       },
@@ -155,8 +155,8 @@ export const InForm: Story = {
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(c.getByRole("button", { name: "프로토콜" }));
-    await userEvent.click(c.getByRole("button", { name: "UDP" }));
+    await userEvent.click(c.getByRole("combobox", { name: "프로토콜" }));
+    await userEvent.click(c.getByRole("option", { name: "UDP" }));
     await userEvent.click(c.getByRole("button", { name: "저장" }));
     await expect(c.getByText("제출된 값: udp")).toBeVisible();
   },
@@ -180,7 +180,7 @@ export const Invalid: Story = {
 export const Hover: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.hover(
-      within(canvasElement).getByRole("button", { name: "프로토콜" }),
+      within(canvasElement).getByRole("combobox", { name: "프로토콜" }),
     );
   },
 };
@@ -192,7 +192,7 @@ export const Focus: Story = {
 export const Open: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "프로토콜" }),
+      within(canvasElement).getByRole("combobox", { name: "프로토콜" }),
     );
     await expect(within(canvasElement).getByRole("listbox")).toBeVisible();
   },
@@ -201,14 +201,48 @@ export const Selected: Story = {
   args: { defaultValue: "tcp" },
   play: Open.play,
 };
+
+/** 열린 동안 포커스 선은 테두리 안쪽에 있다. 필드와 목록의 양 끝이 한 줄에 맞는다. 닫힌 필드의 선은 바깥에 그대로 있다. */
+export const OpenLineInside: Story = {
+  args: { defaultValue: "tcp" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const field = c.getByRole("combobox", { name: "프로토콜" });
+    await userEvent.tab();
+    await expect(field).toHaveFocus();
+    await expect(getComputedStyle(field).outlineStyle).toBe("solid");
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => {
+      const style = getComputedStyle(field);
+      expect(style.outlineStyle).toBe("none");
+      expect(style.boxShadow).toContain("inset");
+      const list = c.getByRole("listbox").parentElement!.getBoundingClientRect();
+      const box = field.getBoundingClientRect();
+      expect(list.left).toBeCloseTo(box.left, 1);
+      expect(list.right).toBeCloseTo(box.right, 1);
+    });
+  },
+};
+/** 오류가 있는 필드도 열면 같은 안쪽 선이다. */
+export const InvalidOpenLineInside: Story = {
+  ...Invalid,
+  play: async ({ canvasElement }) => {
+    const field = within(canvasElement).getByRole("combobox", { name: /프로토콜/ });
+    await userEvent.click(field);
+    await waitFor(() => {
+      expect(getComputedStyle(field).outlineStyle).toBe("none");
+      expect(getComputedStyle(field).boxShadow).toContain("inset");
+    });
+  },
+};
 export const Many: Story = {
   ...SearchableWhenLong,
   play: async ({ canvasElement }) => {
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "역할" }),
+      within(canvasElement).getByRole("combobox", { name: "역할" }),
     );
     await expect(
-      within(canvasElement).getByRole("textbox", { name: "검색" }),
+      within(canvasElement).getByRole("combobox", { name: "역할 검색" }),
     ).toBeVisible();
   },
 };
@@ -234,7 +268,7 @@ export const InvalidFocused: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.tab();
     await expect(
-      within(canvasElement).getByRole("button", { name: /프로토콜/ }),
+      within(canvasElement).getByRole("combobox", { name: /프로토콜/ }),
     ).toHaveFocus();
   },
 };
@@ -242,19 +276,32 @@ export const KeyboardAndSearch: Story = {
   ...SearchableWhenLong,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const trigger = c.getByRole("button", { name: "역할" });
+    const trigger = c.getByRole("combobox", { name: "역할" });
     await userEvent.tab();
     await expect(trigger).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
-    const search = c.getByRole("textbox", { name: "검색" });
+    const search = c.getByRole("combobox", { name: "역할 검색" });
     await userEvent.type(search, "editor");
     await expect(c.getAllByRole("option")).toHaveLength(1);
     await userEvent.keyboard("{Enter}");
     await expect(trigger).toHaveTextContent("editor");
     await expect(trigger).toHaveFocus();
     await userEvent.keyboard(" ");
-    await userEvent.type(c.getByRole("textbox", { name: "검색" }), "없는역할");
-    await expect(c.getByText("결과 없음")).toBeVisible();
+    const emptySearch = c.getByRole("combobox", { name: "역할 검색" });
+    await userEvent.type(emptySearch, "없는역할");
+    const status = c.getByRole("status");
+    await expect(status).toHaveTextContent("결과 없음");
+    await expect(within(c.getByRole("listbox")).queryByRole("status")).toBeNull();
+    await userEvent.click(status);
+    await expect(emptySearch).toHaveFocus();
+    await expect(emptySearch).not.toHaveAttribute("aria-activedescendant");
+    await userEvent.keyboard("{Enter}");
+    await expect(emptySearch).toHaveFocus();
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(trigger).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(c.getByRole("combobox", { name: "역할 검색" })).toHaveValue("");
     await userEvent.keyboard("{Escape}");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(trigger).toHaveFocus();
@@ -277,4 +324,286 @@ export const SearchForcedOn: Story = {
 export const SearchForcedOff: Story = {
   args: { options: roles, searchable: false },
   play: Open.play,
+};
+
+export const FocusAndTabOrder: Story = {
+  render: (args) => (
+    <>
+      <Button type="button">이전 칸</Button>
+      <Field label="프로토콜" htmlFor="protocol-tab">
+        <Select {...args} aria-label={undefined} defaultValue="tcp" />
+      </Field>
+      <Select
+        {...args}
+        aria-label="상세 역할"
+        options={Array.from({ length: 60 }, (_, index) => ({ value: `role-${index}`, label: `role-${index}` }))}
+      />
+      <Button type="button">다음 칸</Button>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const protocol = c.getByRole("combobox", { name: "프로토콜" });
+    const role = c.getByRole("combobox", { name: "상세 역할" });
+    await expect(protocol).toHaveTextContent("TCP");
+    protocol.focus();
+    await userEvent.keyboard("{Enter}");
+    const list = c.getByRole("listbox", { name: "프로토콜" });
+    const tcp = c.getByRole("option", { name: "TCP", selected: true });
+    const udp = c.getByRole("option", { name: "UDP", selected: false });
+    await expect(list).toHaveFocus();
+    await expect(list).toHaveAttribute("aria-activedescendant", tcp.id);
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(list).toHaveAttribute("aria-activedescendant", udp.id);
+    await expect(tcp).toHaveAttribute("aria-selected", "true");
+    await userEvent.tab();
+    await expect(role).toHaveFocus();
+    await expect(protocol).toHaveAttribute("aria-expanded", "false");
+    await expect(protocol).toHaveTextContent("TCP");
+
+    await userEvent.keyboard("{ArrowDown}");
+    const roleSearch = c.getByRole("combobox", { name: "상세 역할 검색" });
+    await expect(roleSearch).toHaveFocus();
+    const roleList = c.getByRole("listbox", { name: "상세 역할" });
+    await expect(roleSearch).toHaveAttribute("aria-controls", roleList.id);
+    await expect(roleList.scrollHeight).toBeGreaterThan(roleList.clientHeight);
+    await expect(roleList).toHaveAttribute("tabindex", "-1");
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(roleSearch).toHaveAttribute(
+      "aria-activedescendant",
+      within(roleList).getByRole("option", { name: "role-1" }).id,
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(role).toHaveFocus();
+    await expect(c.queryByRole("listbox")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.tab();
+    await expect(c.getByRole("button", { name: "다음 칸" })).toHaveFocus();
+    await expect(role).toHaveAttribute("aria-expanded", "false");
+    await expect(c.queryByRole("listbox")).not.toBeInTheDocument();
+
+    await userEvent.tab({ shift: true });
+    await expect(role).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.tab({ shift: true });
+    await expect(protocol).toHaveFocus();
+    await expect(role).toHaveAttribute("aria-expanded", "false");
+    await expect(c.queryByRole("listbox")).not.toBeInTheDocument();
+  },
+};
+
+/** A list whose options fit shares its field’s left edge and width and opens 4 px away. */
+async function expectAtField(canvasElement: HTMLElement, side: "above" | "below") {
+  const c = within(canvasElement);
+  await waitFor(() => {
+    const field = c.getByRole("combobox", { name: "역할" }).getBoundingClientRect();
+    const list = c.getByRole("listbox").parentElement!.getBoundingClientRect();
+    expect(list.left).toBeCloseTo(field.left, 1);
+    expect(list.right).toBeCloseTo(field.right, 1);
+    expect(side === "below" ? list.top - field.bottom : field.top - list.bottom).toBeCloseTo(4, 1);
+    expect(list.top).toBeGreaterThanOrEqual(0);
+    expect(list.bottom).toBeLessThanOrEqual(document.documentElement.clientHeight);
+  });
+}
+/** The last point of the list belongs to the list: nothing cuts it or lies over it. */
+async function expectNotCovered(canvasElement: HTMLElement) {
+  const list = within(canvasElement).getByRole("listbox").parentElement!;
+  const { right, bottom } = list.getBoundingClientRect();
+  await expect(list.contains(document.elementFromPoint(right - 8, bottom - 3))).toBe(true);
+}
+const fewRoles = roles.slice(0, 3);
+
+export const OpensAbove: Story = {
+  args: { "aria-label": "역할", options: roles },
+  render: (args) => (
+    <div style={{ paddingTop: "100vh", paddingBottom: 48 }}>
+      <Select {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const field = within(canvasElement).getByRole("combobox", { name: "역할" });
+    field.scrollIntoView({ block: "end" });
+    await userEvent.click(field);
+    await expectAtField(canvasElement, "above");
+    await expectNotCovered(canvasElement);
+  },
+};
+/** The shortened list would fit below the field, too. It stays where it was opened. */
+export const KeepsSideWhileTyping: Story = {
+  args: { "aria-label": "역할", options: roles },
+  render: (args) => (
+    <div style={{ paddingTop: "100vh" }}>
+      <div data-end style={{ paddingBottom: 180 }}>
+        <Select {...args} />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    canvasElement.querySelector("[data-end]")!.scrollIntoView({ block: "end" });
+    await userEvent.click(c.getByRole("combobox", { name: "역할" }));
+    await expectAtField(canvasElement, "above");
+    await userEvent.keyboard("viewer");
+    await waitFor(() => expect(c.getAllByRole("option")).toHaveLength(1));
+    await expectAtField(canvasElement, "above");
+    await userEvent.keyboard("{Backspace>6/}");
+    await waitFor(() => expect(c.getAllByRole("option")).toHaveLength(roles.length));
+    await expectAtField(canvasElement, "above");
+  },
+};
+export const OverSaveBar: Story = {
+  args: { "aria-label": "역할", options: fewRoles },
+  render: (args) => (
+    <div style={{ height: "150vh" }}>
+      <div style={{ height: "calc(50vh - 60px)" }} />
+      <Select {...args} />
+      <div
+        style={{ position: "fixed", inset: "auto 0 0", height: "45vh", zIndex: "var(--z-sticky)", background: "var(--bg-canvas)", borderTop: "var(--bw) solid var(--line)" }}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("combobox", { name: "역할" }));
+    await expectNotCovered(canvasElement);
+  },
+};
+export const InScrolledTable: Story = {
+  args: { "aria-label": "역할", options: fewRoles, size: "sm" },
+  render: (args) => (
+    <div data-scroll style={{ overflow: "auto", width: 320, height: 96, border: "var(--bw) solid var(--line)" }}>
+      <table style={{ width: 900 }}>
+        <tbody>
+          <tr>
+            <td style={{ width: 500 }}>member@example.com</td>
+            <td><div style={{ width: 148 }}><Select {...args} /></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const scroll = canvasElement.querySelector<HTMLElement>("[data-scroll]")!;
+    scroll.scrollLeft = 400;
+    await userEvent.click(c.getByRole("combobox", { name: "역할" }));
+    await expectAtField(canvasElement, "below");
+    await expectNotCovered(canvasElement);
+    scroll.scrollLeft = 360;
+    await expectAtField(canvasElement, "below");
+    scroll.scrollLeft = 0;
+    await waitFor(() => expect(c.queryByRole("listbox")).toBeNull());
+    // The field has the focus again, and the table stays where it was moved.
+    await expect(c.getByRole("combobox", { name: "역할" })).toHaveFocus();
+    await expect(scroll.scrollLeft).toBe(0);
+  },
+};
+export const InContainedBox: Story = {
+  args: { "aria-label": "역할", options: fewRoles },
+  render: (args) => (
+    <div style={{ contain: "layout", margin: "24.5px 0 0 40.25px", padding: 12, border: "3px solid var(--line)", width: "61.7%" }}>
+      <Select {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("combobox", { name: "역할" }));
+    await expectAtField(canvasElement, "below");
+  },
+};
+export const FollowsMovedField: Story = {
+  args: { "aria-label": "역할", options: fewRoles },
+  render: (args) => (
+    <>
+      <div data-notice />
+      <Select {...args} />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("combobox", { name: "역할" }));
+    await expectAtField(canvasElement, "below");
+    // No scroll and no resize: something above the field becomes higher.
+    canvasElement.querySelector<HTMLElement>("[data-notice]")!.style.height = "56px";
+    await expectAtField(canvasElement, "below");
+  },
+};
+export const KeepsListScroll: Story = {
+  args: {
+    "aria-label": "역할",
+    options: Array.from({ length: 60 }, (_, index) => ({ value: `role-${index}`, label: `role-${index}` })),
+  },
+  // The cap is raised, so that in every window the list is cut to the room it has.
+  render: (args) => (
+    <div style={{ ["--size-pop-max-h" as string]: "2000px" }}>
+      <div data-notice />
+      <Select {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("combobox", { name: "역할" }));
+    await expectAtField(canvasElement, "below");
+    const list = c.getByRole("listbox");
+    list.scrollTop = 600;
+    await expect(list.scrollTop).toBe(600);
+    canvasElement.querySelector<HTMLElement>("[data-notice]")!.style.height = "56px";
+    await expectAtField(canvasElement, "below");
+    await expect(list.scrollTop).toBe(600);
+  },
+};
+/** A window that goes to the back sends the event without moving the active element. The next key opens again. */
+export const KeepsFocusBehindOtherWindow: Story = {
+  args: { "aria-label": "역할" },
+  render: (args) => (
+    <>
+      <Select {...args} />
+      <Select aria-label="검색 역할" options={args.options} searchable />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    for (const name of ["역할", "검색 역할"]) {
+      const field = c.getByRole("combobox", { name });
+      field.focus();
+      await userEvent.keyboard("{ArrowDown}");
+      const inner = name === "역할" ? c.getByRole("listbox") : c.getByRole("combobox", { name: `${name} 검색` });
+      await waitFor(() => expect(inner).toHaveFocus());
+      inner.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      await waitFor(() => expect(c.queryByRole("listbox")).not.toBeInTheDocument());
+      await expect(field).toHaveFocus();
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(() => expect(c.getByRole("listbox")).toBeVisible());
+      await userEvent.keyboard("{Escape}");
+    }
+  },
+};
+
+export const WidensForLongOption: Story = {
+  args: {
+    "aria-label": "역할",
+    searchable: true,
+    defaultValue: "long",
+    options: [{ value: "long", label: "backup:restore-confirm-schedule" }, ...fewRoles],
+  },
+  globals: { viewport: { value: "select390", isRotated: false } },
+  parameters: {
+    viewport: { options: { select390: { name: "Mobile 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+  },
+  render: (args) => <div style={{ width: 96, marginLeft: "auto" }}><Select {...args} /></div>,
+  play: async ({ canvasElement }) => {
+    await canvasElement.ownerDocument.fonts.ready;
+    const c = within(canvasElement);
+    const field = c.getByRole("combobox", { name: "역할" });
+    await userEvent.click(field);
+    const popover = c.getByRole("listbox").parentElement!;
+    const chosen = c.getByRole("option", { selected: true });
+    const label = within(chosen).getByText("backup:restore-confirm-schedule");
+    const { left, right, width } = popover.getBoundingClientRect();
+    await expect(width).toBeGreaterThan(field.getBoundingClientRect().width);
+    await expect(left).toBeGreaterThanOrEqual(16);
+    await expect(right).toBeLessThanOrEqual(document.documentElement.clientWidth - 16);
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    await userEvent.type(c.getByRole("combobox", { name: "역할 검색" }), "viewer");
+    await expect(c.getAllByRole("option")).toHaveLength(1);
+    await expect(popover.getBoundingClientRect().width).toBeCloseTo(width, 1);
+  },
 };

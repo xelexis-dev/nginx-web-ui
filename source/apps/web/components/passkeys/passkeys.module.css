@@ -1,4 +1,5 @@
 .address {
+  word-break: normal;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

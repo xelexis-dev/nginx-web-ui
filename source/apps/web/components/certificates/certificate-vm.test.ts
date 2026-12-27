@@ -3,6 +3,7 @@ import {
   daysLeft,
   dnsCheckStopped,
   isLiveIssuance,
+  manualValidity,
   readAlias,
   readInstant,
   readCertificateSource,
@@ -123,17 +124,15 @@ describe("TXT 안내 — 패널이 읽는 깊이로 여기서 읽는다", () => 
 });
 
 describe("연결된 서버 — 표의 두 셀이 React 자식이다", () => {
-  it("행을 그대로 옮긴다", () => {
-    expect(toLinkedServer({ id: "srv-1", serverName: "a.example.com", listen: 80 })).toEqual({
-      id: "srv-1",
-      serverName: "a.example.com",
-      listen: 80,
-    });
+  it("저장된 HTTPS 포트를 싣고, 없으면 443 이다", () => {
+    const row = { id: "srv-1", serverName: "a.example.com" };
+    expect(toLinkedServer({ ...row, config: { tlsPort: 8443 } })).toEqual({ ...row, tlsPort: 8443 });
+    for (const config of [{}, null, undefined]) expect(toLinkedServer({ ...row, config })).toEqual({ ...row, tlsPort: 443 });
   });
 
-  it("serverName 이 문자열이 아니거나 listen 이 숫자가 아니면 던진다", () => {
-    expect(() => toLinkedServer({ id: "srv-1", serverName: { v: 1 }, listen: 80 } as never)).toThrow();
-    expect(() => toLinkedServer({ id: "srv-1", serverName: "a.example.com", listen: "80" } as never)).toThrow();
+  it("serverName 이 문자열이 아니거나 tlsPort 가 숫자가 아니면 던진다", () => {
+    expect(() => toLinkedServer({ id: "srv-1", serverName: { v: 1 }, config: { tlsPort: 443 } } as never)).toThrow();
+    expect(() => toLinkedServer({ id: "srv-1", serverName: "a.example.com", config: { tlsPort: "443" } } as never)).toThrow();
   });
 });
 
@@ -262,7 +261,7 @@ describe("DNS-01 주문 단계 — submittedAt 하나로 가른다", () => {
 });
 
 describe("자동 새로고침 판정", () => {
-  function cert(over: Partial<Pick<CertificateDetailVM, "status" | "dnsOrder">>) {
+  function cert(over: Partial<Pick<CertificateDetailVM, "status" | "dnsOrder" | "renewalPhase">>) {
     return { status: "issued" as const, dnsOrder: null, ...over };
   }
 
@@ -281,6 +280,23 @@ describe("자동 새로고침 판정", () => {
   it("주문도 없고 발급 중도 아니면 돌지 않는다", () => {
     expect(isLiveIssuance(cert({}))).toBe(false);
   });
+
+  it.each(["queued", "running", "verifying", "stopping", "applying", "retrying", "cleaning"] as const)(
+    "keeps refreshing an issued certificate during %s",
+    renewalPhase => {
+      expect(isLiveIssuance(cert({ status: "issued", renewalPhase }))).toBe(true);
+    },
+  );
+
+  it("keeps refreshing a failed first issue until its job has ended", () => {
+    for (const renewalPhase of ["stopping", "cleaning"] as const)
+      expect(isLiveIssuance(cert({ status: "failed", renewalPhase }))).toBe(true);
+    expect(isLiveIssuance(cert({ status: "failed" }))).toBe(false);
+  });
+
+  it("waits for TXT input without polling", () => {
+    expect(isLiveIssuance(cert({ status: "issued", renewalPhase: "awaiting-txt" }))).toBe(false);
+  });
 });
 
 describe("표기 헬퍼 — 목록과 상세가 한 벌을 쓴다", () => {
@@ -294,8 +310,18 @@ describe("표기 헬퍼 — 목록과 상세가 한 벌을 쓴다", () => {
     expect(daysLeft(null)).toBeNull();
   });
 
-  it("지난 만료일은 음수다 — 목록이 「만료」 배지를 그 부호로 고른다", () => {
+  it("지난 만료일은 0 이하다 — 목록이 그것으로 만료를 고른다", () => {
     expect(daysLeft(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000))).toBeLessThan(0);
+    const now = Date.parse("2026-12-31T06:00:00Z");
+    expect(daysLeft(new Date(now), now)).toBeLessThanOrEqual(0);
+    expect(daysLeft(new Date(now - 1), now)).toBeLessThanOrEqual(0);
+  });
+
+  it.each([
+    ["2026-12-25T01:00:00Z", 7], ["2026-12-25T06:00:00Z", 6], ["2026-12-25T06:00:01Z", 6],
+    ["2026-12-31T01:00:00Z", 1], ["2026-12-31T05:59:59Z", 1], ["2026-10-31T01:00:00Z", 62],
+  ])("counts a started day as a whole one: at %s there are %i left", (now, days) => {
+    expect(daysLeft(new Date("2026-12-31T06:00:00Z"), Date.parse(now))).toBe(days);
   });
 });
 
@@ -308,4 +334,17 @@ it("requires the most recent failure to match the stopped DNS attempt", () => {
   expect(dnsCheckStopped(log, log[1]!.msg)).toBe(true);
   expect(dnsCheckStopped(log, null)).toBe(false);
   expect(dnsCheckStopped([...log, { at: "02:00", level: "error", msg: "다른 결과" }], log[1]!.msg)).toBe(false);
+});
+
+
+it("marks manual certificates at the validity boundaries and leaves old or ACME data alone", () => {
+  const issuedAt = new Date("2026-01-01T00:00:00Z");
+  const expiresAt = new Date("2026-12-31T00:00:00Z");
+  const draft = { source: "manual", issuedAt, expiresAt } as const;
+  expect(manualValidity(draft, issuedAt.getTime() - 1)).toBe("early");
+  expect(manualValidity(draft, issuedAt.getTime())).toBeUndefined();
+  expect(manualValidity(draft, expiresAt.getTime() - 1)).toBeUndefined();
+  expect(manualValidity(draft, expiresAt.getTime())).toBe("ended");
+  expect(manualValidity({ ...draft, source: "acme" }, expiresAt.getTime())).toBeUndefined();
+  expect(manualValidity({ ...draft, issuedAt: null, expiresAt: null }, issuedAt.getTime())).toBeUndefined();
 });

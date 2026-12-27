@@ -154,7 +154,7 @@ function SharedViolations() {
             description={
               <>
                 기본값은 모두 <strong>해제</strong>이며, 강제로 바꾸면 해당 역할
-                사용자는 다음 로그인 시 2FA 등록을 마쳐야 합니다.
+                사용자는 다음 로그인 시 2단계 인증 등록을 마쳐야 합니다.
               </>
             }
           />

@@ -20,6 +20,7 @@ function readItemDiffs(items: ItemDiff[], group: string): ItemDiff[] {
   return items.map((item, i) => {
     const at = `${group}[${i}]`;
     if (!(item.status in STATUS_ORDER)) throw new TypeError(`${at}.status: 모르는 상태입니다.`);
+    if (typeof item.key !== "string") throw new TypeError(`${at}.key: 문자열이 아닙니다.`);
     if (typeof item.label !== "string") throw new TypeError(`${at}.label: 문자열이 아닙니다.`);
     return {
       key: item.key,
@@ -33,4 +34,29 @@ function readItemDiffs(items: ItemDiff[], group: string): ItemDiff[] {
       }),
     };
   });
+}
+
+export async function diffNames(
+  diff: ConfigDiff | null | undefined,
+  upstreams: readonly { id: string; name: string }[] | undefined,
+  readCertificates: () => Promise<Record<string, string>>,
+): Promise<Record<string, string>> {
+  if (!diff?.hasChanges) return {};
+  const names = Object.fromEntries(
+    Array.isArray(upstreams)
+      ? upstreams.flatMap((row) =>
+          typeof row?.id === "string" && typeof row.name === "string" && row.name
+            ? [[row.id, row.name]]
+            : [],
+        )
+      : [],
+  );
+  try {
+    const hasCertificateChange = diff.servers.some((item) =>
+      item.changes.some((change) => change.field === "certificateId"),
+    );
+    return hasCertificateChange ? { ...names, ...(await readCertificates()) } : names;
+  } catch {
+    return names;
+  }
 }

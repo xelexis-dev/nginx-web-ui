@@ -17,6 +17,7 @@ import Link from "next/link";
 import type { MailRecipientRow, SmtpView } from "@repo/contracts";
 import { eventLabel } from "@repo/presentation/webhook";
 
+import { SmtpMessage } from "./recipient-form";
 import styles from "../notifications.module.css";
 
 // Reads live API state on every request; must not be prerendered at build time.
@@ -46,7 +47,7 @@ export function RecipientListView({
                 href="/admin/notifications/mail/new"
                 className={buttonClassName({ variant: "primary" })}
               >
-                <Icon name="plus" />새 수신처
+                <Icon name="plus" />새 메일 수신처
               </Link>
             </div>{" "}
           </>
@@ -57,7 +58,7 @@ export function RecipientListView({
         <Banner
           tone={"error"}
           title={
-            <>SMTP 가 준비되지 않아 메일이 나가지 않습니다 — {mailer.message}</>
+            <>메일이 나가지 않습니다. <SmtpMessage text={mailer.message} /></>
           }
           role="alert"
         />
@@ -82,7 +83,7 @@ export function RecipientListView({
                     description={
                       <>
                         {" "}
-                        등록된 수신처가 없습니다.{" "}
+                        등록된 메일 수신처가 없습니다.{" "}
                       </>
                     }
                   />
@@ -95,7 +96,7 @@ export function RecipientListView({
               ) as string[];
               return (
                 <Tr key={recipient.id}>
-                  <Td cell="primary">
+                  <Td cell="primary" wrap>
                     <Link href={`/admin/notifications/mail/${recipient.id}`}>
                       {recipient.label
                         ? `${recipient.label} <${recipient.address}>`
@@ -119,7 +120,7 @@ export function RecipientListView({
                   </Td>
                   <Td cell="meta" label="마지막 알림">
                     {!recipient.lastAttemptAt ? (
-                      "아직 보낸 적 없음"
+                      "—"
                     ) : recipient.lastError ? (
                       <StatusBadge tone={"error"} size="sm">
                         실패 ·{" "}

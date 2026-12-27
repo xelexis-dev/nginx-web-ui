@@ -7,8 +7,12 @@
 //!
 //! - **Bounded and in memory.** One API process owns sign-in, like the login throttle. A restart
 //!   loses pending sign-ins — the browser starts again with the password. Entries expire five
-//!   minutes after the password step (absolute), one per account (a new password step replaces the
-//!   old one), at most [`CAPACITY`].
+//!   minutes after the password step (absolute), at most [`CAPACITY`].
+//! - **One per browser, not per account.** The password step drops the pending sign-in of its own
+//!   cookie and leaves the account's others: somebody else with the password cannot end the
+//!   owner's. At [`ACCOUNT_CAPACITY`] the oldest of that account makes room. Many at once give no
+//!   more codes: wrong codes of the authenticator app count per account
+//!   ([`super::throttle::factor_key`]), wrong backup codes per address and pair.
 //! - **Checked against the account as it is now.** The entry keeps the account's session version
 //!   and a digest of its stored second factor from the password step; [`current_account`] must
 //!   still find the account enabled, approved, with 2FA on, the same session version (sign-out,
@@ -28,7 +32,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
 use super::audit::{self, AuditEntry};
-use super::login::AuthorizedUser;
+use super::login::{AuthorizedUser, PendingFactor};
 use super::principal::db_unavailable;
 use super::rbac::parse_role;
 use super::session;
@@ -41,24 +45,30 @@ pub const COOKIE_NAME_PLAIN: &str = "nwui-2fa-challenge";
 /// `__Host-`: Secure, `Path=/`, no `Domain` — the browser pins it to this origin.
 pub const COOKIE_NAME_SECURE: &str = "__Host-nwui-2fa-challenge";
 pub const TTL_MS: i64 = 5 * 60 * 1000;
-/// Wrong codes one pending sign-in may take; the account throttle counts them too.
+/// Wrong codes one pending sign-in may take; the throttle counts them too.
 pub const MAX_ATTEMPTS: u32 = 5;
 pub const CAPACITY: usize = 10_000;
+/// Pending sign-ins of one account, so that one known password cannot fill the store. High enough
+/// that somebody repeating the password does not push the owner's out within seconds.
+pub const ACCOUNT_CAPACITY: usize = 1_000;
 const ID_BYTES: usize = 32;
 
 /// One pending sign-in. Held behind its own async lock while a code is checked.
 #[derive(Debug)]
 pub struct Pending {
     pub user_id: String,
-    /// The account-throttle key of the password step (the e-mail as submitted): factor failures
-    /// count against the same account limit as password failures.
+    /// The account-throttle key of the password step (the e-mail as submitted): wrong backup codes
+    /// and malformed codes count against the same account limit as password failures.
     pub throttle_key: String,
+    /// [`super::throttle::factor_key`] when the password matched: the limit of wrong codes of the
+    /// authenticator app, over all addresses.
+    pub limit_key: String,
     pub session_version: i32,
     /// [`factor_digest`] of the stored second factor when the password matched.
     pub factor: String,
     pub expires_ms: i64,
     pub attempts: u32,
-    /// Completed, cancelled, replaced, spent or found invalid: nothing may use it again.
+    /// Completed, cancelled, dropped, spent or found invalid: nothing may use it again.
     pub finished: bool,
 }
 
@@ -88,19 +98,34 @@ impl PendingLogins {
     }
 
     /// Records a pending sign-in and returns its id, or `None` when no random id could be drawn or
-    /// the store is full of live entries. Replaces the account's previous pending sign-in.
-    pub fn create(&self, user_id: &str, throttle_key: &str, session_version: i32, factor: String, now_ms: i64) -> Option<String> {
+    /// the store is full of live entries of other accounts. The account's other pending sign-ins
+    /// stay; only at [`ACCOUNT_CAPACITY`], or in a full store, its oldest one goes instead of
+    /// refusing the new one.
+    pub fn create(&self, account: PendingFactor, throttle_key: &str, now_ms: i64) -> Option<String> {
         let mut raw = [0u8; ID_BYTES];
         getrandom::fill(&mut raw).ok()?;
         let id = URL_SAFE_NO_PAD.encode(raw);
+        let PendingFactor { user_id, session_version, factor, limit_key } = account;
         let mut entries = self.entries();
-        entries.retain(|_, entry| entry.expires_ms > now_ms && entry.user_id != user_id);
+        entries.retain(|_, entry| entry.expires_ms > now_ms);
+        let own = entries.values().filter(|entry| entry.user_id == user_id).count();
+        if own >= ACCOUNT_CAPACITY || entries.len() >= CAPACITY {
+            let oldest = entries
+                .iter()
+                .filter(|(_, entry)| entry.user_id == user_id)
+                .min_by_key(|(_, entry)| entry.expires_ms)
+                .map(|(id, _)| id.clone());
+            if let Some(oldest) = oldest {
+                entries.remove(&oldest);
+            }
+        }
         if entries.len() >= CAPACITY {
             return None;
         }
         let pending = Pending {
-            user_id: user_id.to_owned(),
+            user_id: user_id.clone(),
             throttle_key: throttle_key.to_owned(),
+            limit_key,
             session_version,
             factor,
             expires_ms: now_ms + TTL_MS,
@@ -109,7 +134,7 @@ impl PendingLogins {
         };
         entries.insert(
             id.clone(),
-            Entry { user_id: user_id.to_owned(), expires_ms: now_ms + TTL_MS, slot: Arc::new(tokio::sync::Mutex::new(pending)) },
+            Entry { user_id, expires_ms: now_ms + TTL_MS, slot: Arc::new(tokio::sync::Mutex::new(pending)) },
         );
         Some(id)
     }
@@ -127,7 +152,7 @@ impl PendingLogins {
         }
     }
 
-    /// Takes the entry out if it is still this one (not replaced or removed meanwhile). The single
+    /// Takes the entry out if it is still this one (not removed meanwhile). The single
     /// point where a pending sign-in is consumed: `true` exactly once per entry.
     pub fn take_if_current(&self, id: &str, slot: &Slot) -> bool {
         let mut entries = self.entries();
@@ -138,7 +163,7 @@ impl PendingLogins {
         false
     }
 
-    /// Still in the store as this entry: not taken, replaced or cancelled. Checked again after
+    /// Still in the store as this entry: not taken, dropped or cancelled. Checked again after
     /// waiting for an entry's lock, since any of those can happen while a request waits.
     pub fn is_current(&self, id: &str, slot: &Slot) -> bool {
         self.entries().get(id).is_some_and(|entry| Arc::ptr_eq(&entry.slot, slot))
@@ -304,7 +329,11 @@ mod tests {
     const T0: i64 = 1_900_000_000_000;
 
     fn create(store: &PendingLogins, user: &str, now: i64) -> String {
-        store.create(user, &format!("{user}@example.test"), 3, factor_digest(Some("sealed")), now).unwrap()
+        store.create(account(user), &format!("{user}@example.test"), now).unwrap()
+    }
+
+    fn account(user: &str) -> PendingFactor {
+        PendingFactor { user_id: user.into(), session_version: 3, factor: factor_digest(Some("sealed")), limit_key: format!("factor:{user}:x") }
     }
 
     #[test]
@@ -328,14 +357,35 @@ mod tests {
     }
 
     #[test]
-    fn a_new_password_step_replaces_the_accounts_previous_one() {
+    fn a_new_password_step_leaves_the_accounts_other_ones() {
         let store = PendingLogins::default();
         let first = create(&store, "u1", T0);
-        let other = create(&store, "u2", T0);
         let second = create(&store, "u1", T0 + 1);
-        assert!(store.get(&first, T0 + 2).is_none());
-        assert!(store.get(&second, T0 + 2).is_some());
-        assert!(store.get(&other, T0 + 2).is_some(), "other accounts are untouched");
+        let slot = store.get(&first, T0 + 2).unwrap();
+        assert!(store.is_current(&first, &slot));
+        assert!(!store.is_current(&second, &slot), "each is an entry of its own");
+        assert!(store.take_if_current(&second, &store.get(&second, T0 + 2).unwrap()));
+        assert!(store.get(&first, T0 + 2).is_some(), "completing one leaves the other");
+    }
+
+    #[test]
+    fn the_account_cap_drops_only_its_own_oldest_entry() {
+        let store = PendingLogins::default();
+        let other = create(&store, "u2", T0 - 1);
+        let oldest = create(&store, "u1", T0);
+        let next = create(&store, "u1", T0 + 1);
+        for i in 2..ACCOUNT_CAPACITY as i64 {
+            create(&store, "u1", T0 + i);
+        }
+        let now = T0 + ACCOUNT_CAPACITY as i64;
+        assert_eq!(store.len(), ACCOUNT_CAPACITY + 1);
+        assert!(store.get(&oldest, now).is_some(), "at the cap, not over it");
+        let new = create(&store, "u1", now);
+        assert!(store.get(&oldest, now).is_none(), "the oldest of the account makes room");
+        assert!(store.get(&next, now).is_some());
+        assert!(store.get(&new, now).is_some(), "a new one is never refused for the cap");
+        assert!(store.get(&other, now).is_some(), "an older one of another account stays");
+        assert_eq!(store.len(), ACCOUNT_CAPACITY + 1);
     }
 
     #[test]
@@ -344,8 +394,10 @@ mod tests {
         for i in 0..CAPACITY {
             create(&store, &format!("u{i}"), T0);
         }
-        assert!(store.create("late", "late@example.test", 1, String::new(), T0 + 1).is_none(), "full of live entries");
-        assert!(store.create("late", "late@example.test", 1, String::new(), T0 + TTL_MS).is_some(), "the expired ones are swept");
+        assert!(store.create(account("late"), "late@example.test", T0 + 1).is_none(), "full of live entries");
+        create(&store, "u0", T0 + 1);
+        assert_eq!(store.len(), CAPACITY, "an account with one of its own gives that one up");
+        assert!(store.create(account("late"), "late@example.test", T0 + TTL_MS + 1).is_some(), "the expired ones are swept");
         assert_eq!(store.len(), 1);
     }
 
@@ -358,7 +410,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_or_replacement_while_a_verification_waits_ends_that_sign_in() {
+    async fn a_cancel_while_a_verification_waits_ends_only_that_sign_in() {
         let store = PendingLogins::default();
         let id = create(&store, "u1", T0);
         let slot = store.get(&id, T0).unwrap();
@@ -375,9 +427,9 @@ mod tests {
         let id = create(&store, "u1", T0);
         let slot = store.get(&id, T0).unwrap();
         let _held = slot.lock().await;
-        create(&store, "u1", T0 + 1); // a new password step meanwhile
-        assert!(!store.is_current(&id, &slot));
-        assert!(!store.take_if_current(&id, &slot));
+        create(&store, "u1", T0 + 1); // a password step in another browser meanwhile
+        assert!(store.is_current(&id, &slot));
+        assert!(store.take_if_current(&id, &slot));
     }
 
     #[test]
@@ -399,10 +451,11 @@ mod tests {
         let slot = store.get(&id, T0).unwrap();
         assert!(store.take_if_current(&id, &slot));
         assert!(!store.take_if_current(&id, &slot), "once");
-        let replaced = create(&store, "u2", T0);
-        let stale = store.get(&replaced, T0).unwrap();
+        let removed = create(&store, "u2", T0);
+        let stale = store.get(&removed, T0).unwrap();
+        store.remove(&removed);
         create(&store, "u2", T0 + 1);
-        assert!(!store.take_if_current(&replaced, &stale), "replaced meanwhile");
+        assert!(!store.take_if_current(&removed, &stale), "removed meanwhile");
     }
 
     fn headers(cookie: &str) -> HeaderMap {

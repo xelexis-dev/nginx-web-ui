@@ -3,6 +3,7 @@ import {
   Facts,
   EmptyState,
   Icon,
+  InfoTip,
   PageHeader,
   StatusBadge,
   Surface,
@@ -18,6 +19,9 @@ import {
   type ReservedPorts,
 } from "@repo/presentation/nginx/reserved-ports";
 import layout from "@/components/page-layout.module.css";
+import ops from "@/app/(app)/reverse-proxy/reverse-proxy.module.css";
+import type { ConfigDiff } from "@/lib/config-diff";
+import { healthOf, pendingIndex, tlsOf, type HealthVM } from "@/components/reverse-proxy/server-status";
 import styles from "./stream.module.css";
 
 /**
@@ -31,8 +35,8 @@ import styles from "./stream.module.css";
  * 시트를 가져다 쓴 반대 경우다).
  *
  * **불변식: 공유 컴포넌트는 라우트 그룹의 CSS 모듈은 가져다 써도 TS/TSX 는 절대
- * 가져오지 않는다**(`components/upstreams/upstream-list.tsx` 헤더). 여기는 CSS
- * 조차 자기 것이라 그 문제가 아예 없다.
+ * 가져오지 않는다**(`components/upstreams/upstream-list.tsx` 헤더). 포트와
+ * 미적용 배지는 서버 목록의 배치 스타일을 공유한다.
  *
  * **`basePath` 하나로 화면 안의 모든 stream 링크가 결정된다.** 노드 경로가
  * `/nodes/<id>/stream`(로컬 `/stream` 과 같은 꼬리)여야 하는 이유가 이것이다.
@@ -44,6 +48,25 @@ export interface StreamRowVM {
   protocol: "tcp" | "udp";
   proxyPass: string;
   enabled: boolean;
+  health: HealthVM;
+  pending: boolean;
+}
+
+export function toStreamRows(
+  rows: readonly Omit<StreamRowVM, "health" | "pending">[],
+  diff: ConfigDiff | null,
+): StreamRowVM[] {
+  const pending = pendingIndex(diff, "streams");
+  const tls = tlsOf(null, null);
+  return rows.map(({ id, listen, protocol, proxyPass, enabled }) => ({
+    id,
+    listen,
+    protocol,
+    proxyPass,
+    enabled,
+    health: healthOf(enabled, tls, pending.skipped.get(id) ?? null),
+    pending: pending.changed.has(id),
+  }));
 }
 
 export interface StreamListVM {
@@ -119,7 +142,7 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
         <Banner
           tone="warning"
           role="status"
-          title={`${conflicted}건의 stream 이 이 인스턴스가 쓰거나 다른 항목이 이미 등록한 포트를 잡고 있습니다.`}
+          title={`Stream ${conflicted}개의 포트가 다른 곳에서 쓰는 포트와 겹칩니다.`}
         >
           {/* 이 배너는 **부팅 가드가 무엇을 했는지 단정하지 않는다.** 예약 집합은
               `enabled` 를 보지 않고 모으는데(껐다 켜는 경로로 구멍이 돌아오지 않게 —
@@ -128,7 +151,7 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
               켜진 stream 이 :8443」이면 가드는 격리하지 않고 그 stream 은 **정상
               동작한다.** 「nginx 가 건너뛰었으므로 동작하지 않습니다」로 쓰면 그
               경우에 화면이 거짓을 말한다. 확실한 것은 조합이 위험하다는 것뿐이다. */}
-          표시된 행의 포트를 바꾸거나 지운 뒤 다시 적용하세요.
+          표시된 Stream의 포트를 바꾸거나 그 Stream을 삭제한 뒤 다시 적용하세요.
         </Banner>
       ) : null}
 
@@ -146,24 +169,31 @@ export function StreamList({ data, basePath, reservedPorts }: StreamListProps) {
             {items.length === 0 ? (
               <Tr>
                 <Td colSpan={4}>
-                  <EmptyState description="등록된 stream이 없습니다." />
+                  <EmptyState description="등록된 Stream이 없습니다." />
                 </Td>
               </Tr>
             ) : null}
             {items.map((s) => {
               const conflict = conflictOf(s);
               return (
-                <Tr key={s.id}>
+                <Tr key={s.id} pending={s.pending}>
                   <Td cell="primary" icon={<Icon name="cable" size={16} />}>
-                    <Link href={`${basePath}/${s.id}`}>{s.listen}</Link>
+                    <span className={ops.opsName}>
+                      <Link href={`${basePath}/${encodeURIComponent(s.id)}`}>{s.listen}</Link>
+                      {s.pending ? <StatusBadge tone="info" variant="outline" size="sm" dot={false}>미적용</StatusBadge> : null}
+                    </span>
                     {conflict ? (
                       <p className={styles.rowWarning}>{conflict}</p>
                     ) : null}
                   </Td>
                   <Td cell="status" label="상태">
-                    <StatusBadge tone={s.enabled ? "success" : "neutral"}>
-                      {s.enabled ? "활성" : "비활성"}
-                    </StatusBadge>
+                    {s.health.reason ? (
+                      <InfoTip trigger={<StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>}>
+                        {s.health.reason}
+                      </InfoTip>
+                    ) : (
+                      <StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>
+                    )}
                   </Td>
                   <Td label="프로토콜">{s.protocol.toUpperCase()}</Td>
                   <Td mono wrap label="대상">

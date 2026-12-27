@@ -4,6 +4,8 @@ import { AccountTokensView } from "./token-list";
 
 export const runtime = "nodejs";
 
+export const metadata = { title: "액세스 토큰" };
+
 export default async function AccountTokensPage({
   searchParams,
 }: {

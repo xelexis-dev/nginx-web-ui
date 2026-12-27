@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { AuditVia } from "@repo/contracts";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
@@ -29,6 +30,10 @@ interface NodeAuditResponse {
   page: number;
   totalPages: number;
   actions: string[];
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/audit", "감사 로그", props);
 }
 
 export default async function NodeAuditPage({

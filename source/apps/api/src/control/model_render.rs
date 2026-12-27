@@ -108,7 +108,6 @@ pub(crate) fn render_with_stop(
         match rendered {
             Ok((file, bytes, ports)) => {
                 outcome.rendered.conf.insert(file, bytes);
-                let name = row_label(row, "serverName");
                 reserved.http_plain.push(ports[0]);
                 reserved.http_tls.extend(ports.iter().skip(1).copied());
                 for p in ports {
@@ -116,7 +115,7 @@ pub(crate) fn render_with_stop(
                     reserved
                         .owners
                         .entry(p)
-                        .or_insert_with(|| format!("리버스 프록시 {name}"));
+                        .or_insert_with(|| super::reserved_ports::PortHolder::server(row));
                 }
             }
             Err(e) => outcome.skipped.push(skip(
@@ -207,7 +206,10 @@ impl Upstreams {
         );
         Ok(())
     }
+    /// Every target passes the character check; only the host may be an Upstream name instead
+    /// of a web address.
     fn check_target(&self, target: &str) -> Result<()> {
+        validation::assert_stored_target_characters(target)?;
         let named = |names: &BTreeMap<String, String>| {
             names
                 .values()
@@ -442,5 +444,87 @@ mod locality_context_tests {
         });
         assert!(outcome.skipped.is_empty());
         assert!(String::from_utf8_lossy(&outcome.rendered.conf["server-assigned.conf"]).contains("proxy_bind 127.0.0.2;"));
+    }
+}
+
+#[cfg(test)]
+mod stored_target_tests {
+    use super::*;
+
+    fn render(servers: Vec<Value>, upstreams: Vec<Value>) -> RenderOutcome {
+        let config = RuntimeConfig::read(|key| match key {
+            "DATABASE_URL" => Some("postgres://fixture@127.0.0.1/fixture".into()),
+            "AUTH_SECRET" => Some("stored-target-fixture".into()),
+            "NWUI_CONTAINER" => Some("1".into()),
+            _ => None,
+        }).unwrap();
+        let dns = crate::dns_guard::Descriptor::unavailable(&config.target_dns, "fixture");
+        let never_resolve = |_: &str, _| -> Vec<std::net::IpAddr> { panic!("unexpected address lookup") };
+        render_with_context(&config, &ConfigSnapshotData { servers, upstreams, ..Default::default() }, &[], &RenderContext {
+            runtime_dns: &dns, target_lookup: TargetLookup::Static(&never_resolve), is_local_addr: &|_| false,
+        })
+    }
+    fn server(id: &str, config: Value) -> Value {
+        json!({"id":id,"serverName":format!("{id}.test"),"listen":18086,"enabled":true,"config":config})
+    }
+    fn assert_only_skipped(outcome: &RenderOutcome, id: &str, kept: &[&str], reason: &str, target: &str) {
+        assert_eq!(outcome.skipped.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), [id], "{target}: {:?}", outcome.skipped);
+        assert!(outcome.skipped[0].reason.contains(reason), "{target}: {:?}", outcome.skipped);
+        assert!(!outcome.rendered.conf.contains_key(&format!("server-{id}.conf")), "{target}");
+        for id in kept {
+            assert!(outcome.rendered.conf.contains_key(&format!("server-{id}.conf")), "{target}: {id} stays");
+        }
+    }
+
+    #[test]
+    fn a_stored_target_that_does_not_name_its_host_in_full_is_left_out_alone() {
+        for target in ["http:$arg_u", "https:$arg_u", "http:/$arg_u", "http:///$arg_u"] {
+            for config in [
+                json!({"proxyPass":target}),
+                json!({"locations":[{"path":"/ok","proxyPass":"http://192.0.2.10:9000"},{"path":"/p","proxyPass":target}]}),
+            ] {
+                let outcome = render(vec![
+                    server("bad", config),
+                    server("fixed", json!({"proxyPass":"http://192.0.2.10:9000"})),
+                    server("path", json!({"proxyPass":"http://192.0.2.10:9000/$1?q=$arg_q"})),
+                ], vec![]);
+                assert_only_skipped(&outcome, "bad", &["fixed", "path"], "변수", target);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_target_with_an_upstream_name_passes_the_character_check_too() {
+        let upstreams = || vec![
+            json!({"id":"pool","name":"backend","servers":["192.0.2.10:9000"]}),
+            json!({"id":"digits","name":"09","servers":["192.0.2.10:9000"]}),
+        ];
+        for target in ["http://backend/;x", "http://BACKEND/{x}", "http://backend/a b", "http://backend/\"x\"", "http://09/'x'", "http://backend/x#y"] {
+            for config in [json!({"proxyPass":target}), json!({"locations":[{"path":"/p","proxyPass":target}]})] {
+                let outcome = render(vec![
+                    server("bad", config),
+                    server("named", json!({"proxyPass":"http://backend/$1?q=$arg_q"})),
+                    server("numeric", json!({"proxyPass":"http://09/x"})),
+                ], upstreams());
+                assert_only_skipped(&outcome, "bad", &["named", "numeric"], "Invalid proxy_pass target", target);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_target_that_ends_with_a_backslash_is_left_out_alone() {
+        for target in ["http://192.0.2.10:9000/x\\", "http://192.0.2.10:9000\\", "http://backend/x\\", "http://backend\\"] {
+            for config in [
+                json!({"proxyPass":target}),
+                json!({"locations":[{"path":"/ok","proxyPass":"http://192.0.2.10:9000"},{"path":"/p","proxyPass":target}]}),
+            ] {
+                let outcome = render(vec![
+                    server("bad", config),
+                    server("inside", json!({"proxyPass":"http://192.0.2.10:9000/a\\b"})),
+                    server("named", json!({"proxyPass":"http://backend/a\\b"})),
+                ], vec![json!({"id":"pool","name":"backend","servers":["192.0.2.10:9000"]})]);
+                assert_only_skipped(&outcome, "bad", &["inside", "named"], "Invalid proxy_pass target", target);
+            }
+        }
     }
 }

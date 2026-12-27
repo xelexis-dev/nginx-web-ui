@@ -9,8 +9,10 @@ import { RollbackButton } from "@/app/(app)/history/rollback-button";
 import type { NodeHistoryDetailData } from "@repo/contracts";
 import NodeHistoryPage from "@/app/(node)/nodes/[id]/history/page";
 import NodeHistoryDetailPage from "@/app/(node)/nodes/[id]/history/[sid]/page";
-const mocks = vi.hoisted(() => ({ push: vi.fn(), actions: vi.fn(), read: vi.fn() }));
+import HistoryDetailPage from "@/app/(app)/history/[id]/page";
+const mocks = vi.hoisted(() => ({ push: vi.fn(), actions: vi.fn(), read: vi.fn(), shell: vi.fn() }));
 vi.mock("@/lib/api-page", () => ({ readPageView: mocks.read }));
+vi.mock("@/lib/operations-shell-data", () => ({ readOperationsShellData: mocks.shell }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/use-api-action", () => ({
   useApiAction: (action: unknown) => {
@@ -18,7 +20,10 @@ vi.mock("@/lib/use-api-action", () => ({
     return async () => null;
   },
 }));
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.shell.mockReset().mockResolvedValue({ available: false });
+});
 const rows = ["first", "second"].map((id) => ({
   id,
   iso: "2026-11-11T09:00:00Z",
@@ -148,8 +153,11 @@ it("keeps audit raw records and missing-value fallbacks in key-value sections", 
       }}
     />,
   );
-  expect(html).toContain('data-columns="1"');
+  expect(html).toContain('data-columns="2"');
   expect(html).toContain('data-layout="grid"');
+  // The title is the action: no fact repeats it.
+  expect([...html.matchAll(/<dt>([^<]*)<\/dt>/g)].map((term) => term[1])).toEqual(["시간", "사용자", "대상", "IP"]);
+  expect(html.match(/config\.apply/g)).toHaveLength(1);
   expect(html).toContain("system");
   expect(html).toContain("secretPlaceholder");
   expect(html).toContain('href="/nodes/n/audit"');
@@ -235,6 +243,42 @@ it.each([
   expect(mocks.actions).toHaveBeenCalledWith({ id: "node.rollbackNodeSnapshot", args: [node.id, "snapshot-a"] });
 });
 
+const lostChanges = "마지막으로 적용에 성공한 뒤 저장한 변경은 사라집니다.";
+const rollbackPages = [
+  {
+    target: "gateway",
+    shellArgs: [],
+    render: async () => {
+      mocks.read.mockResolvedValueOnce({ ...nodeDetail, isFirst: false });
+      return renderToStaticMarkup(await HistoryDetailPage({ params: Promise.resolve({ id: "snapshot-a" }) }));
+    },
+  },
+  {
+    target: "node",
+    shellArgs: [node.id],
+    render: async () => {
+      mocks.read.mockResolvedValueOnce({ ok: true, node, data: nodeDetail });
+      return renderToStaticMarkup(await NodeHistoryDetailPage({ params }));
+    },
+  },
+];
+
+it.each(rollbackPages)("takes the rollback warning from the count the $target page reads at each load", async ({ shellArgs, render }) => {
+  // The layout keeps the zero of its own read; another tab then saves a change.
+  mocks.shell.mockResolvedValueOnce({ available: true, pendingCount: 0 });
+  const before = await render();
+  expect(before).toContain("현재 설정을 이 스냅샷으로 덮어씁니다.");
+  expect(before).not.toContain(lostChanges);
+  mocks.shell.mockResolvedValueOnce({ available: true, pendingCount: 1, pendingHasBaseline: false });
+  expect(await render()).toContain(lostChanges);
+  expect(mocks.shell.mock.calls).toEqual([shellArgs, shellArgs]);
+});
+
+it.each(rollbackPages)("keeps the rollback warning when the $target page cannot read the count", async ({ render }) => {
+  expect(await render()).toContain(lostChanges);
+  expect(mocks.shell).toHaveBeenCalledOnce();
+});
+
 it("names a node snapshot by its time and reads its label in the 라벨 fact", async () => {
   mocks.read.mockResolvedValueOnce({ ok: true, node, data: { ...nodeDetail, snapshot: { id: "snapshot-a", label: "apply via gateway:gw-seoul" } } });
   const html = renderToStaticMarkup(await NodeHistoryDetailPage({ params }));
@@ -284,7 +328,7 @@ it.each([false, true])("preserves raw snapshot records and rollback permission; 
  };
  const html = renderToStaticMarkup(<HistoryDetail data={{ snapshot: { id: "snapshot-a", label: null, actorId: null, actorEmail: null, createdAt: rows[0]!.iso, data: { upstreams: [], servers: [server], streams: [] } }, iso: rows[0]!.iso, upstreams: [], servers: [server], streams: [], diff: { hasChanges: false, upstreams: [], servers: [], streams: [] }, isFirst: false, canRollback }} />);
  expect(html).toContain("192.0.2.20:8080");expect(html).toContain("proxyPass");expect(html).toContain('data-bounded=""');expect(html).toContain("version");expect(html).toContain("이전 스냅샷과 같습니다.");
- expect(html).toContain('data-columns="1"');
+ expect(html).toContain('data-columns="2"');
  if (canRollback) { expect(html.indexOf("<form")).toBeLessThan(html.indexOf("</header>"));expect(mocks.actions).toHaveBeenCalledWith({id:"history.rollback",args:["snapshot-a"]}); }
  else { expect(html).not.toContain("<form");expect(mocks.actions).not.toHaveBeenCalled(); }
 });
@@ -342,6 +386,7 @@ it.each([
   }} />);
   expect(html).toMatch(/<h1[^>]*>(?:<[^>]+>)*<time[^>]*>2026-11-11 18:00:00<\/time>/);
   expect(html).toMatch(new RegExp(`<dd[^>]*>${fact}</dd>`));
+  expect(html).toContain('data-columns="2"');
   if (label) expect(html.match(/<h1.*?<\/h1>/s)?.[0]).not.toContain(label);
 });
 
@@ -356,4 +401,33 @@ it("renders the shared history diff table with explicit missing values", () => {
   expect(html).toContain(">없음<");
   expect(html).toContain("8080");
   expect(html).not.toContain("→");
+});
+
+it("renders snapshot Upstream names and current certificate names in history", () => {
+  const html = renderToStaticMarkup(
+    <HistoryDetail
+      data={{
+        ...nodeDetail,
+        canRollback: false,
+        diff: {
+          hasChanges: true,
+          streams: [],
+          upstreams: [],
+          servers: [{
+            key: "server",
+            label: "api.test",
+            status: "changed",
+            changes: [
+              { field: "upstreamId", before: null, after: "upstream" },
+              { field: "certificateId", before: null, after: "cert" },
+            ],
+          }],
+        },
+      }}
+      node={{ id: "node", name: "운영 노드", href: "/nodes/node/history/snapshot-a" }}
+      names={{ upstream: "app_pool_v2", cert: "와일드카드 (*.example.com)" }}
+    />,
+  );
+  expect(html).toMatch(/title="upstream"[^>]*>app_pool_v2</);
+  expect(html).toMatch(/title="cert"[^>]*>와일드카드 \(\*\.example\.com\)</);
 });

@@ -155,6 +155,29 @@ form.pfForm {
   .pfCategory > .pfOverrides:empty + .pfDisclosure > summary {
   padding-top: 0;
 }
+/* The fold-out rows of a path and of 「server 블록 디렉티브」 stand in one bordered group. In a path
+   its first row (「이 경로만 다르게」) is a sibling of the editor that holds the others. */
+.pfEditor > .pfDisclosure,
+.directiveEditor > .pfDisclosure {
+  padding-inline: var(--sp-4);
+}
+.directiveEditor {
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-3);
+}
+.pfEditor > .pfDisclosure {
+  border: var(--bw) solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--r-3) var(--r-3) 0 0;
+}
+.pfEditor > .pfDisclosure + .directiveEditor {
+  margin-top: calc(-1 * var(--gap-field));
+  border-top: 0;
+  border-radius: 0 0 var(--r-3) var(--r-3);
+}
+.pfCategory > .directiveEditor > .pfDisclosure:first-child {
+  border-top: 0;
+}
 .pfDisclosure > summary::-webkit-details-marker {
   display: none;
 }
@@ -173,7 +196,7 @@ form.pfForm {
   display: inline-flex;
   color: var(--text-3);
 }
-.pfExpandedChevron {
+.pfRouteChevron {
   display: inline-flex;
 }
 .pfExpandedChevron,

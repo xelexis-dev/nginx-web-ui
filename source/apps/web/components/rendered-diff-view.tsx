@@ -1,6 +1,6 @@
 import { Banner, Button, EmptyState, Icon, StatusBadge } from "@repo/ui";
 import type { RemoteRenderedDiffResult, RenderedDiffFile } from "@repo/contracts";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Time } from "@/components/time/time";
 import styles from "./rendered-diff-view.module.css";
 
@@ -15,13 +15,40 @@ function ByteSize({ size }: { size: number }) {
   return size < 1024 ? <>{size} B</> : <>{(size / 1024).toFixed(1)} KiB</>;
 }
 
+/** The sign is for the eye; a screen reader gets the word (a plain span takes no aria-label). */
+function Sign({ sign, word }: { sign: string; word: string }) {
+  return <><span aria-hidden>{sign}</span><span className={styles.srOnly}>{word}</span></>;
+}
+
+/** The compared lines: a tab stop only while they scroll (DESIGN.md §4). */
+function ComparisonLines({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setOverflowing(
+      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
+    );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={styles.code} data-rendered-code tabIndex={overflowing ? 0 : undefined} role="region" aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
 function FileComparison({ file }: { file: RenderedDiffFile }) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   return (
     <li className={styles.file}>
       <div className={styles.fileRow}>
-        <span className={styles.marker} data-kind={file.change} aria-label={labels[file.change]}>{markers[file.change]}</span>
+        <span className={styles.marker} data-kind={file.change}><Sign sign={markers[file.change]} word={labels[file.change]} /></span>
         <div className={styles.fileMeta}>
           <div className={styles.fileLabel}>
             <strong>{resources[file.resource]} · {file.label}</strong>
@@ -38,15 +65,15 @@ function FileComparison({ file }: { file: RenderedDiffFile }) {
         <span className={styles.fileCounts}>
           {file.omitted ? "비교 생략" : (
             <>
-              {file.addedLines ? <span data-kind="added" aria-label={`추가 ${file.addedLines}줄`}>+{file.addedLines}</span> : null}
-              {file.removedLines ? <span data-kind="removed" aria-label={`삭제 ${file.removedLines}줄`}>−{file.removedLines}</span> : null}
+              {file.addedLines ? <span data-kind="added"><Sign sign={`+${file.addedLines}`} word={`추가 ${file.addedLines}줄`} /></span> : null}
+              {file.removedLines ? <span data-kind="removed"><Sign sign={`−${file.removedLines}`} word={`삭제 ${file.removedLines}줄`} /></span> : null}
             </>
           )}
         </span>
         <Button type="button" variant="ghost" size="sm" aria-expanded={expanded}
           aria-controls={id} aria-label={`${file.label} 비교 ${expanded ? "접기" : "펼치기"}`}
           onClick={() => setExpanded(!expanded)}>
-          <span className={expanded ? styles.flipped : undefined}><Icon name="chevronDown" size={14} /></span>
+          <span className={`${styles.chevron}${expanded ? ` ${styles.flipped}` : ""}`}><Icon name="chevronDown" size={14} /></span>
           {expanded ? "접기" : "펼치기"}
         </Button>
       </div>
@@ -57,7 +84,7 @@ function FileComparison({ file }: { file: RenderedDiffFile }) {
               : "변경이 많아 줄 단위 비교를 생략했습니다"} · 이전 <ByteSize size={file.beforeBytes} /> · 이후 <ByteSize size={file.afterBytes} />
           </p>
         ) : (
-          <div className={styles.code} data-rendered-code tabIndex={0} role="region" aria-label={`${file.label} 줄 단위 비교`}>
+          <ComparisonLines label={`${file.label} 줄 단위 비교`}>
             {file.hunks?.map((hunk) => {
               const oldCount = hunk.lines.filter(([kind]) => kind !== "added").length;
               const newCount = hunk.lines.filter(([kind]) => kind !== "removed").length;
@@ -79,7 +106,7 @@ function FileComparison({ file }: { file: RenderedDiffFile }) {
                 </div>
               );
             })}
-          </div>
+          </ComparisonLines>
         ))}
       </div>
     </li>
@@ -100,9 +127,9 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
     if (result.status === "node_too_old") return (
       <EmptyState compact description={<><strong>2.3 이상에서 볼 수 있습니다.</strong>{result.nodeVersion ? ` 이 노드는 ${result.nodeVersion}입니다.` : ""}</>} />
     );
-    const retry = <Button type="button" size="sm" variant="secondary" onClick={onRetry}>다시 불러오기</Button>;
+    const retry = <Button type="button" size="sm" variant="secondary" onClick={onRetry}>새로고침</Button>;
     if (result.status === "busy") return (
-      <EmptyState compact description="다른 비교를 만드는 중입니다. 잠시 뒤 다시 불러오세요." action={retry} />
+      <EmptyState compact description="다른 비교를 만드는 중입니다. 잠시 뒤 새로고침하세요." action={retry} />
     );
     return (
       <div className={styles.state}>
@@ -179,7 +206,7 @@ export function RenderedDiffView({ result, onRetry }: { result: RenderedDiffStat
           ...result.files.filter((file) => file.change === kind).map((file) => <FileComparison key={file.path} file={file} />),
           ...result.namesOnly.filter((file) => file.change === kind).map((file) => (
             <li key={file.path} className={styles.fileRow}>
-              <span className={styles.marker} data-kind={kind} aria-label={labels[kind]}>{markers[kind]}</span>
+              <span className={styles.marker} data-kind={kind}><Sign sign={markers[kind]} word={labels[kind]} /></span>
               <span className={styles.path}>{file.path}</span>
               <span className={styles.fileCounts}>이름만</span>
             </li>

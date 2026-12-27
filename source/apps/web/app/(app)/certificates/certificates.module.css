@@ -51,6 +51,14 @@
   line-height: var(--lh-xs);
   font-weight: var(--fw-semibold);
 }
+.srOnly {
+  position: absolute;
+  width: var(--bw);
+  height: var(--bw);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .badgeRow {
   display: inline-flex;
   flex-wrap: wrap;
@@ -87,6 +95,24 @@
   padding: 0;
   border: 0;
 }
+.fieldWarning,
+.fieldError {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  margin: 0;
+  color: var(--warning-text);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+.fieldError {
+  color: var(--danger-text);
+}
+.fieldWarning > svg,
+.fieldError > svg {
+  flex: none;
+  margin-top: 1px;
+}
 .verificationHint {
   color: var(--text-3);
   font-size: var(--fs-xs);
@@ -102,16 +128,24 @@
 }
 .detailActions > .actionsRow {
   justify-content: flex-end;
+  max-width: 480px;
+}
+.detailActions:has(> [role]) {
+  width: 480px;
+}
+/* As wide as the group, not as its own text (above 768 the page header gives it a whole row). */
+.detailActions > [role] {
+  justify-self: stretch;
+}
+/* A refused stop can outlast every button of the row. */
+.detailActions > .actionsRow:empty {
+  display: none;
 }
 
-/* Bound the flex item's intrinsic width too, so an error cannot squeeze the heading. */
-.headerActions {
-  min-width: 0;
-  margin-inline-start: auto;
-}
-.headerActions:has(> .detailActions > [role]) {
-  width: 480px;
-  max-width: 100%;
+.renewalStatus {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-4);
 }
 
 .dnsStopNotice {

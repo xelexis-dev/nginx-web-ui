@@ -9,6 +9,8 @@ import { MailRecipientForm } from "../recipient-form";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "새 메일 수신처" };
+
 // 생성은 모달이 아니라 별도 페이지다(프로젝트 규칙). 수정은 /[id]/edit.
 export default async function NewMailRecipientPage() {
   const { readiness: mailer } = await readPageApi<SmtpView>(
@@ -17,7 +19,7 @@ export default async function NewMailRecipientPage() {
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>새 수신처</>} />
+      <PageHeader title={<>새 메일 수신처</>} />
 
       <MailRecipientForm
         mode="create"

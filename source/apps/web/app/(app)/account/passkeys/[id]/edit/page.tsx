@@ -4,6 +4,9 @@ import { passkeyRowView, type PasskeyDetail } from "@/lib/passkey-api";
 import { RenamePasskeyForm } from "@/components/passkeys/passkey-forms";
 import layout from "@/components/page-layout.module.css";
 export const runtime = "nodejs";
+
+export const metadata = { title: "패스키 이름 변경" };
+
 export default async function EditPasskeyPage({
   params,
 }: {

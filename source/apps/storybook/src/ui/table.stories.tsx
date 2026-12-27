@@ -19,8 +19,8 @@ function ServerTable() {
     <Table label="서버 목록">
       <thead>
         <tr>
-          <Th>상태</Th>
           <Th>서버</Th>
+          <Th>상태</Th>
           <Th align="end">포트</Th>
           <Th>대상</Th>
           <Th>TLS</Th>
@@ -35,12 +35,12 @@ function ServerTable() {
       <tbody>
         {rows.map((r) => (
           <Tr key={r.id} pending={r.pending}>
-            <Td cell="status">
-              <StatusBadge tone={r.tone}>{r.status}</StatusBadge>
-            </Td>
             <Td cell="primary">
               <a href={`#${r.id}`}>{r.name}</a>
               {r.pending ? " · 미적용" : null}
+            </Td>
+            <Td cell="status">
+              <StatusBadge tone={r.tone}>{r.status}</StatusBadge>
             </Td>
             <Td numeric>{r.port}</Td>
             <Td mono truncate title={r.target}>
@@ -110,7 +110,7 @@ const narrow = {
 // An admin list: the dates and the count mean nothing without their column, so they carry a label.
 const users = [
   { id: "u1", email: "ops@example.test", role: "admin", active: true, twoFactor: "사용", created: "2026-07-02", lastLogin: "2026-09-27 10:02", tokens: 2 },
-  { id: "u2", email: "release-automation.long-service-account@deploy.example.test", role: "editor", active: true, twoFactor: "미사용", created: "2026-08-11", lastLogin: "기록 없음", tokens: 0 },
+  { id: "u2", email: "release-automation.long-service-account@deploy.example.test", role: "editor", active: true, twoFactor: "미사용", created: "2026-08-11", lastLogin: "—", tokens: 0 },
   { id: "u3", email: "viewer@example.test", role: "viewer", active: false, twoFactor: "사용", created: "2026-09-01", lastLogin: "2026-09-20 15:41", tokens: 1 },
 ];
 
@@ -122,7 +122,7 @@ function UsersTable() {
           <Th>상태</Th>
           <Th>이메일</Th>
           <Th>역할</Th>
-          <Th>2FA</Th>
+          <Th>2단계 인증</Th>
           <Th>가입</Th>
           <Th>마지막 로그인</Th>
           <Th align="end">토큰</Th>
@@ -141,7 +141,7 @@ function UsersTable() {
               <a href={`#${u.id}`}>{u.email}</a>
             </Td>
             <Td label="역할">{u.role}</Td>
-            <Td label="2FA">{u.twoFactor}</Td>
+            <Td label="2단계 인증">{u.twoFactor}</Td>
             <Td label="가입">{u.created}</Td>
             <Td label="마지막 로그인">{u.lastLogin}</Td>
             <Td numeric label="토큰">
@@ -166,12 +166,12 @@ export const LabelledNarrow: Story = { name: "이름표가 붙은 칸 · 390", r
 // Long values with no spaces: webhook URLs and token prefixes.
 const hooks = [
   { id: "w1", name: "배포 알림", url: "https://hooks.example.test/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", token: "nwui_tok_3f9a1c7e2b8d4f60a1c3e5b7d9f1a3c5e7b9d1f3" },
-  { id: "w2", name: "인증서 만료 알림(운영팀 공용 채널로 보내는 아주 긴 이름의 웹훅)", url: "https://chat.example.test/api/v2/webhooks/incoming/ops-team/certificate-expiry-notifications?token=abcdef0123456789", token: "nwui_tok_0000000000000000000000000000000000000000" },
+  { id: "w2", name: "인증서 만료 알림(운영팀 공용 채널로 보내는 아주 긴 이름의 Webhook)", url: "https://chat.example.test/api/v2/webhooks/incoming/ops-team/certificate-expiry-notifications?token=abcdef0123456789", token: "nwui_tok_0000000000000000000000000000000000000000" },
 ];
 
 function LongValuesTable() {
   return (
-    <Table label="웹훅 목록">
+    <Table label="Webhook 목록">
       <thead>
         <tr>
           <Th>이름</Th>
@@ -206,7 +206,7 @@ export const LongValuesNarrow: Story = { name: "긴 주소·토큰 · 390", rend
 export const Empty: Story = {
   name: "빈 표",
   render: () => (
-    <Table label="API 토큰 목록">
+    <Table label="액세스 토큰 목록">
       <thead>
         <tr>
           <Th>이름</Th>

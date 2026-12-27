@@ -308,3 +308,61 @@ async fn last_seen_upgrade_leaves_existing_users_without_a_timestamp() {
     }
     assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), 0);
 }
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn destination_upgrade_holds_old_work_once_without_rewriting_history() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/drizzle");
+    let journal: serde_json::Value = serde_json::from_slice(&fs::read(root.join("meta/_journal.json")).unwrap()).unwrap();
+    let previous = &journal["entries"].as_array().unwrap()[..43];
+    assert_eq!(previous.last().unwrap()["tag"], "0042_user_last_seen");
+    let baseline = fixture(serde_json::json!(previous));
+    for entry in previous {
+        let name = format!("{}.sql", entry["tag"].as_str().unwrap());
+        fs::copy(root.join(&name), baseline.path().join(name)).unwrap();
+    }
+    let db = auth_support::test_db_with_migrations(&[], baseline.path()).await;
+    db.client.batch_execute(
+        "INSERT INTO notifications(id,type,severity,title,dedupe_key) VALUES
+            ('dns','cert.renewal_due','warning','DNS','cert.renewal_due:dns:1:initial'),
+            ('manual','cert.replacement_due','warning','manual','cert.replacement_due:manual:1:initial'),
+            ('ordinary','cert.issued','success','ordinary',NULL),
+            ('retired','cert.replacement_due','warning','retired',NULL);
+         INSERT INTO notification_deliveries(id,notification_id,channel,target_id,status,attempts,lease_owner,lease_until,last_error) VALUES
+            ('1','ordinary','mail','a','pending',1,NULL,NULL,NULL),
+            ('2','ordinary','webhook','a','delivering',2,'expired',now()-interval '1 second','old'),
+            ('3','ordinary','webhook','b','delivering',3,'valid',now()+interval '1 minute',NULL),
+            ('4','ordinary','mail','b','delivering',4,NULL,NULL,NULL),
+            ('5','dns','mail','a','failed',5,NULL,NULL,'old'),
+            ('6','manual','webhook','a','failed',6,NULL,NULL,'old'),
+            ('7','ordinary','mail','c','failed',7,NULL,NULL,'old'),
+            ('8','retired','mail','a','failed',8,NULL,NULL,'old'),
+            ('9','dns','webhook','b','delivered',1,NULL,NULL,NULL),
+            ('a','dns','mail','b','cancelled',0,NULL,NULL,NULL)"
+    ).await.unwrap();
+    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), 1);
+    let actual = db.client.query(
+        "SELECT status,destination_generation,lease_owner IS NULL,attempts,last_error
+         FROM notification_deliveries ORDER BY id", &[],
+    ).await.unwrap();
+    assert_eq!(actual.iter().map(|row| row.get::<_, &str>(0)).collect::<Vec<_>>(), [
+        "held_pending", "held_delivering", "held_delivering", "held_delivering",
+        "held_failed", "held_failed", "failed", "failed", "delivered", "cancelled",
+    ]);
+    assert!(actual.iter().all(|row| row.get::<_, i64>(1) == 0 && row.get::<_, bool>(2)));
+    assert_eq!((actual[1].get::<_, i32>(3), actual[1].get::<_, &str>(4)), (2, "old"));
+    assert_eq!(db.client.query_one(
+        "SELECT count(*) FROM notification_deliveries WHERE status='held_delivering' AND lease_until IS NOT NULL", &[],
+    ).await.unwrap().get::<_, i64>(0), 2);
+    let now = chrono::Utc::now();
+    assert_eq!(nwui_api::notifications::queue::plan(&db.state, now).await.unwrap(), 0);
+    assert_eq!(nwui_api::notifications::queue::dispatch_once(&db.state, now).await.unwrap(), 0);
+    db.client.execute(
+        "INSERT INTO notification_deliveries(id,notification_id,channel,target_id,destination_generation)
+         VALUES ('new','ordinary','mail','a',1)", &[],
+    ).await.unwrap();
+    assert_eq!(nwui_api::migrations::run(&db.state.db, &root).await.unwrap(), 0);
+    assert_eq!(db.client.query_one(
+        "SELECT status FROM notification_deliveries WHERE id='new'", &[],
+    ).await.unwrap().get::<_, &str>(0), "pending");
+}

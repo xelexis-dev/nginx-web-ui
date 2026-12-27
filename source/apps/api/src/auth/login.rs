@@ -87,6 +87,8 @@ pub struct PendingFactor {
     pub session_version: i32,
     /// `pending_login::factor_digest` of the stored second factor.
     pub factor: String,
+    /// `throttle::factor_key` of the account as it was read with the password.
+    pub limit_key: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,7 +155,7 @@ pub async fn authorize_from_ip(state: &AppState, credentials: Credentials<'_>, i
             _ => rejected(attempt),
         };
     };
-    match state.passwords.verify_or_busy(password.to_owned(), password_hash).await {
+    match state.passwords.verify_or_busy(password.to_owned(), password_hash.clone()).await {
         Ok(true) => {}
         Err(PasswordError::Busy) => return Ok(LoginOutcome::Busy),
         _ => return rejected(attempt),
@@ -174,9 +176,10 @@ pub async fn authorize_from_ip(state: &AppState, credentials: Credentials<'_>, i
         drop(attempt);
         let secret: Option<String> = row.get("totp_secret");
         return Ok(LoginOutcome::SecondFactor(PendingFactor {
-            user_id: id,
             session_version: row.get("session_version"),
             factor: super::pending_login::factor_digest(secret.as_deref()),
+            limit_key: super::throttle::factor_key(&id, &password_hash, secret.as_deref()),
+            user_id: id,
         }));
     }
 
@@ -212,13 +215,19 @@ pub enum FactorKind {
     Backup,
 }
 
+/// A submission that is checked as a code of the authenticator app: six digits, on a screen that
+/// takes them. `code` is already ECMAScript-trimmed.
+pub fn is_app_code(kind: FactorKind, code: &str) -> bool {
+    kind != FactorKind::Backup && code.len() == totp::DIGITS && code.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// One use of the second factor, the same for a password sign-in and `account.verifyTwoFactor`:
 /// a 6-digit TOTP code whose time step is recorded (RFC 6238 §5.2 — the same or an earlier step
 /// is a replay), or a backup code removed by compare-and-swap (a concurrent use of it loses).
 /// A code of a kind that `kind` excludes is refused before it is looked at: never recorded, never
 /// spent. `code` is already ECMAScript-trimmed.
 pub async fn accept_second_factor(state: &AppState, user_id: &str, factor: StoredFactor, kind: FactorKind, code: &str, now_ms: i64) -> Result<bool, ApiError> {
-    if kind != FactorKind::Backup && code.len() == totp::DIGITS && code.bytes().all(|b| b.is_ascii_digit()) {
+    if is_app_code(kind, code) {
         let secret = state.secrets.open_maybe_plain(factor.totp_secret.as_deref());
         let Some(matched) = secret.and_then(|s| totp::verify(&s, code, now_ms.max(0) as u64)) else { return Ok(false) };
         let recorded = execute(

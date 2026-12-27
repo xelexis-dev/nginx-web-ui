@@ -6,7 +6,6 @@ import {
   Icon,
   Banner,
   Surface,
-  Button,
   buttonClassName,
   Table,
   Th,
@@ -17,7 +16,7 @@ import {
 } from "@repo/ui";
 import Link from "next/link";
 import type { NodeView } from "@/lib/node-page";
-import { ApiForm } from "@/components/api-form";
+import { ApiForm, ApiFormButton } from "@/components/api-form";
 import { NodeStatusBadge } from "@/components/node-error";
 import styles from "./nodes.module.css";
 
@@ -32,6 +31,9 @@ function lastSeenLabel(node: {
 }): ReactNode {
   // C-21: never checked is a missing value (C11/C14), not a sentence.
   if (node.lastStatus === null) return "—";
+  // After an hour the relative word covers too much (「어제」 is 24 to 36 hours): print the time itself.
+  if (node.lastSeenAt && Date.now() - Date.parse(node.lastSeenAt) >= 3_600_000)
+    return <span><Time value={node.lastSeenAt} precision="minutes" /> 응답함</span>;
   if (node.lastSeenAt)
     // 상대 표기는 그대로 두고, 가리키면 정확한 시각(초·시간대)이 나온다.
     // One element, so the stacked 72 | 1fr row keeps it on one line in the value column.
@@ -45,11 +47,17 @@ export interface NodeListView {
   unpairWarningText: string | null;
 }
 
+export interface NodeListProps extends NodeListView {
+  /** The API keeps the addresses from a viewer. Not `canWrite`: that is true for admins only, and an editor gets them. */
+  showAddress: boolean;
+}
+
 export function NodeList({
   nodes: nodeRows,
   canWrite,
   unpairWarningText,
-}: NodeListView) {
+  showAddress,
+}: NodeListProps) {
   return (
     <section className={layout.page}>
       <PageHeader
@@ -60,9 +68,9 @@ export function NodeList({
             <div className={styles.listActions}>
               {canWrite ? (
                 <ApiForm action={{ id: "nodes.refreshStatuses", args: [] }}>
-                  <Button type="submit" variant="secondary">
+                  <ApiFormButton variant="secondary" pendingLabel="새로고침 중…">
                     상태 새로고침
-                  </Button>
+                  </ApiFormButton>
                 </ApiForm>
               ) : null}
               {canWrite ? (
@@ -92,7 +100,7 @@ export function NodeList({
           <thead>
             <tr>
               <Th>이름</Th>
-              <Th>주소</Th>
+              {showAddress ? <Th>주소</Th> : null}
               <Th>상태</Th>
               <Th>마지막 확인</Th>
             </tr>
@@ -100,7 +108,7 @@ export function NodeList({
           <tbody>
             {nodeRows.length === 0 ? (
               <Tr>
-                <Td colSpan={4}>
+                <Td colSpan={showAddress ? 4 : 3}>
                   <EmptyState description="연결된 노드가 없습니다." />
                 </Td>
               </Tr>
@@ -112,9 +120,11 @@ export function NodeList({
                     {node.name}
                   </Link>
                 </Td>
-                <Td mono wrap label="주소">
-                  {node.baseUrl}
-                </Td>
+                {showAddress ? (
+                  <Td mono wrap label="주소">
+                    {node.baseUrl}
+                  </Td>
+                ) : null}
                 <Td cell="status" label="상태">
                   <span className={styles.cellValue}>
                     <NodeStatusBadge status={node.lastStatus} />

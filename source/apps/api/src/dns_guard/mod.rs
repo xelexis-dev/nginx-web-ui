@@ -1,5 +1,5 @@
 //! Filtered target DNS. The descriptor is the sole render/restart availability boundary.
-use crate::{config::RuntimeConfig, control::reserved_ports::ReservedPorts};
+use crate::{config::RuntimeConfig, control::reserved_ports::{PortHolder, PortHolderKind, ReservedPorts}};
 use serde::{Deserialize, Serialize};
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -160,7 +160,7 @@ pub fn status_for(settings: &Settings) -> Descriptor {
     match read() {
         Ok(value) => value,
         Err(_) => {
-            unavailable("실행 중 이름 확인 서비스의 준비 정보가 없거나 현재 설정과 다릅니다.")
+            unavailable("「실행 중에 이름 확인」 서비스의 준비 정보가 없거나 현재 설정과 다릅니다.")
         }
     }
 }
@@ -293,7 +293,7 @@ pub fn require_runtime_dns(config: &RuntimeConfig) -> Result<SocketAddr, String>
     } else {
         Err(value
             .reason
-            .unwrap_or_else(|| "실행 중 이름 확인 서비스를 사용할 수 없습니다.".into()))
+            .unwrap_or_else(|| "「실행 중에 이름 확인」 서비스를 사용할 수 없습니다.".into()))
     }
 }
 /// Save/apply must use the descriptor, never reserve a port that an existing rule owns.
@@ -308,7 +308,7 @@ pub fn reserve_port(reserved: &mut ReservedPorts, descriptor: &Descriptor) {
         }
         reserved
             .owners
-            .insert(port, "실행 중 이름 확인 (DNS guard, TCP/UDP)".into());
+            .insert(port, PortHolder::new(PortHolderKind::Dns));
     }
 }
 

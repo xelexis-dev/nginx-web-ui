@@ -61,7 +61,7 @@ vi.mock("next/navigation", () => ({
 import { ServerList, type ServerListProps } from "./server-list";
 import type { ServerOpsRowVM } from "./server-status";
 import { toServerRow } from "./server-vm";
-import targetStyles from "./target-line.module.css";
+import styles from "@/app/(app)/reverse-proxy/reverse-proxy.module.css";
 
 const row = (over: Partial<ServerOpsRowVM>): ServerOpsRowVM => ({
   id: "s1",
@@ -134,6 +134,16 @@ it("viewer: no switch, no 수정, no 새 서버 — the table still reads", () =
   expect(html).toContain("api.example.test");
 });
 
+it.each([true, false])("marks only port and TLS as optional columns (write: %s)", (canWrite) => {
+  const html = renderToStaticMarkup(<ServerList {...props(canWrite ? {} : { write: null })} />);
+  const hasColumnClass = (tag: string) => tag.includes(`class="${styles.opsExtraColumn}"`);
+  const headers = [...html.matchAll(/<th\b[^>]*>([^<]*)<\/th>/g)];
+  expect(headers.filter(([tag]) => hasColumnClass(tag)).map((match) => match[1])).toEqual(["포트", "TLS"]);
+  const cells = [...html.matchAll(/<td[^>]*>/g)];
+  expect(cells.filter(([tag]) => hasColumnClass(tag)).map(([tag]) => tag.match(/data-label="([^"]+)"/)?.[1]))
+    .toEqual(["포트", "TLS", "포트", "TLS"]);
+});
+
 it("says 미적용 and TLS in text, shows extra names as a count, removes the metrics guidance", () => {
   const html = renderToStaticMarkup(<ServerList {...props()} />);
   expect(html).toContain('data-state="pending"');
@@ -152,6 +162,21 @@ it("says 미적용 and TLS in text, shows extra names as a count, removes the me
   ]) {
     expect(html).toMatch(new RegExp(`<button[^>]*>${label}<span[^>]*>${count}</span></button>`));
   }
+});
+
+it.each([
+  { tone: "warning", label: "주의", reason: "인증서 만료 6일 전" },
+  { tone: "neutral", label: "확인 불가", reason: "TLS 확인 불가" },
+] as const)("puts $label details in the status tooltip", (health) => {
+  const data = { ...props().data, items: [row({ health })] };
+  const html = renderToStaticMarkup(<ServerList {...props({ data })} />);
+  const name = html.match(/<td[^>]*data-cell="primary"[^>]*>.*?<\/td>/)?.[0];
+  const status = html.match(/<td[^>]*data-cell="status"[^>]*>.*?<\/td>/)?.[0];
+  expect(name).toContain("api.example.test");
+  expect(name).not.toContain(health.reason);
+  expect(status).toMatch(/<button[^>]*aria-describedby="/);
+  expect(status).toContain(`>${health.label}<`);
+  expect(status).toMatch(new RegExp(`role="tooltip" hidden=""[^>]*>${health.reason}<`));
 });
 
 it("announces an unreadable certificate list", () => {
@@ -201,7 +226,7 @@ function controlledList(cell: string) {
   return cell.slice(start);
 }
 
-it("expands and closes the other locations and moves the missing-upstream badge", () => {
+it("expands and closes the other locations without a missing-upstream badge", () => {
   disclosure.open = false;
   disclosure.tracking = true;
   const closed = renderTargetCell(multi);
@@ -210,17 +235,16 @@ it("expands and closes the other locations and moves the missing-upstream badge"
   expect(closed).toContain("/api");
   expect(closed).toContain("upstream: api_pool");
   expect(closed).not.toMatch(/title=|data-truncate|\/missing|\/static/);
-  expect(closed.match(/Upstream 없음/g)).toHaveLength(1);
+  expect(closed).not.toContain("Upstream 없음");
 
   disclosure.onClick!({} as never);
   const open = renderTargetCell(multi);
   expect(open).toContain('aria-expanded="true"');
   expect(open).not.toContain('hidden=""');
   const list = controlledList(open);
-  expect(list).toMatch(/\/missing[\s\S]*Upstream 없음[\s\S]*\/static/);
+  expect(list).toMatch(/\/missing[\s\S]*\/static[\s\S]*proxy_pass: http:\/\/static.test/);
   expect(list).not.toContain("/api");
-  expect(list.match(/Upstream 없음/g)).toHaveLength(1);
-  expect(open).toContain(`class="${targetStyles.hiddenWarning}"`);
+  expect(open).not.toContain("Upstream 없음");
 
   disclosure.onClick!({} as never);
   const closedAgain = renderTargetCell(multi);
@@ -236,7 +260,7 @@ it("shows the location that matches the list search", () => {
   expect(cell).not.toContain("/api");
 });
 
-it("keeps the missing-upstream warning after the button when a literal target matches", () => {
+it("keeps query-selected targets and missing-upstream paths without the warning", () => {
   const server = row({
     targetLabel: "/gone → Upstream 없음 · /static → proxy_pass: http://static.test",
     targets: [
@@ -247,14 +271,14 @@ it("keeps the missing-upstream warning after the button when a literal target ma
 
   disclosure.query = "/static";
   const searched = renderTargetCell(server);
-  expect(searched).toMatch(/>\/static<[\s\S]*<\/button>[\s\S]*Upstream 없음/);
-  expect(searched.match(/Upstream 없음/g)).toHaveLength(1);
+  expect(searched).toMatch(/>\/static<[\s\S]*proxy_pass: http:\/\/static.test[\s\S]*<\/button>/);
+  expect(searched).not.toContain("Upstream 없음");
   expect(searched).not.toContain("/gone");
 
   disclosure.query = "";
   const cleared = renderTargetCell(server);
-  expect(cleared).toMatch(/>\/gone<[\s\S]*Upstream 없음[\s\S]*<button/);
-  expect(cleared.match(/Upstream 없음/g)).toHaveLength(1);
+  expect(cleared).toMatch(/>\/gone<[\s\S]*<button/);
+  expect(cleared).not.toContain("Upstream 없음");
 });
 
 it.each([
@@ -268,7 +292,16 @@ it.each([
   expect(cell).not.toMatch(/<button|data-truncate/);
 });
 
-it("shows projected upstream names and a missing-upstream badge in local and node lists", () => {
+it("keeps the single missing-upstream path without a label or tooltip", () => {
+  const cell = renderTargetCell(row({
+    targets: [{ path: "/gone", label: "Upstream 없음", missingUpstream: true }],
+    targetLabel: "/gone → Upstream 없음",
+  }));
+  expect(cell).toContain(">/gone<");
+  expect(cell).not.toMatch(/Upstream 없음|title=|<button/);
+});
+
+it("shows projected upstream names without a missing-upstream badge in local and node lists", () => {
   for (const basePath of ["/reverse-proxy", "/nodes/n1/reverse-proxy"]) {
     const target = toServerRow(
       {
@@ -296,7 +329,7 @@ it("shows projected upstream names and a missing-upstream badge in local and nod
       />,
     );
     expect(html).toContain("upstream: renamed_pool");
-    expect(html).toMatch(/<span[^>]*>Upstream 없음<\/span>/);
+    expect(html).not.toContain("Upstream 없음");
     expect(html).not.toContain("foreign-id");
   }
 });

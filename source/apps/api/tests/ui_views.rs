@@ -312,6 +312,36 @@ async fn reverse_proxy_list_echoes_only_applied_filters() {
     }
 }
 
+/// The Stream list names what holds a port from this answer. Servers and Streams have their own
+/// maps, because one port can hold both.
+#[tokio::test]
+#[ignore = "real DB: NWUI_TEST_DATABASE_URL"]
+async fn the_stream_list_tells_what_holds_each_port() {
+    let db = test_db().await;
+    insert_user(&db.client, UserRow{role:"viewer",..UserRow::default()}, None).await;
+    db.client.batch_execute(
+        "INSERT INTO nginx_servers(id,server_name,listen,config,enabled) VALUES('server','shop.example.com',8081,'{}',true);
+         INSERT INTO nginx_streams(id,listen,protocol,proxy_pass)
+         VALUES('tcp',8081,'tcp','192.0.2.10:5432'),('udp',15353,'udp','192.0.2.10:53');"
+    ).await.unwrap();
+    let reply = request(&db, "/api/ui/v1/views?path=%2Fstream", Some(json!({"id":"u1","sv":3}))).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(reply.into_body(), 1 << 20).await.unwrap()).unwrap();
+    let ports = &body["reservedPorts"];
+    assert_eq!(ports["owners"]["80"], json!({"kind":"nginx"}));
+    assert_eq!(ports["owners"][db.state.config.web_port.to_string()], json!({"kind":"admin"}));
+    assert_eq!(ports["owners"]["8081"], json!({"kind":"server","name":"shop.example.com"}));
+    assert_eq!(ports["streamOwners"], json!({"8081":{"kind":"stream","name":"192.0.2.10:5432"}}), "a UDP Stream holds no TCP port");
+
+    let doc: serde_json::Value = serde_json::from_str(include_str!("../../../packages/contracts/openapi.json")).unwrap();
+    let schema = json!({"$ref":"#/components/schemas/StreamListView","components":doc["components"]});
+    let checker = jsonschema::draft202012::options().build(&schema).unwrap();
+    assert!(checker.is_valid(&body), "{body}");
+    let mut as_text = body.clone();
+    as_text["reservedPorts"]["owners"]["8081"] = json!("리버스 프록시 shop.example.com");
+    assert!(!checker.is_valid(&as_text), "a holder is an object, not a sentence");
+}
+
 #[tokio::test]
 #[ignore = "real PostgreSQL and a temporary nginx access log"]
 async fn recent_clients_uses_applied_server_name_and_ports_with_a_read_only_session() {
@@ -382,7 +412,8 @@ async fn recent_clients_relays_only_to_supported_nodes_and_differentiates_missin
             }
             let (status, body) = match uri.path() {
                 "/api/v1/info" => (StatusCode::OK, json!({"instanceId":"target-instance","semver":node.version})),
-                "/api/v1/servers/s/recent-clients" if node.server_present => (
+                "/api/v1/servers/s/recent-clients"
+                | "/api/v1/servers/s%3A%2F%252F%ED%95%9C/recent-clients" if node.server_present => (
                     StatusCode::OK,
                     json!({"basis":{"name":"node.test","ports":[443]},"savedBasis":null,"status":"unavailable","nodeVersion":null,"reason":"no_log"}),
                 ),
@@ -418,6 +449,17 @@ async fn recent_clients_relays_only_to_supported_nodes_and_differentiates_missin
     node.lock().unwrap().server_present = true;
     assert_eq!(query().await["basis"]["name"], "node.test");
     assert_eq!(calls(), ["/api/v1/servers/s/recent-clients"]);
+
+    // The views query encodes the pathname, which itself contains one encoded ID segment.
+    let encoded_path = "/api/ui/v1/views?path=%2Fnodes%2Fn%2Freverse-proxy%2Fs%253A%252F%25252F%25ED%2595%259C%2Frecent-clients";
+    let response = request(&db, encoded_path, Some(json!({"id":"u1","sv":3}))).await;
+    assert_eq!(recent_body(response).await["basis"]["name"], "node.test");
+    assert_eq!(calls(), ["/api/v1/servers/s%3A%2F%252F%ED%95%9C/recent-clients"]);
+
+    let invalid_path = "/api/ui/v1/views?path=%2Fnodes%2Fn%2Freverse-proxy%2F%2500%2Frecent-clients";
+    let response = request(&db, invalid_path, Some(json!({"id":"u1","sv":3}))).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(calls().is_empty());
 
     node.lock().unwrap().server_present = false;
     node.lock().unwrap().version = Some("2.2.1");

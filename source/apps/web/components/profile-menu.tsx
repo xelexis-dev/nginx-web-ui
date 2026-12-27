@@ -2,11 +2,11 @@
 
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Button, Icon, IconButton } from "@repo/ui";
+import { Icon, IconButton } from "@repo/ui";
 import Link from "next/link";
 import { ThemeToggle } from "./theme-sync";
 import type { Role } from "@repo/contracts";
-import { ApiForm } from "@/components/api-form";
+import { ApiForm, ApiFormButton } from "@/components/api-form";
 import { RoleBadge } from "@/components/role-badge";
 import styles from "./profile-menu.module.css";
 
@@ -17,12 +17,14 @@ export function ProfileMenu({
   version,
   sha,
   fullSha,
+  adminConsole = false,
 }: {
   email: string;
   role: Role;
   version: string;
   sha: string;
   fullSha: string;
+  adminConsole?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -129,16 +131,24 @@ export function ProfileMenu({
               액세스 토큰
             </Link>
           </nav>
+          {role === "admin" ? (
+            <nav className={styles.links} aria-label="관리자">
+              <Link href="/admin" aria-current={adminConsole ? "true" : undefined}>
+                <Icon name="settings" size={16} />
+                관리자 패널
+              </Link>
+            </nav>
+          ) : null}
           <div className={styles.theme}>
             <span>테마</span>
             <ThemeToggle />
           </div>
           <div className={styles.action}>
             <ApiForm action={{ id: "session.signOut", args: [] }}>
-              <Button type="submit" variant="dangerQuiet" className={styles.signOut}>
+              <ApiFormButton variant="dangerQuiet" className={styles.signOut} pendingLabel="로그아웃 중…">
                 <Icon name="signOut" size={16} />
                 <span>모든 기기에서 로그아웃</span>
-              </Button>
+              </ApiFormButton>
             </ApiForm>
           </div>
         </div>

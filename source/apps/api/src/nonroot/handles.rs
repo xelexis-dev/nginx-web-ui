@@ -11,6 +11,22 @@ fn descriptor(fd: i32) -> io::Result<File> {
 pub(super) fn directory(path: &Path) -> io::Result<File> {
     directory_checked(path, |_,_| Ok(()))
 }
+/// Read filesystem statistics even when the final volume root is not readable.
+pub(crate) fn sampling_directory(path: &Path) -> io::Result<Option<File>> {
+    let parent = directory(path.parent().ok_or_else(|| invalid("missing volume parent"))?)?;
+    let part = name(path.file_name().ok_or_else(|| invalid("missing volume name"))?)?;
+    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(target_os = "linux")]
+    let flags = flags | libc::O_PATH;
+    #[cfg(not(target_os = "linux"))]
+    let flags = flags | libc::O_RDONLY;
+    match descriptor(unsafe { libc::openat(parent.as_raw_fd(), part.as_ptr(), flags) }) {
+        Ok(file) => Ok(Some(file)),
+        // Only an absent leaf under an opened parent proves absence.
+        Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 fn directory_checked(path: &Path, check: impl Fn(&File, bool) -> io::Result<()>) -> io::Result<File> {
     if !path.is_absolute() { return Err(invalid("handle path must be absolute")); }
     let mut dir = descriptor(unsafe { libc::open(c"/".as_ptr(), libc::O_RDONLY|libc::O_DIRECTORY|libc::O_CLOEXEC) })?;

@@ -7,6 +7,8 @@ import { LogViewer } from "@/components/logs/log-viewer";
 // can't carry custom headers for a second server-side check on each event).
 export const runtime = "nodejs";
 
+export const metadata = { title: "로그" };
+
 export default async function LogsPage() {
   await readPageView("/logs");
 

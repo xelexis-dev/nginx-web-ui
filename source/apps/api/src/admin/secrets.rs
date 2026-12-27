@@ -3,7 +3,7 @@
 //! Every sealed column opens with the same data key; losing it silently stops mail, certificate
 //! renewal and OAuth sign-in at once, so the states are gathered in one place. Only the state is
 //! reported — never a value. The explanatory copy (impact, recovery) belongs to the screen and is
-//! keyed by `kind`: `oauth`, `certificate`, `acme`, `smtp`, `webhook`, `totp`.
+//! keyed by `kind`.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -44,14 +44,20 @@ pub async fn view(state: &AppState) -> AdminResult<Vec<SecretHealth>> {
         let id: String = r.get("id");
         rows.push(row("oauth", r.get("name"), check(r.get("client_secret_enc")), Some(format!("/admin/oauth/{id}/edit"))));
     }
-    for r in client.query("SELECT id, domains, key_pem FROM certificates ORDER BY id", &[]).await.map_err(unavailable)? {
+    for r in client.query("SELECT id, domains, key_pem, dns_provider_token_enc FROM certificates ORDER BY id", &[]).await.map_err(unavailable)? {
         let id: String = r.get("id");
         let domains: Value = r.get("domains");
         let label = domains
             .as_array()
             .map(|d| d.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+            .filter(|label| !label.trim().is_empty())
             .unwrap_or_else(|| id.clone());
-        rows.push(row("certificate", label, check(r.get("key_pem")), Some(format!("/certificates/{id}"))));
+        let href = Some(format!("/certificates/{}", crate::nodes::views::segment(&id)));
+        let token = check(r.get("dns_provider_token_enc"));
+        if token != SealedState::Absent {
+            rows.push(row("cloudflare", label.clone(), token, href.clone()));
+        }
+        rows.push(row("certificate", label, check(r.get("key_pem")), href));
     }
     for r in client.query("SELECT id, directory_url, account_key_pem FROM acme_accounts ORDER BY id", &[]).await.map_err(unavailable)? {
         rows.push(row("acme", r.get("directory_url"), check(r.get("account_key_pem")), None));
@@ -72,6 +78,19 @@ pub async fn view(state: &AppState) -> AdminResult<Vec<SecretHealth>> {
         let id: String = r.get("id");
         let label = r.get::<_, Option<String>>("email").unwrap_or_else(|| id.clone());
         rows.push(row("totp", label, check(r.get("totp_secret")), Some(format!("/admin/users/{id}"))));
+    }
+    for r in client.query("SELECT id, name, token_enc FROM nodes ORDER BY name, id", &[]).await.map_err(unavailable)? {
+        let token = check(r.get("token_enc"));
+        if token != SealedState::Absent {
+            let id: String = r.get("id");
+            rows.push(row("node", r.get("name"), token, Some(format!("/nodes/{}", crate::nodes::views::segment(&id)))));
+        }
+    }
+    for r in client.query("SELECT id::text, sealed_key FROM backup_keys ORDER BY created_at, id", &[]).await.map_err(unavailable)? {
+        let key = check(r.get("sealed_key"));
+        if key != SealedState::Absent {
+            rows.push(row("backup-key", r.get("id"), key, Some("/admin/backups".into())));
+        }
     }
     Ok(rows)
 }

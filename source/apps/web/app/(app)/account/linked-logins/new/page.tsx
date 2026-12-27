@@ -7,6 +7,8 @@ import { LinkLoginForm } from "./link-login-form";
 
 export const runtime = "nodejs";
 
+export const metadata = { title: "로그인 연결" };
+
 export default async function NewLinkedLoginPage({
   searchParams,
 }: {

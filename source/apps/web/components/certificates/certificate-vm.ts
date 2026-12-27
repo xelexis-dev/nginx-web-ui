@@ -207,10 +207,17 @@ export function statusTone(status: string) {
   return "error";
 }
 
-/** 만료까지 남은 일수. `null` 은 「만료일 없음」(발급 전·실패)이다. */
-export function daysLeft(expiresAt: Date | null): number | null {
+export const EXPIRY_WARNING_DAYS = 30;
+
+/**
+ * 만료까지 남은 일수. `null` 은 「만료일 없음」(발급 전·실패)이다.
+ *
+ * Every screen counts with this function. A started day counts as a whole one, so 0 or less means
+ * ended, and `<= EXPIRY_WARNING_DAYS` is the API's `expires_at <= now + 30 days`.
+ */
+export function daysLeft(expiresAt: Date | null, now = Date.now()): number | null {
   if (!expiresAt) return null;
-  return Math.floor((expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+  return Math.ceil((expiresAt.getTime() - now) / (24 * 60 * 60 * 1000));
 }
 
 /**
@@ -300,6 +307,16 @@ export function readInstant(iso: string | null): Date | null {
   return at;
 }
 
+/** An instant that an older node leaves out or writes in another form is unknown, not an error. */
+export function instantOrNull(value: unknown): Date | null {
+  if (typeof value !== "string") return null;
+  try {
+    return readInstant(value);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 노드 응답 → `DnsOrderVM`. **로컬 상세와 같은 값으로 가른다** —
  * `dnsSubmittedAt`(= 노드 행의 `dnsOrder.submittedAt`)이 있으면 사용자가 이미
@@ -327,22 +344,24 @@ export function toNodeDnsOrder(
 export interface LinkedServerVM {
   id: string;
   serverName: string;
-  listen: number;
+  /** 인증서가 쓰이는 HTTPS 포트다. HTTP 포트(`listen`)가 아니다. */
+  tlsPort: number;
 }
 
 /**
- * 서버 한 행 → 「연결된 서버」 한 줄. **로컬·노드가 같은 함수를 쓴다** — 로컬은
- * 타입이 실재하는 컬럼이라 읽기가 무해한 무동작이고, 노드는 검증되지 않은
- * 응답이라 여기가 유일한 관문이다.
+ * 노드의 서버 한 행 → 「연결된 서버」 한 줄. 검증되지 않은 응답이라 여기가 유일한
+ * 관문이다. 로컬은 API 가 같은 모양으로 준다(`certificates/views.rs`).
  *
- * `serverName`·`listen` 둘 다 표의 셀에 **그대로** 들어간다. `id` 는 `key` 와
- * href 문자열에만 쓰여(둘 다 문자열화된다) 이 부류가 아니다.
+ * `serverName`·`tlsPort` 둘 다 표의 셀에 **그대로** 들어간다. `id` 는 `key` 와
+ * href 문자열에만 쓰여(둘 다 문자열화된다) 이 부류가 아니다. 저장된 HTTPS 포트가
+ * 없으면 렌더러처럼 443 이다.
  */
-export function toLinkedServer(row: { id: string; serverName: string; listen: number }): LinkedServerVM {
+export function toLinkedServer(row: { id: string; serverName: string; config: unknown }): LinkedServerVM {
+  const { tlsPort } = (row.config ?? {}) as { tlsPort?: number | null };
   return {
     id: row.id,
     serverName: readText(row.serverName, "server.serverName"),
-    listen: readNumber(row.listen, "server.listen"),
+    tlsPort: tlsPort == null ? 443 : readNumber(tlsPort, "server.config.tlsPort"),
   };
 }
 
@@ -355,9 +374,15 @@ export interface CertificateRowVM {
   status: CertificateStatus;
   source: CertificateSource;
   staging: boolean;
+  /** Start of the validity. Only a manual certificate can lie before it (`certificateValidity`). */
+  issuedAt?: Date | null;
   expiresAt: Date | null;
   /** 이 인증서를 TLS 로 쓰는 서버 수. **같은 출처의 서버 목록**에서 세어야 한다. */
   linkedCount: number;
+  /** Work held since a backup was restored. Only the gateway's own list has it; a node's answer does not. */
+  held?: components["schemas"]["CertificateHeldMark"];
+  /** nginx has not taken the new certificate yet. Only the gateway's own list has it, like `held`. */
+  applyRetry?: components["schemas"]["CertificateApplyRetry"];
 }
 
 export interface CertificateListVM {
@@ -368,7 +393,73 @@ export interface CertificateListVM {
  * 상세 화면이 쓰는 값 전부. 로컬은 `certificates` 행 + `nginx_servers` 조회,
  * 노드는 `/api/v1/certificates/:id` + `/api/v1/servers` 가 같은 모양을 만든다.
  */
+export const renewalLabels = {
+  queued: "갱신 대기 중",
+  running: "갱신 중",
+  "awaiting-txt": "갱신 TXT 대기",
+  verifying: "갱신 중 · TXT 확인·검증 중",
+  stopping: "갱신 중단 중",
+  applying: "갱신 적용 중",
+  retrying: "갱신 적용 재시도 중",
+  cleaning: "갱신 정리 중",
+} as const;
+
+/** The same phases when the job is a first issue. Only these four are shown: before them its status says 「발급 중」. */
+export const firstIssueLabels = {
+  ...renewalLabels,
+  stopping: "발급 중단 중",
+  applying: "발급 적용 중",
+  retrying: "발급 적용 재시도 중",
+  cleaning: "발급 정리 중",
+} as const;
+
+/** The same phases after a person replaced an uploaded certificate. The API sends only `retrying` for one. */
+export const replacementLabels = {
+  ...renewalLabels,
+  retrying: "교체 적용 재시도 중",
+} as const;
+
+/** Titles of `lastError` when the issue itself succeeded. */
+export const afterIssueTitles = {
+  apply: "인증서를 발급했지만 nginx 적용에 실패했습니다. 다시 적용합니다.",
+  /** The retry was stopped. The same words as the notice about it (`jobs.rs`). */
+  "not-applied": "인증서를 발급했지만 nginx 적용에 실패했습니다.",
+  cleanup: "인증서를 발급했고, 남은 정리를 다시 시도합니다.",
+  "txt-left": "인증서 발급 후 Cloudflare TXT 레코드를 지우지 못했습니다",
+} as const;
+
+/** The same titles after a renewal, again the words of the notices. The other two do not change. */
+export const afterRenewalTitles = {
+  ...afterIssueTitles,
+  apply: "인증서를 갱신했지만 nginx 적용에 실패했습니다. 다시 적용합니다.",
+  "not-applied": "인증서를 갱신했지만 nginx 적용에 실패했습니다.",
+} as const;
+
+/** The title above the reason while nginx has not taken a replaced file. The same words as the notice about it. */
+export const replacementRetryTitle = "교체한 인증서를 nginx에 적용하지 못했습니다. 다시 적용합니다.";
+
+const jobLabels = { initial: firstIssueLabels, renew: renewalLabels, replace: replacementLabels } as const;
+
+/** The phase `retrying` for the screens that do not show the job itself. */
+export const applyRetryLabel = (job: keyof typeof jobLabels) => jobLabels[job].retrying;
+
+export function readRenewalPhase(value: unknown): keyof typeof renewalLabels | undefined {
+  if (typeof value === "string" && Object.hasOwn(renewalLabels, value)) {
+    return value as keyof typeof renewalLabels;
+  }
+}
+
 export interface CertificateDetailVM {
+  renewalPhase?: keyof typeof renewalLabels;
+  /** The job of `renewalPhase` is the first issue, so the phase is named by `firstIssueLabels`. */
+  firstIssue?: boolean;
+  stopTarget?: string;
+  /** The certificate was issued and `lastError` is about the work after it. A node's answer does not have it. */
+  afterIssue?: keyof typeof afterIssueTitles | null;
+  /** The job nginx refused. Without it (its job was deleted) the title speaks of an issue. */
+  afterIssueMode?: "initial" | "renew" | "replace" | null;
+  /** A try to remove the TXT record of a failed first issue at Cloudflare has failed. The gateway goes on trying. */
+  txtCleanupFailing?: boolean;
   id: string;
   domains: DomainsVM;
   /** 사람이 붙인 이름. 있으면 제목이 되고 대표 도메인은 그 옆에 남는다. */
@@ -400,6 +491,39 @@ export interface CertificateDetailVM {
  * **TXT 대기는 도는 쪽이 아니다.** 그 단계는 사람이 DNS 를 만지기 전에는 아무것도
  * 안 바뀌므로, 폴링하면 몇 분 동안 노드를 계속 부르면서 아무 변화도 못 본다.
  */
-export function isLiveIssuance(cert: Pick<CertificateDetailVM, "status" | "dnsOrder">): boolean {
+export function isLiveIssuance(cert: Pick<CertificateDetailVM, "status" | "dnsOrder" | "renewalPhase">): boolean {
+  if (cert.renewalPhase) return cert.renewalPhase !== "awaiting-txt";
   return cert.status === "issuing" || cert.dnsOrder?.phase === "verifying";
+}
+
+export function manualValidity(
+  data: Pick<CertificateDetailVM, "source" | "expiresAt"> & { issuedAt?: Date | null },
+  now: number,
+): "ended" | "early" | undefined {
+  if (data.source !== "manual") return undefined;
+  if (data.expiresAt && data.expiresAt.getTime() <= now) return "ended";
+  if (data.issuedAt && data.issuedAt.getTime() > now) return "early";
+  return undefined;
+}
+
+/**
+ * What the dates of a certificate say, in the words of every screen. `undefined` is a certificate
+ * with nothing to say about its dates: the status speaks then.
+ */
+export function certificateValidity(
+  cert: Parameters<typeof manualValidity>[0] & { status: string },
+  now = Date.now(),
+) {
+  const manual = manualValidity(cert, now);
+  const left = cert.status === "issued" ? daysLeft(cert.expiresAt, now) : null;
+  if (manual === "ended" || (left !== null && left <= 0)) return { state: "ended", label: "만료됨", tone: "error" } as const;
+  if (manual === "early") return { state: "early", label: "유효 기간 전", tone: "warning" } as const;
+  if (left !== null && left <= EXPIRY_WARNING_DAYS) return { state: "expiring", label: `만료 ${left}일 전`, tone: "warning" } as const;
+  return undefined;
+}
+
+export function renewalButtonLabel(data: CertificateDetailVM) {
+  if (data.source !== "acme" || data.status !== "issued" || data.renewalPhase || data.dnsOrder) return undefined;
+  if (data.challengeType === "http-01") return "지금 갱신";
+  return data.dnsProvider === "cloudflare" ? "지금 갱신 (자동)" : "갱신 (새 TXT 발급)";
 }

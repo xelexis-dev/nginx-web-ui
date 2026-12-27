@@ -1,5 +1,8 @@
 "use client";
 
+import { focusFormErrorLink, orderedErrors } from "@/components/form-errors";
+import summary from "@/components/form-errors.module.css";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import {
   buttonClassName,
   TextInput,
@@ -7,7 +10,6 @@ import {
   Banner,
   Card,
   formFieldsClassName,
-  linkClassName,
   FormStack,
   FormBar,
 } from "@repo/ui";
@@ -89,6 +91,7 @@ export function StreamForm({
     useApiAction<NodeActionState>(action),
     INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
   const [listen, setListen] = useState(String(defaultValues?.listen ?? ""));
   const [proxyPass, setProxyPass] = useState(defaultValues?.proxyPass ?? "");
   const [resolveAtRuntime, setResolveAtRuntime] = useState(defaultValues?.resolveAtRuntime === true);
@@ -106,17 +109,26 @@ export function StreamForm({
       : "대상 서버의 관리 화면·웹 앱·데이터베이스·기존 프록시 포트는 쓸 수 없습니다.";
 
   return (
-    <form action={formAction} className={layout.page}>
+    <form action={formAction} onSubmit={focusError} className={layout.page} noValidate>
       {renderedFamily && <input type="hidden" name="nodeVersionFamily" value={renderedFamily} />}
       {/* 노드 액션이 낸 「닿지 못함」·「버전 불일치」 등은 한 줄 빨간 글씨가
             아니라 §9 카드다. 로컬 액션은 `nodeError` 를 채우는 일이 없어 아래
             `state.error` 줄로 그대로 떨어진다(동작 무변화). */}
       {state.nodeError ? (
-        <NodeErrorCard {...state.nodeError} />
+        <NodeErrorCard
+          {...state.nodeError}
+          saveResult={{
+            body: defaultValues
+              ? "노드의 Stream 설정이 이미 바뀌었을 수 있습니다. 다시 저장하기 전에 Stream 상세를 확인하세요."
+              : "노드에 Stream이 이미 만들어졌을 수 있습니다. 다시 저장하기 전에 노드의 Stream 목록을 확인하세요.",
+            link: cancelHref,
+            linkLabel: defaultValues ? "Stream 상세" : "Stream 목록",
+          }}
+        />
       ) : state.error || Object.keys(state.fieldErrors ?? {}).length > 0 ? (
         <Banner tone="error" role="alert" title={state.error}>
-          {Object.entries(state.fieldErrors ?? {}).map(([name, message]) => (
-            <div key={name}><a className={linkClassName()} href={`#${ERROR_FIELDS[name] ?? "stream-settings-heading"}`}>{message}</a></div>
+          {orderedErrors(state.fieldErrors, ERROR_FIELDS).map(([name, message]) => (
+            <div key={name}><a className={summary.errorLink} href={`#${ERROR_FIELDS[name] ?? "stream-settings-heading"}`} onClick={(event) => focusFormErrorLink(event, name, ERROR_FIELDS[name])}>{message}</a></div>
           ))}
         </Banner>
       ) : null}

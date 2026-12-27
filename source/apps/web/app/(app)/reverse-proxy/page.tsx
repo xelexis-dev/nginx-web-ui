@@ -13,6 +13,8 @@ import type { ServerListView } from "@/components/reverse-proxy/control-view";
 
 export const runtime = "nodejs";
 
+export const metadata = { title: "리버스 프록시" };
+
 export default async function ReverseProxyPage() {
   const [view, certificates] = await Promise.all([
     readPageView<ServerListView>("/reverse-proxy"),

@@ -41,7 +41,7 @@ const SECRET_LABEL: ReadonlyMap<string, string> = new Map([
 ]);
 
 export function ArchiveDetail({ archive }: { archive: BackupSchema<"BackupArchiveDetail"> }) {
-  const { id, label, fileName, keyId, protection, details, verifiedAt, retryAt, result } = archive;
+  const { id, label, fileName, keyId, protection, details, verifiedAt, result } = archive;
   const kept = protectionReason(protection);
   const broken = Object.entries(details?.sealedBrokenCounts ?? {}).filter(([, count]) => count > 0);
   const brokenCount = broken.reduce((sum, [, count]) => sum + count, 0);
@@ -65,13 +65,12 @@ export function ArchiveDetail({ archive }: { archive: BackupSchema<"BackupArchiv
           { term: archive.failedAt ? "시작·끝" : "시작", value: <><Time value={archive.createdAt} />{archive.failedAt && <> – <Time value={archive.failedAt} /></>}</> },
           { term: "실패 이유", value: <>{backupReason(result)}<span className={styles.factQualifier}>오류 코드 <code>{result}</code></span></> },
           { term: "남은 파일", value: "없음 — 만들던 파일은 지웠습니다" },
-          ...(retryAt ? [{ term: "다음 시도", value: <Time value={retryAt} /> }] : []),
         ]} />
       </Surface> : <Surface title="백업 정보">
         <Facts columns={2} items={[
           { term: "종류", value: <>{KIND[archive.kind]}{label && <span className={styles.factQualifier}>{label}</span>}</> },
           { term: "크기", value: backupSize(archive.sizeBytes) },
-          { term: "만든 시각", value: <Time value={archive.createdAt} /> },
+          { term: "만든 때", value: <Time value={archive.createdAt} /> },
           { term: "확인한 시각", value: verifiedAt ? <><Time value={verifiedAt} /></> : "—" },
           ...(missingFile ? [{ term: "파일", wide: true, value: <>이 서버에 파일 없음</> }] : []),
           ...(details ? [

@@ -77,6 +77,8 @@
 }
 
 .fileRow {
+  /* Holds the hidden words, so they stay inside the scrolling body. */
+  position: relative;
   display: grid;
   grid-template-columns: var(--sp-5) minmax(0, 1fr) auto auto;
   align-items: center;
@@ -84,6 +86,20 @@
   row-gap: var(--sp-1);
   padding-block: var(--sp-2);
   border-block-start: var(--bw) solid var(--line);
+}
+
+.marker {
+  text-align: center;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .fileMeta {
@@ -226,7 +242,10 @@
   }
 }
 
-.flipped {
+.chevron {
   display: inline-flex;
+}
+
+.flipped {
   transform: rotate(180deg);
 }

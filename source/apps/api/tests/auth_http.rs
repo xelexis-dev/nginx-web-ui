@@ -228,6 +228,7 @@ async fn account_tokens_issue_once_list_own_and_revoke() {
     let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", "name=&expiry=never", Some(&vi)).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     assert_eq!(reply.body["error"]["fieldErrors"]["scopes"], "권한을 하나 이상 선택하세요.");
+    assert_eq!(reply.body["error"]["fieldErrors"]["currentPassword"], "현재 비밀번호를 입력하세요.", "told with the other blanks");
     let reply = post_form(&app, "/api/ui/v1/forms/account.tokens.issue", &format!("name=x&scopes=config%3Awrite&expiry=never&currentPassword={PASSWORD}"), Some(&vi)).await;
     assert_eq!((reply.status, reply.body["error"]["fieldErrors"]["scopes"].as_str()), (StatusCode::BAD_REQUEST, Some("이 토큰에 줄 수 없는 권한입니다: config:write")));
 
@@ -281,6 +282,11 @@ async fn first_admin_setup_form() {
     assert_eq!(reply.body["error"]["fieldErrors"]["email"], "올바른 이메일 형식을 입력하세요.");
     assert_eq!(reply.body["error"]["fieldErrors"]["confirmPassword"], "비밀번호가 일치하지 않습니다.");
 
+    let oversized = body.replace("admin%40", &format!("{}%40", "%C3%A9".repeat(160)));
+    let reply = post_form(&app, path, &oversized, None).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(reply.body["error"]["fieldErrors"]["email"], "이메일이 너무 깁니다.");
+
     let reply = post_form(&app, path, &body, None).await;
     assert_eq!((reply.status, reply.body.clone()), (StatusCode::OK, json!({"redirectTo": "/login"})));
     assert!(reply.set_cookies.is_empty(), "setup does not sign the admin in");
@@ -289,7 +295,7 @@ async fn first_admin_setup_form() {
 
     let reply = post_form(&app, path, &body.replace("admin%40", "again%40"), None).await;
     assert_eq!(reply.status, StatusCode::CONFLICT);
-    assert_eq!(reply.body["error"]["message"], "이미 관리자 계정이 존재합니다. 로그인해 주세요.");
+    assert_eq!(reply.body["error"]["message"], "이미 관리자 계정이 있습니다. 로그인하세요.");
 }
 
 // ─────────────────────────────── login / sign-out ───────────────────────────────
@@ -407,17 +413,27 @@ async fn lockouts_are_audited_once_per_transition() {
 
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
-async fn the_failure_that_locks_an_address_is_audited() {
+async fn the_failure_that_locks_an_ipv6_prefix_is_audited_with_the_original_ip() {
     let db = test_db().await;
     let app = app(&db);
     let throttle = &db.state.runtime.login_throttle;
     let now = nwui_api::auth::principal::now_unix_ms();
-    for _ in 0..nwui_api::auth::throttle::MAX_IP_FAILURES - 1 {
-        throttle.record_ip_failure("203.0.113.20", now);
+    for _ in 1..nwui_api::auth::throttle::MAX_IP_FAILURES {
+        throttle.record_ip_failure("2001:db8::1", now);
     }
-    post_form(&app, "/api/ui/v1/forms/login.loginAction", &login_body("x@example.test", "whatever1"), None).await;
+    for ip in ["2001:db8::2", "2001:db8::3"] {
+        let mut builder = form("/api/ui/v1/forms/login.loginAction");
+        builder.headers_mut().unwrap().insert("x-real-ip", ip.parse().unwrap());
+        let request = builder.body(Body::from(login_body("x@example.test", "whatever1"))).unwrap();
+        send(&app, request).await;
+    }
     let rows = audit_rows(&db.client, "auth:ip-locked").await;
-    assert_eq!((rows.len(), rows[0].get::<_, Option<String>>("target").as_deref()), (1, Some("203.0.113.20")));
+    assert_eq!(rows.len(), 1);
+    for column in ["target", "ip"] {
+        assert_eq!(rows[0].get::<_, Option<String>>(column).as_deref(), Some("2001:db8::2"));
+    }
+    let log = std::fs::read_to_string(&db.auth_log).unwrap();
+    assert!(log.lines().last().unwrap().ends_with("ip=2001:db8::3 reason=ip_throttled"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

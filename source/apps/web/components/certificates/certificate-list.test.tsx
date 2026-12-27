@@ -5,6 +5,7 @@ import {
   FilterChips,
   PageHeader,
   SearchField,
+  StatusBadge,
   Surface,
   Td,
   Th,
@@ -100,6 +101,20 @@ function columnTexts(tree: ReactNode, header: string): string[] {
   );
 }
 
+/** What stands above the table: a prop of the Surface, which `collect` does not walk by itself. */
+function toolbar(tree: ReactNode) {
+  const [surface] = collect(tree, (el) => el.type === Surface);
+  return (surface!.props as SurfaceProps).toolbar;
+}
+
+function statusChips(tree: ReactNode) {
+  const [chips] = collect(toolbar(tree), (el) => el.type === FilterChips);
+  return chips!.props as FilterChipsProps;
+}
+
+/** Each filter with the number beside it. */
+const chipCounts = (tree: ReactNode) => statusChips(tree).options.map(({ label, count }) => [label, count]);
+
 const BASE = "/nodes/node-1/certificates";
 
 const ROW: CertificateRowVM = {
@@ -109,7 +124,7 @@ const ROW: CertificateRowVM = {
   status: "issued",
   source: "acme",
   staging: false,
-  expiresAt: new Date("2026-11-01T00:00:00.000Z"),
+  expiresAt: new Date("2036-12-30T00:00:00.000Z"),
   linkedCount: 2,
 };
 
@@ -120,12 +135,11 @@ function row(over: Partial<CertificateRowVM> = {}): CertificateRowVM {
 /**
  * 오늘 기준 N일 뒤/전. 만료 열은 `Date.now()` 를 쓰므로 고정 날짜로는 못 본다.
  *
- * **1분을 얹는 것이 요점이다.** `daysLeft` 는 이 값을 만든 뒤 **조금 지나서**
- * `Date.now()` 를 부르고 그 차이를 내림한다 — 딱 N일로 만들면 그 몇 ms 때문에
- * N-1 이 나와 검사가 가끔 깨진다(이 라운드에서 실제로 두 번 깨졌다).
+ * **1분을 빼는 것이 요점이다.** `daysLeft` 는 그 차이를 올림한다 — 딱 N일로 만들면
+ * 값을 만든 때와 `Date.now()` 를 부른 때가 같은 ms 인지에 기대게 된다.
  */
 function inDays(n: number): Date {
-  return new Date(Date.now() + n * 24 * 60 * 60 * 1000 + 60_000);
+  return new Date(Date.now() + n * 24 * 60 * 60 * 1000 - 60_000);
 }
 
 function render(write: CertificateListWrite | null, items: CertificateRowVM[] = [ROW], basePath = BASE) {
@@ -220,6 +234,41 @@ describe("인증서 목록 — 값이 화면까지 가는가", () => {
     expect(rowTexts(render(null, [row({ expiresAt: null })]))[0]).toContain("—");
   });
 
+  it("tells the validity in the words of the detail page, with one coloured statement a row", () => {
+    const tree = render(null, [
+      row({ expiresAt: inDays(-3) }), row({ expiresAt: inDays(1) }), row({ expiresAt: inDays(30) }), row({ expiresAt: inDays(31) }),
+      row({ expiresAt: inDays(-3), held: "renew" }),
+    ]);
+    expect(columnTexts(tree, "상태")).toEqual(["만료됨", "만료 1일 전", "만료 30일 전", "발급 완료", "만료됨갱신 보류"]);
+    expect(columnTexts(tree, "만료")).toEqual(["만료", "D-1", "D-30", "D-31", "만료"]);
+    expect(collect(tree, (el) => el.type === StatusBadge).map((el) => (el.props as { tone?: string }).tone))
+      .toEqual(["error", "warning", "warning", "success", "error", "warning"]);
+    expect(collect(tree, (el) => el.type === Td && (el.props as { label?: string }).label === "만료")
+      .map((el) => (el.props as { tone?: string }).tone)).toEqual(Array(5).fill(undefined));
+  });
+
+  it("names a replaced file nginx has not taken, and not a renewal", () => {
+    const tree = render(null, [row({ source: "manual", applyRetry: "replace" })]);
+    expect(columnTexts(tree, "상태")).toEqual(["발급 완료교체 적용 재시도 중수동"]);
+  });
+
+  it("shows an apply that is retried beside the status and counts it under 「확인 필요」 too", () => {
+    const tree = render(null, [row({ applyRetry: "renew" }), row({ id: "cert-2", applyRetry: "initial" }), row({ id: "cert-3", applyRetry: null })]);
+    expect(columnTexts(tree, "상태")).toEqual(["발급 완료갱신 적용 재시도 중", "발급 완료발급 적용 재시도 중", "발급 완료"]);
+    expect(chipCounts(tree)).toEqual([["전체", 3], ["발급 완료", 3], ["발급 중", 0], ["확인 필요", 2]]);
+  });
+
+  it("tells a manual certificate before its start and counts it under 「확인 필요」 only", () => {
+    const tree = render(null, [
+      row({ source: "manual", issuedAt: inDays(2), expiresAt: inDays(61) }),
+      row({ id: "cert-2", source: "manual", issuedAt: inDays(-2), expiresAt: inDays(61) }),
+      row({ id: "cert-3", issuedAt: inDays(2), expiresAt: inDays(61) }),
+    ]);
+    expect(columnTexts(tree, "상태")).toEqual(["유효 기간 전수동", "발급 완료수동", "발급 완료"]);
+    expect(columnTexts(tree, "만료")).toEqual(["D-61", "D-61", "D-61"]);
+    expect(chipCounts(tree)).toEqual([["전체", 3], ["발급 완료", 2], ["발급 중", 0], ["확인 필요", 1]]);
+  });
+
   it("한 건도 없으면 빈 표 문구를 그린다", () => {
     const empty = collect(render(null, []), (el) => el.type === EmptyState);
     expect(empty.map((el) => (el.props as { description?: string }).description)).toEqual(["발급된 인증서가 없습니다."]);
@@ -253,19 +302,9 @@ describe("인증서 검색 및 상태 필터", () => {
     }),
   ];
 
-  function toolbar(tree: ReactNode) {
-    const [surface] = collect(tree, (el) => el.type === Surface);
-    return (surface!.props as SurfaceProps).toolbar;
-  }
-
   function searchField(tree: ReactNode) {
     const [field] = collect(toolbar(tree), (el) => el.type === SearchField);
     return field!.props as SearchFieldProps;
-  }
-
-  function statusChips(tree: ReactNode) {
-    const [chips] = collect(toolbar(tree), (el) => el.type === FilterChips);
-    return chips!.props as FilterChipsProps;
   }
 
   function expectCount(tree: ReactNode, count: string) {
@@ -314,7 +353,7 @@ describe("인증서 검색 및 상태 필터", () => {
   it.each(["/certificates", BASE])("filters the mixed list at %s and omits the Facts strip", (basePath) => {
     const mixed = [
       row({
-        id: "issued", source: "manual", expiresAt: inDays(30),
+        id: "issued", source: "manual", expiresAt: inDays(31),
         domains: { primary: "alt.example.com", all: "alt.example.com", extra: 0 },
       }),
       row({ id: "issuing", status: "issuing", expiresAt: null }),
@@ -322,7 +361,7 @@ describe("인증서 검색 및 상태 필터", () => {
       row({ id: "failed", status: "failed", expiresAt: null }),
       row({ id: "expired", expiresAt: inDays(-1) }),
       row({
-        id: "soon", expiresAt: inDays(29), alias: basePath === BASE ? null : "운영 인증서",
+        id: "soon", expiresAt: inDays(30), alias: basePath === BASE ? null : "운영 인증서",
         domains: { primary: "a.example.com", all: "a.example.com, alt.example.com", extra: 1 },
       }),
       row({ id: "no-expiry", expiresAt: null }),
@@ -334,13 +373,13 @@ describe("인증서 검색 및 상태 필터", () => {
     expect(chips.value).toBe("all");
     expect(chips.options).toEqual([
       { value: "all", label: "전체", count: 7 },
-      { value: "issued", label: "발급 완료", count: 4 },
+      { value: "issued", label: "발급 완료", count: 3 },
       { value: "pending", label: "발급 중", count: 2 },
       { value: "attention", label: "확인 필요", count: 4 },
     ]);
 
     for (const [filter, ids] of [
-      ["issued", ["issued", "expired", "soon", "no-expiry"]],
+      ["issued", ["issued", "soon", "no-expiry"]],
       ["pending", ["issuing", "awaiting"]],
       ["attention", ["awaiting", "failed", "expired", "soon"]],
       ["all", mixed.map(({ id }) => id)],
@@ -355,6 +394,36 @@ describe("인증서 검색 및 상태 필터", () => {
     expect(hrefs(tree())).toEqual([`${basePath}/soon`]);
     expectCount(tree(), "1/7");
     expect(statusChips(tree()).options).toEqual(chips.options);
+  });
+
+  it("marks what a restore holds in the words of the detail page and counts it under 확인 필요", () => {
+    const later = inDays(90);
+    const held = [
+      row({ id: "free", expiresAt: later, held: null }),
+      row({ id: "running", status: "issuing", expiresAt: null, held: null }),
+      row({ id: "first", status: "issuing", expiresAt: null, held: "first" }),
+      row({ id: "first-txt", status: "awaiting-dns", expiresAt: null, held: "first" }),
+      row({ id: "first-failed", status: "failed", expiresAt: null, held: "first" }),
+      row({ id: "renew", expiresAt: later, held: "renew" }),
+      row({ id: "cleanup", expiresAt: later, held: "cleanup" }),
+    ];
+    const tree = () => render(null, held);
+    expect(columnTexts(tree(), "상태")).toEqual([
+      "발급 완료", "발급 중", "보류 · 복원 후 확인", "보류 · 복원 후 확인", "보류 · 복원 후 확인",
+      "발급 완료갱신 보류", "발급 완료정리 보류",
+    ]);
+    const chips = statusChips(tree());
+    expect(chips.options.map(({ value, count }) => [value, count])).toEqual([
+      ["all", 7], ["issued", 3], ["pending", 1], ["attention", 5],
+    ]);
+    for (const [filter, ids] of [
+      ["issued", ["free", "renew", "cleanup"]],
+      ["pending", ["running"]],
+      ["attention", ["first", "first-txt", "first-failed", "renew", "cleanup"]],
+    ] as const) {
+      chips.onChange(filter);
+      expect(hrefs(tree())).toEqual(ids.map((id) => `${BASE}/${id}`));
+    }
   });
 
   it("renders the toolbar and zero counts with an empty certificate list", () => {

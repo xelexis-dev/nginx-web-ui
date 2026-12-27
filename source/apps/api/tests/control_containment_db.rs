@@ -454,3 +454,136 @@ async fn blocked_rollback_failure_audit_is_bounded_and_preserves_recovery() {
 #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
 async fn rejected_rollback_failure_audit_preserves_recovery() {
     if g13_support::isolated("rejected_rollback_failure_audit_preserves_recovery").await { return; }failed_apply_with_audit_fault(false,true).await;}
+
+const CERT: &str = "33333333-3333-4333-8333-333333333333";
+
+/// An issued certificate, its key sealed with the data key of this API. Returns both PEM texts.
+async fn issue(t: &auth_support::TestDb, id: &str) -> (String, String) {
+    let pair = rcgen::generate_simple_self_signed(vec!["example.test".into()]).unwrap();
+    let (cert, key) = (pair.cert.pem(), pair.signing_key.serialize_pem());
+    let sealed = t.state.secrets.seal(&key).unwrap();
+    t.client.execute("INSERT INTO certificates(id,domains,status,cert_pem,key_pem) VALUES($1,'[\"example.test\"]','issued',$2,$3)",&[&id,&cert,&sealed]).await.unwrap();
+    (cert, key)
+}
+async fn save(t: &auth_support::TestDb, id: &str, name: &str, certificate: Option<&str>) {
+    let saved = t.client.execute("UPDATE nginx_servers SET server_name=$2,certificate_id=$3 WHERE id=$1",&[&id,&name,&certificate]).await.unwrap();
+    assert_eq!(saved, 1);
+}
+/// Applies the saved rows and returns the output with the recorded state.
+async fn apply(t: &auth_support::TestDb, round: &str) -> (String, Value) {
+    let r = nwui_api::publisher_client::apply_saved(&t.state, &actor(), None).await.unwrap();
+    assert!(r.ok, "{round}: {}", r.output);
+    let m = t.client.query_one("SELECT data FROM applied_config WHERE id='current'", &[]).await.unwrap().get(0);
+    (r.output, m)
+}
+fn conf(t: &auth_support::TestDb, id: &str) -> Option<String> {
+    std::fs::read_to_string(t.state.config.nginx_conf_dir.join(format!("server-{id}.conf"))).ok()
+}
+fn certificate_files(t: &auth_support::TestDb, id: &str) -> [Option<String>; 2] {
+    ["fullchain.pem", "privkey.pem"].map(|name| std::fs::read_to_string(t.state.config.certs_dir.join(id).join(name)).ok())
+}
+/// Server `a` is served with `CERT` and `b` without a certificate, both written by a real apply.
+async fn served_with_a_certificate() -> (auth_support::TestDb, TempDir, String) {
+    let (t, temp) = setup().await;
+    let (cert, key) = issue(&t, CERT).await;
+    let mut a = server("a", "old-a.example", 8081);
+    a["config"]["tlsPort"] = json!(8443);
+    seed(&t, &[a, server("b", "old-b.example", 8082)]).await;
+    save(&t, "a", "old-a.example", Some(CERT)).await;
+    let (_, m) = apply(&t, "first apply").await;
+    assert_eq!(m["skipped"], json!([]));
+    assert!(conf(&t, "a").unwrap().contains(CERT), "the file that becomes the old one names the certificate");
+    assert_eq!(certificate_files(&t, CERT), [Some(cert), Some(key.clone())]);
+    (t, temp, key)
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn an_old_file_is_left_out_once_the_key_of_its_certificate_does_not_open() {
+    if g13_support::isolated("an_old_file_is_left_out_once_the_key_of_its_certificate_does_not_open").await { return; }
+    for case in ["sealed with another data key", "damaged"] {
+        let (t, _temp, key) = served_with_a_certificate().await;
+        let old_a = conf(&t, "a");
+
+        // The key still opens: nginx refuses the new file, and the old one stays with its certificate.
+        save(&t, "a", "rejected.example", None).await;
+        save(&t, "b", "new-b.example", None).await;
+        let (_, m) = apply(&t, case).await;
+        assert_eq!(m["skipped"][0]["kept_previous"], true, "{case}");
+        assert_eq!(conf(&t, "a"), old_a, "{case}");
+        assert!(certificate_files(&t, CERT).iter().all(Option::is_some), "{case}");
+
+        // The row stays issued. Only its key does not open any more.
+        let stored = if case == "damaged" { "enc:v1:broken".to_owned() }
+            else { nwui_api::crypto::SecretBox::from_key([9u8; 32]).seal(&key).unwrap() };
+        let changed = t.client.execute("UPDATE certificates SET key_pem=$2 WHERE id=$1 AND status='issued'",&[&CERT,&stored]).await.unwrap();
+        assert_eq!(changed, 1);
+        save(&t, "b", "newer-b.example", None).await;
+        let (output, m) = apply(&t, case).await;
+
+        let skipped = m["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{case}");
+        assert_eq!((&skipped[0]["id"], &skipped[0]["kept_previous"]), (&json!("a"), &json!(false)), "{case}");
+        let reason = skipped[0]["reason"].as_str().unwrap();
+        assert!(reason.contains("unknown directive BAD"), "{case}: the reason is the one of nginx: {reason}");
+        assert!(output.contains(reason), "{case}: {output}");
+        assert_eq!(conf(&t, "a"), None, "{case}");
+        assert_eq!(certificate_files(&t, CERT), [None, None], "{case}");
+        assert!(conf(&t, "b").unwrap().contains("newer-b.example"), "{case}: the change of the other server is applied");
+        let names: Vec<_> = m["servers"].as_array().unwrap().iter().map(|row| row["serverName"].as_str().unwrap()).collect();
+        assert_eq!(names, ["newer-b.example"], "{case}");
+    }
+}
+
+const NEW_CERT: &str = "44444444-4444-4444-8444-444444444444";
+
+/// All files of the HTTP configuration, by name.
+fn conf_names(t: &auth_support::TestDb) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(&t.state.config.nginx_conf_dir).unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+/// How many notices about left out rows exist, and how many of them are still open.
+async fn skipped_notices(t: &auth_support::TestDb) -> (i64, i64) {
+    let row = t.client.query_one("SELECT count(*),count(dedupe_key) FROM notifications WHERE type='config.apply-skipped'", &[]).await.unwrap();
+    (row.get(0), row.get(1))
+}
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn a_server_left_out_for_a_deleted_certificate_comes_back_with_the_next_good_apply() {
+    if g13_support::isolated("a_server_left_out_for_a_deleted_certificate_comes_back_with_the_next_good_apply").await { return; }
+    let (t, _temp, _) = served_with_a_certificate().await;
+    let served = conf_names(&t);
+
+    // Out: the certificate is deleted, and nginx refuses the new file.
+    save(&t, "a", "rejected.example", None).await;
+    assert_eq!(t.client.execute("DELETE FROM certificates WHERE id=$1", &[&CERT]).await.unwrap(), 1);
+    let (_, m) = apply(&t, "left out").await;
+    assert_eq!(m["skipped"][0]["kept_previous"], false);
+    assert_eq!(m["servers"].as_array().unwrap().len(), 1);
+    assert_eq!(conf(&t, "a"), None);
+    assert_eq!(pending::status(&t.state).await.unwrap().count, 1);
+    assert_eq!(skipped_notices(&t).await, (1, 1));
+
+    // Back: a file that nginx accepts, with a certificate that loads.
+    let (cert, key) = issue(&t, NEW_CERT).await;
+    save(&t, "a", "back.example", Some(NEW_CERT)).await;
+    let (output, m) = apply(&t, "back").await;
+
+    let file = conf(&t, "a").expect("the server is served again");
+    assert!(file.contains("back.example") && file.contains(NEW_CERT) && !file.contains(CERT), "{file}");
+    assert_eq!(certificate_files(&t, NEW_CERT), [Some(cert), Some(key)]);
+    assert_eq!(certificate_files(&t, CERT), [None, None]);
+    assert_eq!(conf_names(&t), served, "no file is left from the time it was out");
+
+    let row = m["servers"].as_array().unwrap().iter().find(|row| row["id"] == "a").expect("the applied state has the server again");
+    assert_eq!((&row["serverName"], &row["certificateId"]), (&json!("back.example"), &json!(NEW_CERT)));
+    assert_eq!(m["servers"].as_array().unwrap().len(), 2);
+    assert_eq!(m["skipped"], json!([]));
+    assert_eq!(pending::status(&t.state).await.unwrap().count, 0);
+
+    assert!(!output.contains("rejected.example") && !output.contains("unknown directive BAD"), "{output}");
+    assert_eq!(skipped_notices(&t).await, (1, 0), "the notice is closed, and no new one is written");
+}

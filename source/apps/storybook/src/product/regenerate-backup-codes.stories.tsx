@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import Link from "next/link";
-import { PageHeader, linkClassName } from "@repo/ui";
+import { PageHeader } from "@repo/ui";
 import { RegenerateBackupCodesForm } from "@/app/(app)/account/2fa/regenerate-backup-codes-form";
-import styles from "@/app/(app)/account/2fa/two-factor-management.module.css";
+import layout from "@/components/page-layout.module.css";
 import { productFrame, productViewports } from "./frame";
 
 const meta = {
@@ -12,8 +11,8 @@ const meta = {
   tags: ["!autodocs"],
   parameters: { layout: "fullscreen", viewport: { options: productViewports } },
   decorators: [productFrame(() => ({ path: "/account/2fa/backup-codes/new", label: "백업 코드 재발급", role: "editor" }))],
-  render: args => <section className={styles.page}>
-    <PageHeader eyebrow={<Link href="/account/2fa" className={linkClassName({ variant: "back" })}>2단계 인증으로</Link>} title="백업 코드 재발급" info="인증 앱 설정은 유지하고 백업 코드만 새로 발급합니다." />
+  render: args => <section className={layout.page}>
+    <PageHeader title="백업 코드 재발급" />
     <RegenerateBackupCodesForm {...args} />
   </section>,
   args: { hasPassword: true },

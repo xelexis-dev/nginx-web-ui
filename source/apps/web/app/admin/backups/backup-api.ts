@@ -1,4 +1,5 @@
 import type { ApiErrorBody, components } from "@repo/contracts";
+import { TIMEOUT_ERROR, isApiError, isGatewayTimeout, isTimeOver } from "@/lib/api-transport";
 
 export const BACKUPS = "/admin/backups";
 export const API = `/api/ui/v1${BACKUPS}`;
@@ -19,14 +20,46 @@ export async function backupRequest<T>(suffix = "", data?: object, method = data
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as ApiErrorBody | null;
+    // A proxy in front of the API gave up first and answers with its own page: the request may well be running.
+    if (isGatewayTimeout(response.status) && !isApiError(body)) throw { code: REQUEST_TIME_OVER, message: TIMEOUT_ERROR } satisfies Failure;
     throw body?.error ?? new Error("백업 요청을 처리하지 못했습니다.");
   }
   return response.json() as Promise<T>;
 }
 
-export function failure(error: unknown): Failure {
-  if (typeof error === "object" && error && "code" in error && "message" in error) return error as Failure;
+/** The code of a request that got no answer in time. What it asked for may have been done. */
+export const REQUEST_TIME_OVER = "request_time_over";
+
+/** For a deletion whose identity check got no answer in time: it was never sent. */
+export const DELETE_NOT_SENT = "정해진 시간 안에 응답이 없어 요청을 중단했습니다. 파일은 지우지 않았습니다. 잠시 후 다시 시도하세요.";
+
+/** `late`: the sentence for a request without an answer in time, where the one that names a list does not fit. */
+export function failure(error: unknown, late = TIMEOUT_ERROR): Failure {
+  if (isTimeOver(error) || (typeof error === "object" && error && "code" in error && error.code === REQUEST_TIME_OVER))
+    return { code: REQUEST_TIME_OVER, message: late };
+  // An error of the API is a plain object. Every other DOMException has `code` and `message` as well, in English.
+  if (typeof error === "object" && error && !(error instanceof Error) && "code" in error && "message" in error) return error as Failure;
   return { code: "request_failed", message: "요청을 마치지 못했습니다. 잠시 후 다시 시도하세요." };
+}
+
+/** The refusals and results that end a deletion before it touches its file. Not here: `backup_failed` and
+ * `backup_disk_full` can follow the removal, `backup_interrupted` comes after a stop at any point, `backup_not_found`
+ * is also the answer after an earlier deletion that worked, `backup_proof_used` means that an earlier request got
+ * through, and a 5xx can come from a commit that did reach the database. */
+const DELETE_NOT_STARTED = new Set([
+  "backup_proof_invalid", "backup_proof_unavailable", "backup_proof_expired", "forbidden", "not_found",
+  "backup_delete_protected", "backup_delete_rate_limited", "backup_location_unavailable", "backup_file_invalid",
+]);
+
+export function deleteNotStarted(code: string) {
+  return DELETE_NOT_STARTED.has(code);
+}
+
+/** The answers to a status poll that the next poll gets as well. */
+const POLL_REFUSED = new Set(["unauthorized", "forbidden", "two_factor_required", "not_found"]);
+
+export function pollRefused(code: string) {
+  return POLL_REFUSED.has(code);
 }
 
 export function exportFailure(error: Failure, download = false) {
@@ -60,6 +93,8 @@ export const HOST_BACKUP_FOLDER = "/var/backups/nginx-web-ui";
 
 export const KIND = { scheduled: "예약", manual: "수동", cli: "서버 명령" } as const;
 
+/** The list, the detail and the health of backups show these for a backup that was not made. Where a deletion or a key
+ * command ends with the same code, `COMMAND_REASONS` has its sentence. */
 const REASONS: Record<string, string> = {
   backup_busy: "이미 백업을 만들고 있습니다.",
   backup_failed: "백업을 만들지 못했습니다.",
@@ -84,6 +119,35 @@ const REASONS: Record<string, string> = {
 
 export function backupReason(code: string | null) {
   return code ? REASONS[code] ?? "작업을 마치지 못했습니다." : null;
+}
+
+/** The results that a deletion and a key command share with the making of a backup. Each can follow the change itself. */
+const COMMAND_REASONS: Partial<Record<Command["action"], Record<string, string>>> = {
+  delete: {
+    backup_failed: "삭제를 마치지 못했습니다. 파일은 이미 지워졌을 수 있으니 목록에서 확인하세요.",
+    backup_interrupted: "삭제하는 중에 서버가 중지됐습니다. 파일은 이미 지워졌을 수 있으니 목록에서 확인하세요.",
+    backup_disk_full: "디스크 공간이 부족해 삭제를 마치지 못했습니다. 파일은 이미 지워졌을 수 있으니 목록에서 확인하세요.",
+  },
+  rotate: {
+    backup_failed: "새 키 만들기를 마치지 못했습니다. 키가 이미 만들어졌을 수 있으니 키 목록에서 확인하세요.",
+    backup_interrupted: "새 키를 만드는 중에 서버가 중지됐습니다. 키가 이미 만들어졌을 수 있으니 키 목록에서 확인하세요.",
+  },
+  retire: {
+    backup_failed: "키 폐기를 마치지 못했습니다. 키가 이미 폐기됐을 수 있으니 키 목록에서 확인하세요.",
+    backup_interrupted: "키를 폐기하는 중에 서버가 중지됐습니다. 이미 폐기됐을 수 있으니 키 목록에서 확인하세요.",
+  },
+};
+
+export function commandReason(action: Command["action"], code: string) {
+  return COMMAND_REASONS[action]?.[code] ?? backupReason(code);
+}
+
+export function backupScheduleTimes(settings: Settings) {
+  const retryAt = settings.enabled ? settings.retryAt : null;
+  const nextRunAt = settings.enabled ? settings.nextRunAt : null;
+  // The API returns the same instant in both fields while the retry is still in the future.
+  const sameTime = retryAt !== null && nextRunAt !== null && Date.parse(retryAt) === Date.parse(nextRunAt);
+  return { retryAt, regularAt: sameTime ? null : nextRunAt, retryElapsed: retryAt !== null && !sameTime };
 }
 
 export function runBanner(data: BackupSchema<"BackupList">) {

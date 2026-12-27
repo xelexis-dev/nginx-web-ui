@@ -1,8 +1,13 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { readPageView } from "@/lib/api-page";
 import { UpstreamDetail } from "@/components/upstreams/upstream-detail";
 import type { UpstreamItemView } from "@/components/reverse-proxy/control-view";
 
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/reverse-proxy/upstreams/[id]", "Upstream", props);
+}
 
 export default async function UpstreamDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

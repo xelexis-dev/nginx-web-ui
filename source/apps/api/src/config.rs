@@ -91,6 +91,11 @@ impl RuntimeConfig {
             }
         }
         anyhow::ensure!(!auth_secrets.is_empty(), "AUTH_SECRET is required");
+        for name in short_secrets(&get) {
+            eprintln!(
+                "[config] warning: {name} is shorter than {MIN_SECRET_CHARS} characters; replace it with a random value of 64 hex characters (everyone has to sign in again)"
+            );
+        }
         let package: serde_json::Value =
             serde_json::from_str(include_str!("../../web/package.json"))?;
         Ok(Self {
@@ -129,6 +134,21 @@ impl RuntimeConfig {
             nginx_status_url: default("NGINX_STATUS_URL", "http://127.0.0.1:8080/nginx_status"),
         })
     }
+}
+
+/// 32 hex characters are 128 random bits.
+const MIN_SECRET_CHARS: usize = 32;
+
+/// Names of the session secrets that are set but too short. All four are looked
+/// at: the highest numbered one writes cookies, the others still accept them.
+/// Returns names only, so that neither a value nor its length reaches the log.
+fn short_secrets(get: &impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
+    ["AUTH_SECRET", "AUTH_SECRET_1", "AUTH_SECRET_2", "AUTH_SECRET_3"]
+        .into_iter()
+        .filter(|name| {
+            get(name).is_some_and(|value| !value.is_empty() && value.trim().chars().count() < MIN_SECRET_CHARS)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -185,4 +205,50 @@ mod audit_tests {
         assert_eq!(config.auth_url.as_deref(),Some("https://admin.example.test"));
     }
 
+    fn short(values: &[(&str, &str)]) -> Vec<&'static str> {
+        short_secrets(&|key: &str| values.iter().find(|(name, _)| *name == key).map(|(_, value)| (*value).to_owned()))
+    }
+
+    #[test]
+    fn short_secrets_are_named_without_value_or_length() {
+        let long = "k".repeat(64);
+        assert_eq!(
+            short(&[("AUTH_SECRET", "short-old-value"), ("AUTH_SECRET_1", long.as_str()), ("AUTH_SECRET_2", "short-new-value"), ("AUTH_SECRET_3", "x")]),
+            ["AUTH_SECRET", "AUTH_SECRET_2", "AUTH_SECRET_3"],
+        );
+        // Spaces around a value do not make it longer; an unset or empty one is not a secret.
+        assert_eq!(short(&[("AUTH_SECRET_1", format!("  {}  ", "k".repeat(31)).as_str())]), ["AUTH_SECRET_1"]);
+        assert_eq!(short(&[("AUTH_SECRET", "")]), Vec::<&str>::new());
+        assert_eq!(short(&[]), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_secret_of_32_characters_is_silent() {
+        assert_eq!(short(&[("AUTH_SECRET", "k".repeat(31).as_str())]), ["AUTH_SECRET"]);
+        assert_eq!(short(&[("AUTH_SECRET", "k".repeat(32).as_str())]), Vec::<&str>::new());
+        // Characters, not bytes: 31 letters of three bytes each are still 31.
+        assert_eq!(short(&[("AUTH_SECRET", "\u{ac00}".repeat(31).as_str())]), ["AUTH_SECRET"]);
+    }
+
+    #[test]
+    fn a_short_secret_still_starts() {
+        let config = read(&[("AUTH_SECRET", "short"), ("AUTH_SECRET_1", "short-too")]).unwrap();
+        assert_eq!(config.auth_secrets, ["short-too", "short"], "the values and their order stay as they are");
+    }
+
+    /// The lines go to the standard error of the process, so the test above runs once more in one of its own.
+    #[test]
+    fn the_start_log_names_a_short_secret_and_never_its_value() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["config::audit_tests::a_short_secret_still_starts", "--exact", "--nocapture"])
+            .output()
+            .unwrap();
+        let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}{stderr}");
+        let line = |name: &str| format!(
+            "[config] warning: {name} is shorter than 32 characters; replace it with a random value of 64 hex characters (everyone has to sign in again)"
+        );
+        assert_eq!(stderr.lines().filter(|l| l.contains("[config]")).collect::<Vec<_>>(), [line("AUTH_SECRET"), line("AUTH_SECRET_1")]);
+        assert!(!stderr.contains("short-too"));
+    }
 }

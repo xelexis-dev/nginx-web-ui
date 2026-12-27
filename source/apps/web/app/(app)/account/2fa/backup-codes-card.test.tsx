@@ -176,7 +176,7 @@ describe("the card after enabling 2FA", () => {
       const html = renderToStaticMarkup(
         <BackupCodesCard codes={CODES} {...props} />,
       );
-      expect(html).toContain("2단계 인증이 활성화되었습니다");
+      expect(html).toContain("2단계 인증을 설정했습니다");
       for (const code of CODES) expect(html).toContain(code);
       expect(html).toContain('data-variant="secret"');
       expectSaveInPaneHead(html);
@@ -209,7 +209,7 @@ describe("the card after enabling 2FA", () => {
         qrDataUrl="data:image/png;base64,"
       />,
     );
-    expect(html).toContain("2단계 인증이 활성화되었습니다");
+    expect(html).toContain("2단계 인증을 설정했습니다");
     expect(html).toContain("파일로 받기");
     for (const code of CODES) expect(html).toContain(code);
   });
@@ -222,8 +222,10 @@ describe("the card after issuing new codes", () => {
     );
     expect(html).toContain("백업 코드를 새로 발급했습니다");
     // B-06: a warning Banner above the pane, not a plain paragraph.
-    expect(html).toMatch(/data-tone="warning" data-inline="" role="status">[^]*?>안전한 곳에 보관하세요\. 이 화면을 벗어나면 다시 볼 수 없습니다\.<\/p>[^]*?백업 코드<\/h2>/);
-    expect(html).not.toContain("2단계 인증이 활성화되었습니다");
+    expect(html).toMatch(/data-tone="warning" data-inline="" role="status">[^]*?>이 화면을 떠나면 다시 볼 수 없습니다\. 지금 복사해 안전한 곳에 보관하세요\.<\/p>[^]*?백업 코드<\/h2>/);
+    // The pane's head says when the codes were shown, like the key export.
+    expect(html).toMatch(/백업 코드<\/h2><\/div><div[^>]*><time[^>]*>\d{2}:\d{2}<\/time> 보여 줌<\/div>/);
+    expect(html).not.toContain("2단계 인증을 설정했습니다");
     expectSaveInPaneHead(html);
     expect(forms(html)).toHaveLength(0);
     expect(mocks.actions).toHaveLength(0);

@@ -1,5 +1,5 @@
 "use client";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import type { RuntimeDnsStatus } from "@repo/contracts";
 import { Banner, FormStack } from "@repo/ui";
 import { certificateCoversHostname } from "@repo/presentation/certificate-hostname";
@@ -14,8 +14,8 @@ import {
   emptyDirectiveState,
   type DirectiveEditorState,
 } from "@repo/presentation/nginx/directive-state";
-import { NodeErrorCard } from "@/components/node-error";
-import { useToast } from "@/components/notifications/toast-provider";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
+import { NodeErrorCard, saveResultUnknown } from "@/components/node-error";
 import type { NodeActionState, NodeFormAction } from "@/lib/node-action-state";
 import { useApiAction } from "@/lib/use-api-action";
 import { newLocationInput, serializeLocations } from "./server-form-vm";
@@ -31,7 +31,12 @@ import type {
 } from "./server-form-vm";
 import { RuntimeDnsNotice } from "./runtime-dns";
 import { IdentityStrip } from "./form-views/identity-strip";
-import { RoutesView, locationError } from "./form-views/routes-view";
+import {
+  RoutesView,
+  locationError,
+  routeMessage,
+  routeNumber,
+} from "./form-views/routes-view";
 import { RouteEditor } from "./form-views/route-editor";
 import { ProtectView } from "./form-views/protect-view";
 import { CommonView } from "./form-views/common-view";
@@ -41,6 +46,11 @@ import type { OperationsTarget } from "@repo/presentation/operations-target";
 import layout from "@/components/page-layout.module.css";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
 const INITIAL: NodeActionState = { ok: false };
+/** The fields an error can name, in the order of the page. */
+const ERROR_ORDER = [
+  "serverName", "listen", "certificateId", "tlsOptions", "tlsPort", "http2", "redirectHttp",
+  "ipAccess", "realIp", "locations", "cache", "gzip", "serverDirectives",
+];
 interface ServerFormProps {
   /**
    * 로컬 액션도 노드 액션도 그대로 들어간다 — `NodeFormAction` 이 기존
@@ -89,19 +99,13 @@ export function ServerForm({
   const [version] = useState(defaultValues?.version);
   const [renderedFamily] = useState(nodeVersionFamily);
   const runAction = useApiAction<NodeActionState>(action);
-  const { toast } = useToast();
   const formRef = useRef<HTMLFormElement>(null);
   const [state, formAction, pending] = useActionState(
     async (previous: NodeActionState, form: FormData) => {
-      guard.begin(form);
-      const result = await runAction(previous, form);
+      const changed = guard.begin(form);
+      const result = await runAction(previous, form,
+        converted ? { kind: "server-converted", unchanged: !changed } : null);
       guard.finish(result.ok);
-      if (result.ok && converted)
-        toast({
-          severity: "success",
-          title:
-            "저장했습니다 — 이 서버를 경로별 형식으로 전환했습니다. nginx 설정은 같습니다. 「설정 적용」으로 nginx에 반영하세요.",
-        });
       return result;
     },
     INITIAL,
@@ -285,17 +289,20 @@ export function ServerForm({
       state.nodeError ||
       (state.error && !Object.keys(fieldErrors ?? {}).length),
     );
-  function jumpToSaveError() {
+  function jumpToSaveError(canFocus?: () => boolean) {
     requestAnimationFrame(() => {
+      if (canFocus && !canFocus()) return;
       saveErrorRef.current?.scrollIntoView({ block: "start" });
       saveErrorRef.current?.focus({ preventScroll: true });
     });
   }
-  function jump(id: string, index?: number) {
+  function jump(id: string, index?: number, canFocus?: () => boolean, fallback?: string) {
     if (index !== undefined)
       setOpenRoutes((previous) => new Set([...previous, index]));
     requestAnimationFrame(() => {
-      const element = formRef.current?.querySelector<HTMLElement>(`#${id}`);
+      if (canFocus && !canFocus()) return;
+      const element = formRef.current?.querySelector<HTMLElement>(`#${id}`) ??
+        (fallback ? formRef.current?.querySelector<HTMLElement>(`#${fallback}`) : undefined);
       const focus = element?.matches("input,button,textarea,summary,[tabindex]")
         ? element
         : (element?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
@@ -316,69 +323,52 @@ export function ServerForm({
   }
   const onRoute = (index: number) =>
     jump(`route-editor-heading-${index}`, index);
-  const errorItems: SummaryItem[] = Object.entries(fieldErrors ?? {}).map(
+  const fieldItems = Object.entries(fieldErrors ?? {}).map(
     ([key, message]) => {
-      const index = locations.findIndex((_, i) =>
+      const location = locations.findIndex((_, i) =>
         locationError({ [key]: message }, i),
       );
-      const id =
-        index >= 0
-          ? `route-${/\.path$/.test(key) ? "path" : locations[index]!.mode === "upstream" ? "upstream" : "proxy"}-${index}`
-          : key === "serverName"
-            ? "server-name"
-            : key === "listen"
-              ? "server-listen"
-              : key === "certificateId"
-                ? "server-certificate"
-                : key === "tlsPort"
-                  ? "server-tls-port"
-                  : key === "http2"
-                    ? "server-http2"
-                  : key.startsWith("tlsOptions")
-                    ? "server-certificate"
-                    : key.startsWith("ipAccess")
-                      ? ipMode
-                        ? "ip-entries"
-                        : "ip-mode"
-                      : key.startsWith("realIp")
-                        ? realIpMode === "custom"
-                          ? "realip-ranges"
-                          : "realip-mode"
-                        : key.startsWith("cache")
-                          ? "cache-size"
-                          : key.startsWith("gzip")
-                            ? "gzip-min-length"
-                            : key.startsWith("locations")
-                              ? `route-${locations[0]?.mode === "upstream" ? "upstream" : "proxy"}-0`
-                              : "server-directives-advanced";
+      const index = location >= 0 ? location
+        : key.startsWith("locations") && locations.length ? 0 : undefined;
+      const section = key.split(".")[0]!;
+      const targets: Record<string, { id: string; section: string; label: string }> = {
+        serverName: { id: "server-name", section: "identity", label: "server_name" },
+        listen: { id: "server-listen", section: "identity", label: "listen (포트)" },
+        certificateId: { id: "server-certificate", section: "https", label: "인증서" },
+        tlsPort: { id: "server-tls-port", section: "https", label: "HTTPS 포트" },
+        redirectHttp: { id: "tls-redirect", section: "https", label: "HTTP→HTTPS 리다이렉트" },
+        http2: { id: "server-http2", section: "https", label: "HTTP/2" },
+        tlsOptions: { id: "server-certificate", section: "https", label: "TLS 세부 설정" },
+        ipAccess: { id: ipMode ? "ip-entries" : "ip-mode", section: "access", label: "IP 접근 제어" },
+        realIp: { id: realIpMode === "custom" ? "realip-ranges" : "realip-mode", section: "access", label: "엣지 / 프록시 뒤 배치 (실 IP 복원)" },
+        locations: { id: "server-form-routes", section: "routes", label: "경로" },
+        cache: { id: "cache-size", section: "cache", label: "프록시 캐시" },
+        gzip: { id: "gzip-min-length", section: "gzip", label: "gzip" },
+        serverDirectives: { id: "server-directives-advanced", section: "common", label: "고급 — 추가 디렉티브 직접 입력" },
+      };
+      const target = targets[section];
+      const fallback = index !== undefined ? `route-editor-heading-${index}`
+        : `server-form-${target?.section ?? "common"}`;
+      const id = index !== undefined
+        ? `route-${key.endsWith(".path") ? "path" : locations[index]!.mode === "upstream" ? "upstream" : "proxy"}-${index}`
+        : target?.id ?? "server-directives-advanced";
+      const label = location >= 0
+        ? `경로 ${location + 1} · ${locations[location]!.path}`
+        : target?.label ?? "서버";
+      const named = routeNumber(message) !== undefined || message.startsWith(label);
+      const order = ERROR_ORDER.indexOf(section);
       return {
-        label:
-          index >= 0
-            ? `경로 ${index + 1} · ${locations[index]!.path}`
-            : ({
-                serverName: "server_name",
-                listen: "listen (포트)",
-                certificateId: "인증서",
-                tlsPort: "HTTPS 포트",
-                redirectHttp: "HTTP→HTTPS 리다이렉트",
-                http2: "HTTP/2",
-                tlsOptions: "TLS 세부 설정",
-                ipAccess: "IP 접근 제어",
-                realIp: "엣지 / 프록시 뒤 배치 (실 IP 복원)",
-                cache: "프록시 캐시",
-                gzip: "gzip",
-                serverDirectives: "고급 — 추가 디렉티브 직접 입력",
-                locations: "경로",
-              }[key.split(".")[0]!] ?? "서버"),
-        value: message,
-        onJump: () =>
-          jump(
-            id,
-            index >= 0 ? index : key.startsWith("locations") ? 0 : undefined,
-          ),
+        id,
+        index,
+        order: order < 0 ? ERROR_ORDER.length : order,
+        fallback,
+        label: named ? "" : label,
+        value: routeMessage(message),
+        onJump: () => jump(id, index, undefined, fallback),
       };
     },
   );
+  const errorItems: (SummaryItem & { id?: string; index?: number; order: number })[] = [...fieldItems];
   locations.forEach((route, index) => {
     if (
       route.mode === "upstream" &&
@@ -386,17 +376,36 @@ export function ServerForm({
         (route.upstreamId && !upstreams.some((u) => u.id === route.upstreamId)))
     )
       errorItems.push({
+        index,
+        order: ERROR_ORDER.indexOf("locations"),
         label: `경로 ${index + 1} · ${route.path}`,
         value:
           "연결된 Upstream을 찾을 수 없습니다(삭제됐거나 이 서버 범위에 없음). 다른 Upstream을 고르거나 직접 주소로 바꾸세요.",
         onJump: () => onRoute(index),
       });
   });
-  useEffect(() => {
-    if (state.fieldErrors && Object.keys(state.fieldErrors).length)
-      errorItems[0]?.onJump();
-    else if (state.error || state.nodeError) jumpToSaveError();
-  }, [state]);
+  const pathLast = (item: { id?: string }) => Number(!item.id?.startsWith("route-path-"));
+  errorItems.sort((a, b) =>
+    a.order - b.order || (a.index ?? -1) - (b.index ?? -1) || pathLast(a) - pathLast(b));
+  const focusError = useFormErrorFocus(state, {
+    move: (form, canFocus) => {
+      const position = (item: (typeof fieldItems)[number]) =>
+        form.querySelector(`#${item.id}`) ?? form.querySelector(`#${item.fallback}`);
+      const first = [...fieldItems].sort((a, b) => {
+        const left = position(a);
+        const right = position(b);
+        if (!left || !right) return left ? -1 : right ? 1 : 0;
+        if (left === right && a.index !== undefined && a.index === b.index) {
+          return Number(b.id.startsWith("route-path-")) - Number(a.id.startsWith("route-path-"));
+        }
+        const order = left.compareDocumentPosition(right);
+        return order & Node.DOCUMENT_POSITION_FOLLOWING ? -1
+          : order & Node.DOCUMENT_POSITION_PRECEDING ? 1 : 0;
+      })[0];
+      if (first) jump(first.id, first.index, canFocus, first.fallback);
+      else if (hasGeneralError) jumpToSaveError(canFocus);
+    },
+  });
   const model = serverSummary({
     serverName,
     listen,
@@ -411,7 +420,7 @@ export function ServerForm({
     ...[
       {
         label: "저장 위치",
-        value: nodeName ?? "이 서버 (local)",
+        value: nodeName ?? "로컬 서버",
         onJump: () => jump("server-form-identity"),
       },
     ],
@@ -429,7 +438,7 @@ export function ServerForm({
         : `HTTP :${listen}`,
       onJump: () => jump("server-form-https"),
     },
-    { label: "HTTP/2", value: certificateId && http2 ? "사용" : "사용 안 함", onJump: () => jump("server-http2") },
+    { label: "HTTP/2", value: certificateId && http2 ? "켜짐" : "꺼짐", onJump: () => jump("server-http2") },
     ...locations.map((route, index) => ({
       label: `경로 ${index + 1}`,
       value: (
@@ -545,6 +554,7 @@ export function ServerForm({
     <form
       ref={formRef}
       action={formAction}
+      onSubmit={focusError}
       className={`${layout.formWithRail} ${formStyles.pfForm}`}
       aria-busy={pending}
       noValidate
@@ -610,7 +620,16 @@ export function ServerForm({
               tabIndex={-1}
             >
               {state.nodeError ? (
-                <NodeErrorCard {...state.nodeError} />
+                <NodeErrorCard
+                  {...state.nodeError}
+                  saveResult={{
+                    body: defaultValues
+                      ? "노드의 서버 설정이 이미 바뀌었을 수 있습니다. 다시 저장하기 전에 서버 상세를 확인하세요."
+                      : "노드에 서버가 이미 만들어졌을 수 있습니다. 다시 저장하기 전에 노드의 서버 목록을 확인하세요.",
+                    link: cancelHref,
+                    linkLabel: defaultValues ? "서버 상세" : "서버 목록",
+                  }}
+                />
               ) : (
                 <Banner tone="error" role="alert" title={state.error} />
               )}
@@ -640,7 +659,9 @@ export function ServerForm({
           />
           <ProtectView
             recentClients={defaultValues?.id && ipAccess ? {
-              path: `${target?.kind === "node" ? `/nodes/${target.id}` : ""}/reverse-proxy/${defaultValues.id}/recent-clients`,
+              path: target?.kind === "node"
+                ? `/nodes/${target.id}/reverse-proxy/${encodeURIComponent(defaultValues.id)}/recent-clients`
+                : `/reverse-proxy/${defaultValues.id}/recent-clients`,
               stale: staleClients,
               ...ipAccess,
             } : undefined}
@@ -652,6 +673,7 @@ export function ServerForm({
               http2,
               setHttp2,
               http2Supported,
+              nodeVersion: nodeRelease ? nodeVersion?.trim() : undefined,
               tlsPort,
               setTlsPort,
               redirectHttp,
@@ -783,6 +805,7 @@ export function ServerForm({
         items={summary}
         errors={errorItems}
         onSaveErrorJump={hasGeneralError ? jumpToSaveError : undefined}
+        saveUnknown={state.nodeError ? saveResultUnknown(state.nodeError) : state.timedOut === true}
         pending={pending}
         cancelHref={cancelHref}
         submitLabel={submitLabel}

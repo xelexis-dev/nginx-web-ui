@@ -48,7 +48,7 @@
   background: var(--bg-skeleton);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1023px) {
   .panels {
     grid-template-columns: 1fr;
   }
@@ -62,8 +62,24 @@
 }
 .chartHeading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+}
+.chartNote {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+/* Narrow: the note takes the line under the title and wraps at the title's width. It counts for no width
+   itself (the margin takes back its gap), so the legend beside the title keeps its place. */
+@media (max-width: 1023px) {
+  .chartHeading .chartNote {
+    width: 0;
+    min-width: 100%;
+    margin-inline-end: calc(-1 * var(--sp-2));
+  }
 }
 .chartHeading h3 {
   margin: 0;

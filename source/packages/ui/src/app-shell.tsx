@@ -16,6 +16,7 @@ export interface AppShellLinkProps {
   className: string;
   children: ReactNode;
   "aria-current"?: "page";
+  /** The item's name, only while the menu shows icons alone. */
   title?: string;
   /** Closes an open drawer or overlay after a menu choice. An adapter must pass it on to its link. */
   onClick?: () => void;
@@ -38,6 +39,7 @@ export interface AppShellNavGroup {
 
 export interface AppShellProps {
   nav: AppShellNavGroup[];
+  navLead?: AppShellNavItem;
   /** The current pathname; the longest matching item is marked as the current page. */
   currentPath: string;
   renderLink?: RenderLink;
@@ -45,6 +47,7 @@ export interface AppShellProps {
   topbarContext?: ReactNode;
   /** Right of the utility bar: apply, notifications and theme. */
   topbarActions?: ReactNode;
+  navigationBusy?: boolean;
   /** Full-width strip below the top bar. */
   banner?: ReactNode;
   version?: string;
@@ -79,10 +82,12 @@ const defaultRenderLink: RenderLink = ({
 
 export function AppShell({
   nav,
+  navLead,
   currentPath,
   renderLink = defaultRenderLink,
   topbarContext,
   topbarActions,
+  navigationBusy,
   contentHeader,
   banner,
   version,
@@ -184,7 +189,7 @@ export function AppShell({
 
   useEffect(() => {
     if (open) {
-      sidebarRef.current?.querySelector<HTMLElement>("nav a[href]")?.focus();
+      sidebarRef.current?.querySelector<HTMLElement>("a[href]")?.focus();
     } else if (wasOpen.current) {
       if (restoreTo.current === "toggle") toggleRef.current?.focus();
       else if (restoreTo.current === "main") mainRef.current?.focus();
@@ -292,7 +297,26 @@ export function AppShell({
     };
   }, [drawerOpen]);
 
+  // The drawer shows its words even when the menu was collapsed on a wide window.
+  const iconsOnly = !narrow && !navExpanded;
   const active = activeNavHref(currentPath, nav);
+  const navLink = (item: AppShellNavItem, current = item.href === active) =>
+    renderLink({
+      href: item.href,
+      className: styles.navItem!,
+      "aria-current": current ? "page" : undefined,
+      title: iconsOnly ? item.label : undefined,
+      onClick: () => {
+        if (drawerOpen) close("main");
+        if (overlayOpen) setOverlay(false);
+      },
+      children: (
+        <>
+          {item.icon ? <Icon name={item.icon} size={16} /> : null}
+          <span className={styles.navText}>{item.label}</span>
+        </>
+      ),
+    });
 
   return (
     <div
@@ -309,7 +333,8 @@ export function AppShell({
         id={sidebarId}
         ref={sidebarRef}
         className={styles.sidebar}
-        aria-label={navLabel}
+        // Only the drawer needs a name of its own; otherwise the <nav> inside carries it.
+        aria-label={drawerOpen ? navLabel : undefined}
         role={drawerOpen ? "dialog" : undefined}
         aria-modal={drawerOpen ? true : undefined}
       >
@@ -328,6 +353,7 @@ export function AppShell({
             <Icon name="close" />
           </IconButton>
         </div>
+        {navLead ? <div className={styles.navLead}>{navLink(navLead, false)}</div> : null}
         <nav className={styles.nav} aria-label={navLabel}>
           {nav.map((group) => {
             const labelId = `${baseId}-group-${group.id}`;
@@ -339,25 +365,7 @@ export function AppShell({
                 <ul className={styles.navList} aria-labelledby={labelId}>
                   {group.items.map((item) => (
                     <li key={item.href}>
-                      {renderLink({
-                        href: item.href,
-                        className: styles.navItem!,
-                        "aria-current":
-                          item.href === active ? "page" : undefined,
-                        title: item.label,
-                        onClick: () => {
-                          if (drawerOpen) close("main");
-                          if (overlayOpen) setOverlay(false);
-                        },
-                        children: (
-                          <>
-                            {item.icon ? (
-                              <Icon name={item.icon} size={16} />
-                            ) : null}
-                            <span className={styles.navText}>{item.label}</span>
-                          </>
-                        ),
-                      })}
+                      {navLink(item)}
                     </li>
                   ))}
                 </ul>
@@ -402,6 +410,13 @@ export function AppShell({
       />
       <div className={styles.mainCol} inert={drawerOpen}>
         <header ref={topbarRef} className={styles.topbar}>
+          {navigationBusy ? (
+            <div
+              className={styles.navigationProgress}
+              role="progressbar"
+              aria-label="화면을 불러오는 중"
+            />
+          ) : null}
           <div className={styles.topbarInner}>
             <IconButton
               size="sm"

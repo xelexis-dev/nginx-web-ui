@@ -42,7 +42,7 @@ async fn prepare_with_resolver(
     let generation=store.directory("payloads").map_err(stage_error)?.join(&id);
     let staged_certs=generation.join("certs");
     let render_config=config.clone();let render_data=data.clone();let render_refs=refs.clone();
-    let (mut live,staged)=crate::control::internal_targets::blocking(move || {
+    let (mut live,staged,mut complete_exclusions)=crate::control::internal_targets::blocking(move || {
         let dns=crate::dns_guard::status(&render_config);
         render_pair(&render_config,&render_data,&render_refs,&dns,&staged_certs,
             &resolve,&crate::control::internal_targets::is_local_addr)
@@ -88,21 +88,22 @@ async fn prepare_with_resolver(
                 main.remove().map_err(stage_error)?;
                 let report=report?;
                 if !report.validation.ok && mode==super::boot::BootMode::Conversion {return Err(super::command::test_failed_in(&report.validation.output,&prefixes(&view_config,&config)));}
-                Ok((report.actions,!report.validation.ok))
+                Ok((report.actions,!report.validation.ok,true))
             },
             super::staging::PreparedMain::LiveFallback(notice)=>{
                 eprintln!("[publisher] {notice}");
                 super::command::validate_includes(store.clone(),config.nginx_bin.clone(),None,Duration::from_secs(30)).await?;
-                Ok((Vec::new(),false))
+                Ok((Vec::new(),false,false))
             },
         }
     }.await;
     remove_view(&generation)?;
-    let (actions,incomplete)=initial?;
+    let (actions,incomplete,inspected)=initial?;
+    complete_exclusions &= inspected;
     let mut selected_id=id;
     if !actions.is_empty() || incomplete {
         for action in &actions {super::containment::set_unit(&mut live.rendered,&action.unit,None).map_err(stage_error)?;}
-        super::apply::extend_containment(&mut live,&data,&actions);
+        complete_exclusions &= super::apply::extend_containment(&mut live,&data,&actions);
         selected_id=uuid::Uuid::new_v4().to_string();
         let corrected_generation=store.directory("payloads").map_err(stage_error)?.join(&selected_id);
         let corrected=rebase(&config,&live,&refs,&corrected_generation.join("certs")).map_err(stage_error)?;
@@ -125,11 +126,11 @@ async fn prepare_with_resolver(
     crate::publisher::apply::record_applied_state(&tx,&live.effective(&data,Some(&previous)),&live.skipped,None).await.map_err(error)?;
     tx.commit().await.map_err(error)?;
     drop(client);
-    let budget=crate::publisher::confirmation::Budget::new();
-    crate::publisher::apply::notify_skipped_pool(&pool,&live.skipped,&budget).await;
-    crate::publisher::apply::notify_notices_pool(&pool,&live.notices,&budget).await;
+    // Preparation does not prove which generation nginx will adopt after the final guard.
     if !actions.is_empty(){eprintln!("[publisher] start excluded {}",model::skipped_summary(&live.skipped));}
-    Ok(StagedPayload {id:selected_id,manifest_sha256:payload.manifest_sha256,skipped:live.skipped})
+    // A resumed journal can carry the old skipped metadata, but only fresh preparation proves completeness.
+    let exclusions_boot = complete_exclusions.then(|| crate::upgrade::boot_identity::current().ok()).flatten();
+    Ok(StagedPayload {id:selected_id,manifest_sha256:payload.manifest_sha256,skipped:live.skipped,exclusions_boot})
 }
 
 fn stage_error(error:anyhow::Error)->StepError {
@@ -178,7 +179,7 @@ fn create_view(view:&Path,outcome:&RenderOutcome,id:&str)->Result<()> {
 fn render_pair(
     config:&RuntimeConfig,data:&ConfigSnapshotData,certs:&[CertificateRef],dns:&crate::dns_guard::Descriptor,staged_certs:&Path,
     resolve:crate::control::internal_targets::Resolve<'_>,is_local:crate::control::internal_targets::LocalAddr<'_>,
-)->Result<(RenderOutcome,RenderOutcome)> {
+)->Result<(RenderOutcome,RenderOutcome,bool)> {
     let answers=std::cell::RefCell::new(BTreeMap::new());
     let local=std::cell::RefCell::new(BTreeMap::new());
     let resolve=|host:&str,port:u16|answers.borrow_mut().entry((host.to_owned(),port)).or_insert_with(||resolve(host,port)).clone();
@@ -192,8 +193,9 @@ fn render_pair(
     staged.rendered.conf.insert("00-runtime-upstreams.conf".into(),live.rendered.conf["00-runtime-upstreams.conf"].clone());
     ensure!(live.skipped==staged.skipped,"Staged rendering changed skipped records");
     // Resolve Unix paths once for the pair, so the validation view makes the same isolation decision.
-    let socket_actions=super::unix_targets::filter_outcome(data,&mut live);
-    super::unix_targets::apply_actions(data,&mut staged,&socket_actions);
+    let (socket_actions, live_complete) = super::unix_targets::filter_outcome(data, &mut live);
+    let staged_complete = super::unix_targets::apply_actions(data, &mut staged, &socket_actions);
+    let complete_exclusions = live_complete && staged_complete && live.skipped == staged.skipped;
     for (original,rebased) in [(&live.rendered.conf,&staged.rendered.conf),(&live.rendered.stream,&staged.rendered.stream)] {
         ensure!(original.len()==rebased.len(),"Staged rendering changed the file set");
         for (name,bytes) in original {
@@ -208,7 +210,7 @@ fn render_pair(
             ensure!(rebased.get(name).is_some_and(|bytes|bytes==expected.as_bytes()),"Staged rendering changed bytes outside certificate prefixes: {name}");
         }
     }
-    Ok((live,staged))
+    Ok((live,staged,complete_exclusions))
 }
 
 #[cfg(test)]
@@ -224,7 +226,7 @@ mod tests {
             json!({"id":good,"serverName":"public.example.test","listen":18082,"enabled":true,"config":{"proxyPass":"http://unix:/tmp/q23-public.sock:$request_uri"}}),
         ],..Default::default()};
         let dns=crate::dns_guard::Descriptor::available(&config.target_dns);
-        let (live,staged)=render_pair(&config,&data,&[],&dns,Path::new("/private/q23/certs"),&|_,_|panic!("Unix target reached DNS"),&|_|panic!("Unix target reached TCP classification")).unwrap();
+        let (live,staged,_)=render_pair(&config,&data,&[],&dns,Path::new("/private/q23/certs"),&|_,_|panic!("Unix target reached DNS"),&|_|panic!("Unix target reached TCP classification")).unwrap();
         assert_eq!(live.skipped.len(),1);assert_eq!(live.skipped,staged.skipped);assert_eq!(live.skipped[0].id,bad);assert!(live.skipped[0].reason.contains("unix"));
         assert!(!live.rendered.conf.contains_key(&format!("server-{bad}.conf")));assert!(live.rendered.conf.contains_key(&format!("server-{good}.conf")));
         assert_eq!(live.rendered.conf,staged.rendered.conf);assert_eq!(live.effective(&data,None).servers.len(),1);
@@ -237,7 +239,7 @@ mod tests {
         let refs=vec![CertificateRef {id:cert,status:"issued".into(),usable:true}];
         let dns=crate::dns_guard::Descriptor::available(&config.target_dns);
         let queries=std::cell::Cell::new(0);let probes=std::cell::Cell::new(0);
-        let (live,staged)=render_pair(&config,&data,&refs,&dns,Path::new("/private/generation/certs"),&|_,_|{queries.set(queries.get()+1);vec![std::net::Ipv4Addr::LOCALHOST.into()]},&|_|{probes.set(probes.get()+1);true}).unwrap();
+        let (live,staged,_)=render_pair(&config,&data,&refs,&dns,Path::new("/private/generation/certs"),&|_,_|{queries.set(queries.get()+1);vec![std::net::Ipv4Addr::LOCALHOST.into()]},&|_|{probes.set(probes.get()+1);true}).unwrap();
         assert!(live.skipped.is_empty(),"{:?}",live.skipped);
         let name=format!("server-{server}.conf");
         assert_ne!(live.rendered.conf[&name],staged.rendered.conf[&name]);
@@ -305,7 +307,7 @@ mod containment_state_tests {
         )).unwrap();
         fs::set_permissions(&config.nginx_bin, fs::Permissions::from_mode(0o700)).unwrap();
         let store = super::super::test_support::open_store_fixture(root.path()).unwrap();
-        let state = crate::state::AppState::new(config.clone()).unwrap();
+        let mut state = crate::state::AppState::new(config.clone()).unwrap();
         crate::migrations::run(&state.db, &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/drizzle")).await.unwrap();
         let client = state.db.get().await.unwrap();
         let bad = uuid::Uuid::new_v4().to_string();
@@ -325,7 +327,7 @@ mod containment_state_tests {
             vec!["192.0.2.10".parse::<IpAddr>().unwrap()]
         };
         let dns = crate::dns_guard::status(&config);
-        let (legacy, _) = render_pair(&config, &saved, &[], &dns, &config.certs_dir, &recovered, &|_| false).unwrap();
+        let (legacy, _, _) = render_pair(&config, &saved, &[], &dns, &config.certs_dir, &recovered, &|_| false).unwrap();
         let bad_path = format!("conf/server-{bad}.conf");
         let good_path = format!("conf/server-{good}.conf");
         let legacy: BTreeMap<_, _> = legacy.rendered.conf.into_iter().map(|(name, bytes)| (format!("conf/{name}"), bytes)).collect();
@@ -354,7 +356,8 @@ mod containment_state_tests {
         assert!(!fixed.skipped[0].kept_previous);
         assert!(fixed.skipped[0].reason.contains("backend.invalid의 주소를 확인하지 못했습니다"));
         assert!(fixed.skipped[0].reason.contains("「실행 중에 이름 확인」"));
-        publication::publish(config.clone(), store.clone(), fixed.id.clone(), admitted.clone()).await.unwrap();
+        assert_eq!(fixed.exclusions_boot, Some(crate::upgrade::boot_identity::current().unwrap()));
+        publication::publish(config.clone(), store.clone(), &fixed.id, Some(&fixed), admitted.clone()).await.unwrap();
         assert_eq!(Operation::load(&store, &pending.id).unwrap().phase,
             Phase::Superseded { by: uuid::Uuid::parse_str(&fixed.id).unwrap() });
         assert_eq!(store.manifest().unwrap().current.as_deref(), Some(fixed.id.as_str()));
@@ -366,17 +369,64 @@ mod containment_state_tests {
         assert_eq!(serde_json::to_value(model::load_snapshot(&state.db.get().await.unwrap()).await.unwrap()).unwrap(),
             serde_json::to_value(&saved).unwrap());
 
-        let restored = prepare_with_resolver(config, &state.secrets, state.db.clone(), store.clone(),
+        let client = state.db.get().await.unwrap();
+        client.execute("INSERT INTO notifications(id,type,severity,title,dedupe_key,data)
+            VALUES('previous','config.apply-skipped','warning','previous','config.apply-skipped:active:previous',$1)",
+            &[&json!({"skipped":[{"id":bad},{"id":"another-exclusion"}]})]).await.unwrap();
+        assert_eq!(client.query_one("SELECT count(*) FROM notifications WHERE type='config.apply-skipped'", &[])
+            .await.unwrap().get::<_, i64>(0), 1);
+        drop(client);
+        let restored = prepare_with_resolver(config.clone(), &state.secrets, state.db.clone(), store.clone(),
             &admitted, BootMode::Ready, recovered).await.unwrap();
         assert!(restored.skipped.is_empty());
         let payload = store.payload(&restored.id).unwrap();
         assert_eq!(payload.files.get(&bad_path), legacy.get(&bad_path));
         assert_eq!(payload.files.get(&good_path), legacy.get(&good_path));
+
+        // Adoption must use the observed publication even after applied-state metadata changes.
+        let script = fs::read_to_string(&config.nginx_bin).unwrap();
+        fs::write(&config.nginx_bin, script.replace("'-t')", "'-t'|'-s reload')")).unwrap();
+        fs::write(&config.nginx_main_conf, "").unwrap();
+        super::super::test_helpers::nginx::witness(&mut state);
+        for _ in 0..2 {
+            super::super::coordinator::reconcile_and_adopt(&state, &store).await.unwrap();
+            let client = state.db.get().await.unwrap();
+            let active = client.query_one("SELECT data FROM notifications WHERE type='config.apply-skipped'
+                AND dedupe_key LIKE 'config.apply-skipped:active:%'", &[]).await.unwrap();
+            assert_eq!(active.get::<_, serde_json::Value>(0)["skipped"], serde_json::to_value(&fixed.skipped).unwrap());
+            assert_eq!(client.query_one("SELECT count(*) FROM notifications WHERE type='config.apply-skipped'", &[])
+                .await.unwrap().get::<_, i64>(0), 2);
+        }
+
+        // An include that cannot be staged skips the isolation check: the same list is no evidence then.
+        fs::write(&config.nginx_main_conf, format!(
+            "events {{}} http {{ include {}/server-*.conf; }}", config.nginx_conf_dir.display()
+        )).unwrap();
+        let unchecked = prepare_with_resolver(config.clone(), &state.secrets, state.db.clone(), store.clone(),
+            &admitted, BootMode::Ready, |_, _| Vec::new()).await.unwrap();
+        assert_eq!(serde_json::to_value(&unchecked.skipped).unwrap(), serde_json::to_value(&fixed.skipped).unwrap());
+        assert!(unchecked.exclusions_boot.is_none());
+    }
+
+    #[test]
+    fn an_unmapped_final_removal_cannot_prove_the_partial_skip_list() {
+        use super::super::containment::{Action, Unit};
+        let data = model::ConfigSnapshotData {
+            servers: vec![json!({"id":"a","serverName":"observed.example.test"})],
+            ..Default::default()
+        };
+        let actions = ["server-a.conf", "server-b.conf"].map(|name| Action {
+            unit: Unit::ConfFile(name.into()), reason: "fixture".into(), kept_previous: false,
+        });
+        let mut live = RenderOutcome::default();
+        assert!(!super::super::apply::extend_containment(&mut live, &data, &actions));
+        assert_eq!(live.skipped.len(), 1);
+        assert_eq!(live.skipped[0].id, "a");
     }
 
     #[tokio::test]
     #[ignore="real PostgreSQL: NWUI_TEST_DATABASE_URL"]
-    async fn contained_boot_publishes_one_corrected_origin_preserves_saved_rows_and_dedupes_then_recovers() {
+    async fn contained_boot_prepares_one_corrected_origin_without_reconciling_incidents() {
         let Ok(admin)=std::env::var("NWUI_TEST_DATABASE_URL")else{return};
         async fn connect(url:&str)->tokio_postgres::Client {let(c,f)=tokio_postgres::connect(url,tokio_postgres::NoTls).await.unwrap();tokio::spawn(f);c}
         let db=format!("x1_{}",uuid::Uuid::new_v4().simple());connect(&admin).await.batch_execute(&format!("CREATE DATABASE {db}")).await.unwrap();let url=format!("{}/{db}",admin.rsplit_once('/').unwrap().0);
@@ -405,6 +455,8 @@ printf '# configuration file %s:\n' "$4"
         for(id,name,listen,target)in[(&good,"good.example.test",18081,"http://192.0.2.10:80"),(&bad,"bad.example.test",18082,"http://absent-svc:80"),(&consumer,"consumer.example.test",18083,"http://pool")]{client.execute("INSERT INTO nginx_servers(id,server_name,listen,config)VALUES($1,$2,$3,$4)",&[id,&name,&listen,&json!({"proxyPass":target})]).await.unwrap();}
         let saved=serde_json::to_value(model::load_snapshot(&state.db.get().await.unwrap()).await.unwrap()).unwrap();
         let admitted=crate::nonroot::Admitted{master_bin:config.nginx_bin.clone(),control_bin:config.nginx_bin.clone(),conf_path:config.nginx_main_conf.clone(),conf_mismatch:false};
+        client.execute("INSERT INTO notifications(id,type,severity,title,dedupe_key) VALUES
+            ('previous','config.apply-skipped','warning','previous','config.apply-skipped:active:previous')",&[]).await.unwrap();
         for mode in [BootMode::Conversion,BootMode::Ready] {
             let before=fs::read_dir(store.directory("payloads").unwrap()).unwrap().map(|e|e.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
             let staged=prepare(config.clone(),&state.secrets,state.db.clone(),store.clone(),&admitted,mode).await.unwrap();
@@ -412,8 +464,14 @@ printf '# configuration file %s:\n' "$4"
             assert!(payload.files.contains_key(&format!("conf/server-{good}.conf")));assert!(!payload.files.contains_key(&format!("conf/server-{bad}.conf")));assert!(!payload.files.contains_key(&format!("conf/server-{consumer}.conf")));assert!(!String::from_utf8_lossy(&payload.files["conf/upstreams.conf"]).contains("upstream pool"));
             let created=fs::read_dir(store.directory("payloads").unwrap()).unwrap().map(|e|e.unwrap().file_name()).filter(|id|!before.contains(id)).collect::<Vec<_>>();assert_eq!(created.len(),2);let original=created.iter().find(|id|id.to_string_lossy()!=staged.id).unwrap();let original=store.payload(&original.to_string_lossy()).unwrap();assert!(original.files.contains_key(&format!("conf/server-{bad}.conf")));assert!(original.manifest.origin==Origin::Publisher);
             let applied:serde_json::Value=client.query_one("SELECT data FROM applied_config WHERE id='current'",&[]).await.unwrap().get(0);assert_eq!(applied["skipped"],serde_json::to_value(&staged.skipped).unwrap());assert_eq!(applied["servers"].as_array().unwrap().len(),1);
+            assert_eq!(staged.exclusions_boot,Some(crate::upgrade::boot_identity::current().unwrap()));
         }
-        assert_eq!(client.query_one("SELECT count(*) FROM notifications WHERE type='config.apply-skipped'",&[]).await.unwrap().get::<_,i64>(0),1);
+        // The same three removals, but one row has no ID to name it by: the list proves nothing.
+        client.execute("UPDATE upstreams SET id='' WHERE id=$1",&[&up]).await.unwrap();
+        let unnamed=prepare(config.clone(),&state.secrets,state.db.clone(),store.clone(),&admitted,BootMode::Ready).await.unwrap();
+        assert_eq!(unnamed.skipped.len(),3);assert!(unnamed.skipped.iter().any(|s|s.id.is_empty()));assert!(unnamed.exclusions_boot.is_none());
+        client.execute("UPDATE upstreams SET id=$1 WHERE id=''",&[&up]).await.unwrap();
+        assert_eq!(client.query_one("SELECT dedupe_key FROM notifications WHERE type='config.apply-skipped'",&[]).await.unwrap().get::<_,String>(0),"config.apply-skipped:active:previous");
         assert_eq!(serde_json::to_value(model::load_snapshot(&state.db.get().await.unwrap()).await.unwrap()).unwrap(),saved);assert_eq!(fs::read(config.nginx_conf_dir.join(".nwui-apply-uncertain")).unwrap(),b"original A8");
         // The second immutable generation gets a fresh capacity admission before any commit.
         for errno in [libc::ENOSPC,libc::EDQUOT] {

@@ -1,4 +1,6 @@
 "use client";
+import { useSecretFields } from "@/lib/form-refusal";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { Card, FormStack, FormBar, formFieldsClassName } from "@repo/ui";
 import resourceStyles from "@/components/resource-layout.module.css";
 import { FormErrors } from "@/components/form-errors";
@@ -22,21 +24,10 @@ import type { IssueTokenState } from "./form-types";
 import { useApiAction, type FormAction } from "@/lib/use-api-action";
 import { IdentityCheck } from "../identity-check";
 import { EXPIRY_PRESETS, SCOPE_LABELS, type ExpiryPreset } from "./tokens";
+import { ShownNow } from "@/components/time/time";
 import styles from "./tokens.module.css";
 
 const INITIAL: IssueTokenState = { ok: false };
-
-function preserveTokenForm(form: HTMLFormElement | null) {
-  if (!form) return;
-  form.onreset = (event) => {
-    event.preventDefault();
-    const password = form.querySelector<HTMLInputElement>('[name="currentPassword"]');
-    if (password) password.value = "";
-  };
-  return () => {
-    form.onreset = null;
-  };
-}
 
 /**
  * 종류마다 다른 것은 **이름 예시**뿐이다.
@@ -100,10 +91,9 @@ export function TokenForm({
   twoFactorEnabled = true,
   defaultPreset = "90d",
 }: TokenFormProps) {
-  const [state, formAction, pending] = useActionState(
-    useApiAction(action),
-    INITIAL,
-  );
+  const { action: submit, ref } = useSecretFields(useApiAction(action), ["currentPassword"]);
+  const [state, formAction, pending] = useActionState(submit, INITIAL);
+  const focusError = useFormErrorFocus(state);
   const [name, setName] = useState("");
   const [checked, setChecked] = useState<readonly string[]>(
     kind === "server"
@@ -131,9 +121,9 @@ export function TokenForm({
           <Banner
             tone="warning"
             role="alert"
-            title="다시 볼 수 없습니다. 지금 복사해 보관하세요."
+            title="이 화면을 떠나면 다시 볼 수 없습니다. 지금 복사해 안전한 곳에 보관하세요."
           />
-          <CodePane title="토큰" variant="secret" code={state.token} />
+          <CodePane title="토큰" description={<ShownNow />} variant="secret" code={state.token} />
           <div className={styles.secretActions}>
             <Link
               href={basePath}
@@ -156,9 +146,9 @@ export function TokenForm({
   }
 
   if (kind === "user" && !twoFactorEnabled) {
-    return <Surface title="2단계 인증 등록 필요">
+    return <Surface title="2단계 인증 설정 필요">
       <div className={styles.secretContent}>
-        <Banner tone="info" title="사용자 API 토큰을 발급하려면 먼저 2단계 인증을 등록하세요." />
+        <Banner tone="info" title="액세스 토큰을 발급하려면 먼저 2단계 인증을 설정하세요." />
         <div className={styles.secretActions}>
           <Link href={basePath} className={buttonClassName({ variant: "secondary" })}>취소</Link>
           <Link href="/account/2fa" className={buttonClassName()}>2단계 인증 설정</Link>
@@ -175,13 +165,14 @@ export function TokenForm({
 
   return (
     <form
-      action={formAction}
-      ref={preserveTokenForm}
+      action={formAction} onSubmit={focusError}
+      ref={ref}
+      noValidate
       className={resourceStyles.form}
     >
       <FormErrors
         errors={state.fieldErrors}
-        targets={{ expiresAt: "token-expiry", scopes: "token-scopes", currentPassword: "token-current-password" }}
+        targets={{ name: "token-name", expiresAt: "token-expiry", scopes: "token-scopes", currentPassword: "token-current-password" }}
       />
       <FormStack>
         <Card

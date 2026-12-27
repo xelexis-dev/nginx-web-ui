@@ -32,6 +32,8 @@ export interface TokenListProps {
   basePath: string;
   /** 비어 있을 때의 문구 — 종류에 따라 다르다("토큰이 없습니다" 등). */
   emptyMessage?: string;
+  /** The table's name for screen readers. */
+  label?: string;
 }
 
 const BADGE_TONE: Record<TokenStatus, Tone> = {
@@ -44,12 +46,13 @@ export function TokenList({
   rows,
   basePath,
   emptyMessage = "토큰이 없습니다.",
+  label = "액세스 토큰",
 }: TokenListProps) {
   const used = rows.map((row) => row.lastUsedAt);
   const expires = rows.map((row) => row.expiresAt);
   return (
     <Surface flush>
-      <Table density="comfortable" narrow="stacked" label="액세스 토큰">
+      <Table density="comfortable" narrow="stacked" label={label}>
         <thead>
           <Tr>
             <Th>이름</Th>
@@ -99,7 +102,7 @@ export function TokenList({
                 </ul>
               </Td>
               <Td cell="meta" label="마지막 사용">
-                {row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" column={used} /> : "사용한 적 없음"}
+                {row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" column={used} /> : "—"}
               </Td>
               <Td cell="meta" label="만료">
                 {row.expiresAt ? <Time value={row.expiresAt} precision="minutes" column={expires} /> : "무기한"}
@@ -182,6 +185,7 @@ export function ServerTokensView({ rows, revokedName }: TokensViewProps) {
         rows={rows}
         basePath="/admin/tokens"
         emptyMessage="서버 토큰이 없습니다."
+        label="서버 토큰"
       />
     </section>
   );

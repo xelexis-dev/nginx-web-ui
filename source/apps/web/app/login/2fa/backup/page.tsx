@@ -8,6 +8,8 @@ import { BackupCodeScreen } from "@/components/auth/backup-code-screen";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "백업 코드로 인증" };
+
 export default async function BackupCodePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   let options;
   try {

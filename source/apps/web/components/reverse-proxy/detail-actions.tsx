@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState } from "react";
 import Link from "next/link";
 import { Button, Banner, buttonClassName, ConfirmDialog } from "@repo/ui";
 import { NodeErrorCard } from "@/components/node-error";
 import type { NodeActionState, NodeFormAction } from "@/lib/node-action-state";
+import { useActionQuestion } from "@/lib/use-action-question";
 import { useApiAction } from "@/lib/use-api-action";
 import styles from "@/app/(app)/reverse-proxy/reverse-proxy.module.css";
 
@@ -50,9 +51,7 @@ export function ServerDetailActions({
     INITIAL,
   );
 
-  const deleteForm = useRef<HTMLFormElement>(null);
-  const approvedId = useRef<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const { form, question } = useActionQuestion(id, deleteFormAction, deletePending);
 
   return (
     <div className={styles.opsDetailActions}>
@@ -68,13 +67,7 @@ export function ServerDetailActions({
             {enabled ? "비활성화" : "활성화"}
           </Button>
         </form>
-        <form ref={deleteForm} action={deleteFormAction} onSubmit={(event) => {
-          if (deletePending || approvedId.current !== id) {
-            event.preventDefault();
-            if (!(deletePending)) setConfirmId(id);
-          }
-          approvedId.current = null;
-        }}>
+        <form {...form}>
           <input type="hidden" name="id" value={id} />
           <Button
             type="submit"
@@ -89,19 +82,12 @@ export function ServerDetailActions({
         </Link>
       </div>
       <ConfirmDialog
-        open={confirmId === id}
-        onClose={() => setConfirmId(null)}
+        {...question}
         title="삭제"
         description="이 서버를 삭제하시겠습니까?"
         target={serverName}
         confirmLabel="삭제"
         pending={deletePending}
-        onConfirm={() => {
-          if (confirmId !== id || deletePending) return;
-          approvedId.current = id;
-          setConfirmId(null);
-          deleteForm.current?.requestSubmit();
-        }}
       />
       {toggleState.nodeError ? (
         <NodeErrorCard {...toggleState.nodeError} />

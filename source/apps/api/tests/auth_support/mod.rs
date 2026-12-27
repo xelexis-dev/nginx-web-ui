@@ -179,5 +179,37 @@ pub async fn gateway_issuer(client: &tokio_postgres::Client) {
     client.execute("INSERT INTO users(id,email,role,enabled,approved) VALUES('q3-gateway-issuer','q3-gateway-issuer@example.test','admin',true,true) ON CONFLICT(id) DO NOTHING", &[]).await.unwrap();
 }
 
+/// Wrong app codes at the sign-in step, counted where that step counts them. Returns the key of the
+/// account's limit.
+pub async fn wrong_app_codes(db: &TestDb, id: &str, times: usize) -> String {
+    let row = db.client.query_one("SELECT password_hash, totp_secret FROM users WHERE id = $1", &[&id]).await.unwrap();
+    let key = nwui_api::auth::throttle::factor_key(id, row.get(0), row.get(1));
+    for _ in 0..times {
+        let now = nwui_api::auth::principal::now_unix_ms();
+        db.state.runtime.login_throttle.begin_factor(&key, now).unwrap().keep();
+    }
+    key
+}
+
+pub fn app_codes_closed(db: &TestDb, key: &str) -> bool {
+    db.state.runtime.login_throttle.is_factor_locked(key, nwui_api::auth::principal::now_unix_ms())
+}
+
 #[cfg(unix)]
 pub mod restart_guard;
+
+/// Returns once two statements that begin with `text` wait for a lock of this database, so that two requests overlap
+/// for sure. Fails after ten seconds.
+pub async fn wait_for_two_at_a_lock(db: &TestDb, text: &str) {
+    for _ in 0..200 {
+        let waiting: i64 = db.client.query_one(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname=current_database() AND wait_event_type='Lock' AND starts_with(ltrim(query, E' \\n'), $1)", &[&text],
+        ).await.unwrap().get(0);
+        if waiting == 2 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("no two statements wait at a lock: {text}");
+}

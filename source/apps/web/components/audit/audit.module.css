@@ -8,9 +8,9 @@
   flex-wrap: wrap;
 }
 
-/* Width container for the action-filter <Select> in the toolbar. */
+/* Width container for the action-filter <Select> in the toolbar: the longest action code fits. */
 .filter {
-  width: var(--size-filter);
+  width: 268px;
   max-width: 100%;
 }
 

@@ -3,6 +3,8 @@ import { readAdminSession, type AdminUserListItem } from "@/lib/admin-api";
 import { UserList, type UserRowVM } from "./user-list";
 export const runtime = "nodejs";
 
+export const metadata = { title: "사용자" };
+
 /**
  * List-only page (F7): a data-table of users. Create/edit are separate
  * pages now (`/admin/users/new`, `/admin/users/[id]/edit`); each row links to its

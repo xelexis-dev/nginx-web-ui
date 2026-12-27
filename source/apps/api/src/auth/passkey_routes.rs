@@ -157,7 +157,7 @@ pub(crate) fn start_budget(state: &AppState, ctx: &RequestContext) -> Result<(),
 fn passkey_name(form: &FormInput) -> Result<String, ApiError> {
     let name = crate::crypto::js_trim(form.get("name").unwrap_or(""));
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-        return Err(refused("이름을 1~64자로 입력하세요."));
+        return Err(account::one_field("name", "이름을 1~64자로 입력하세요."));
     }
     Ok(name.into())
 }
@@ -355,6 +355,7 @@ async fn password_proof(
     state: &AppState,
     principal: &SessionPrincipal,
     form: &FormInput,
+    label: &str,
 ) -> Result<String, ApiError> {
     let hash = {
         let client = state.db.get().await.map_err(failed)?;
@@ -369,13 +370,11 @@ async fn password_proof(
             .get::<_, Option<String>>(0)
             .ok_or_else(|| refused("이 계정은 비밀번호를 사용하지 않습니다."))?
     };
-    account::check_password_against(
-        state,
-        &principal.user_id,
-        form.get("currentPassword").unwrap_or(""),
-        hash,
-    )
-    .await
+    let current = form.get("currentPassword").unwrap_or("");
+    if current.is_empty() {
+        return Err(account::blank_password(label));
+    }
+    account::check_labelled_password(state, &principal.user_id, current, hash, label).await
 }
 pub(super) async fn lock_user(tx: &Transaction<'_>, id: &str) -> Result<Row, ApiError> {
     tx.query_opt("SELECT session_version, password_hash, enabled, approved, totp_enabled, passkey_user_handle FROM users WHERE id=$1 FOR UPDATE",&[&id]).await.map_err(failed)?.ok_or_else(ApiError::unauthorized)
@@ -413,7 +412,7 @@ async fn count_limit(tx: &Transaction<'_>, id: &str) -> Result<(), ApiError> {
         Ok(())
     }
 }
-async fn bump(tx: &Transaction<'_>, id: &str) -> Result<i32, ApiError> {
+pub(super) async fn bump(tx: &Transaction<'_>, id: &str) -> Result<i32, ApiError> {
     Ok(tx.query_one("UPDATE users SET session_version=session_version+1 WHERE id=$1 RETURNING session_version",&[&id]).await.map_err(failed)?.get(0))
 }
 async fn write_audit(
@@ -450,8 +449,22 @@ async fn registration_start(
     start_budget(&state, &ctx)?;
     let (rp_id, origin) = available(&state, &ctx)?;
     let form = read_form(request).await?;
-    let name = passkey_name(&form)?;
-    let hash = password_proof(&state, &principal, &form).await?;
+    let name = match passkey_name(&form) {
+        Ok(name) => name,
+        Err(mut error) => {
+            if let Some(fields) = error.field_errors.as_mut() {
+                account::name_missing_password(
+                    &state,
+                    &principal.user_id,
+                    form.get("currentPassword"),
+                    fields,
+                )
+                .await?;
+            }
+            return Err(error);
+        }
+    };
+    let hash = password_proof(&state, &principal, &form, account::OWN_PASSWORD).await?;
     let (handle, exclude) = {
         let mut client = state.db.get().await.map_err(failed)?;
         let tx = client.transaction().await.map_err(failed)?;
@@ -691,7 +704,8 @@ async fn remove(
         ensure_verified(&principal)?;
     }
     let form = read_form(request).await?;
-    let hash = password_proof(&state, &principal, &form).await?;
+    let label = if admin { account::ADMIN_PASSWORD } else { account::OWN_PASSWORD };
+    let hash = password_proof(&state, &principal, &form, label).await?;
     let target = if admin {
         form.get("userId")
             .filter(|id| !id.is_empty())

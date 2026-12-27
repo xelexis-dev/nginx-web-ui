@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { focusFormErrorLink, orderedErrors } from "@/components/form-errors";
+import { useSecretFields } from "@/lib/form-refusal";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import {
   TextInput,
@@ -13,11 +16,11 @@ import {
   Card,
   FormStack,
   FormBar,
-  linkClassName,
   formFieldsClassName,
 } from "@repo/ui";
 import type { ActionState } from "./types";
 import { useApiAction } from "@/lib/use-api-action";
+import summary from "@/components/form-errors.module.css";
 import styles from "./nodes.module.css";
 
 const INITIAL: ActionState = { ok: false };
@@ -26,26 +29,9 @@ const FIELD_IDS: Record<string, string> = {
   baseUrl: "node-base-url",
   gatewayName: "node-gateway-name",
   role: "node-role",
-  token: "node-token",
   allowInsecureTls: "node-allow-insecure-tls",
+  token: "node-token",
 };
-
-// Keep choices through native action resets, but never keep the one-request pairing credential.
-function preservePairingForm(form: HTMLFormElement | null) {
-  if (!form) return;
-  const clearToken = () => {
-    const token = form.querySelector<HTMLInputElement>('input[name="token"]');
-    if (token) token.value = "";
-  };
-  form.onreset = (event) => {
-    clearToken();
-    event.preventDefault();
-  };
-  return () => {
-    clearToken();
-    form.onreset = null;
-  };
-}
 
 export interface NodeFormProps {
   /**
@@ -85,7 +71,7 @@ export interface NodeFormProps {
  * (예전에는 `baseUrl` 만 살아남았는데, 그건 http 경고 때문에 우연히 제어형이었을
  * 뿐이다.) 그래서 다시 칠 값들을 전부 여기서 들고 있는다.
  *
- * **토큰은 일부러 들고 있지 않는다** — 비밀번호·TOTP 를 들고 있지 않던 것과
+ * **토큰은 일부러 상태로 들고 있지 않는다** — 비밀번호·TOTP 를 들고 있지 않던 것과
  * **같은 논거이고, 토큰에서 더 무겁다.** 이 값은 페어링 요청 한 번에만 쓰이고
  * 어디에도 저장되지 않는다는 것이 이 화면의 약속인데(아래 안내 문구), 상태에
  * 남기면 그 평문이 실패한 뒤에도 브라우저 메모리와 리렌더되는 마크업에 계속
@@ -93,12 +79,18 @@ export interface NodeFormProps {
  * 그래서 **제어하지 않는다**(`value`/`onChange` 없음 → 제출 뒤 reset 처리에서 직접 비운다).
  * 대신 **다시 붙여넣어야 한다는 것을 화면이 말해 준다** — 안 그러면 「입력이
  * 지워졌다」는 같은 버그로 읽힌다.
+ *
+ * **노드로 보내기 전에 거절된 제출은 예외다.** 이 게이트웨이가 칸만 지적하고
+ * `error` 는 비워 보낸 답이면 토큰은 쓰이지 않았다. 칸에 그대로 두고, 비웠다는
+ * 말도 하지 않는다.
  */
 export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
-  const [state, formAction, pending] = useActionState(
+  const { action, ref } = useSecretFields(
     useApiAction<ActionState>({ id: "nodes.pairNode", args: [] }),
-    INITIAL,
+    ["token"],
+    (answer) => !answer.error,
   );
+  const [state, formAction, pending] = useActionState(action, INITIAL);
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [gatewayName, setGatewayName] = useState(defaultGatewayName);
@@ -108,56 +100,38 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
   const showInsecureHttpWarning = /^http:\/\//i.test(baseUrl.trim());
   // 필드에 붙지 않는 실패(연결 거부·자기 자신 등록 등). 폼 **맨 위**에 그린다.
   const generalError = state.error ?? null;
+  const fieldErrors = orderedErrors(state.fieldErrors, FIELD_IDS);
+  const hasError = Boolean(generalError || fieldErrors.length);
 
-  /**
-   * **맨 위에 그리는 것만으로는 모자란다 — 스크롤을 옮겨야 한다.**
-   *
-   * 제출하려면 폼 아래쪽 버튼까지 내려가야 하는데(실측: 폼 935px, 창 552px),
-   * 실패해도 스크롤은 그 자리에 남는다. 그래서 맨 위의 안내가 창 **위쪽 바깥**에
-   * 놓인다 — 실측으로 `top: -211px` 였다. 사용자에게는 「입력만 지워지고 아무 말도
-   * 없다」로 보이고, 그게 이 화면에 대해 실제로 들어온 신고다.
-   *
-   * ⚠ **의존성이 `attempt` 인 것이 요점이다. 오류 문구가 아니다.**
-   * 문구를 의존성으로 쓰면 **같은 사유로 두 번째 실패할 때 효과가 돌지 않는다** —
-   * `Object.is` 가 성립하기 때문이다. 그런데 틀린 토큰을 붙여넣고 또 붙여넣는 것이
-   * 이 화면에서 가장 흔한 경로라, 하필 거기서 배너가 화면 밖에 남는다.
-   * `attempt` 는 제출마다 달라지므로(`actions.ts`) 그 구멍이 닫힌다.
-   *
-   * 배너에 `key={state.attempt}` 를 준 것도 같은 이유다. `role="alert"` 은 DOM
-   * 텍스트가 그대로면 **다시 읽어 주지 않으므로**, 매 제출마다 **새 노드**로
-   * 갈아 끼워 스크린 리더가 새 알림으로 받게 한다. (이 저장소에는 스크린 리더로
-   * 재보는 수단이 없다 — 보이는 쪽 스크롤은 실측했고, 이쪽은 표준 관용을 따랐다.)
-   */
-  const errorRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (generalError)
-      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [state.attempt]);
+  const focusError = useFormErrorFocus(state);
 
   return (
     <form
       action={formAction}
-      ref={preservePairingForm}
+      onSubmit={focusError}
+      ref={ref}
+      noValidate
       className={styles.formStack}
     >
-      {generalError ? (
-        <div key={state.attempt} ref={errorRef} data-wide>
+      {hasError ? (
+        <div key={state.attempt} data-wide>
           <Banner tone="error" role="alert" title="노드를 연결하지 못했습니다">
-            <p>{generalError}</p>
-            <p>
-              입력값은 그대로 두었습니다. <strong>토큰 칸만 비웠습니다</strong>{" "}
-              — 다시 붙여넣고 연결을 다시 시도하세요.
-            </p>
-            {Object.entries(state.fieldErrors ?? {}).map(([field, message]) => (
+            {generalError ? <p>{generalError}</p> : null}
+            {fieldErrors.map(([field, message]) => (
               <div key={field}>
-                <a
-                  className={linkClassName()}
-                  href={`#${FIELD_IDS[field] ?? "node-connection-heading"}`}
-                >
-                  {message}
-                </a>
+                {FIELD_IDS[field] ? (
+                  <a className={summary.errorLink} href={`#${FIELD_IDS[field]}`} onClick={(event) => focusFormErrorLink(event, field, FIELD_IDS[field])}>
+                    {message}
+                  </a>
+                ) : message}
               </div>
             ))}
+            {generalError ? (
+              <p>
+                입력값은 그대로 두었습니다. <strong>토큰 칸만 비웠습니다</strong>{" "}
+                — 다시 붙여넣고 연결을 다시 시도하세요.
+              </p>
+            ) : null}
           </Banner>
         </div>
       ) : null}
@@ -265,7 +239,7 @@ export function NodeForm({ defaultGatewayName = "" }: NodeFormProps) {
         붙여넣은 것이 한눈에 안 들어온다.
 
         **`value`/`onChange` 가 없는 것이 의도다.** 위 문서의 평문 논거대로,
-        제출 뒤 React 가 이 칸을 비우는 것을 그대로 둔다.
+        제출 뒤에는 `useSecretFields` 가 이 칸을 비운다.
       */}
           <Field
             label="액세스 토큰"

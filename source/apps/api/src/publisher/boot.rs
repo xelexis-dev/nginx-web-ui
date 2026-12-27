@@ -5,7 +5,13 @@ pub use super::store::PublisherStore;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct StagedPayload { pub id: String, pub manifest_sha256: String, pub skipped: Vec<SkippedRecord> }
+pub struct StagedPayload {
+    pub id: String,
+    pub manifest_sha256: String,
+    pub skipped: Vec<SkippedRecord>,
+    #[serde(skip)]
+    pub(crate) exclusions_boot: Option<String>,
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum BootMode { Conversion, Ready }
 
@@ -22,9 +28,9 @@ pub async fn prepare_payload(config: &RuntimeConfig, secrets: &SecretBox, pg: Pg
     let admitted=crate::nonroot::admit_nginx(config).await?;
     super::prepare::prepare(config.clone(),secrets,pg.pool(config)?,store.clone(),&admitted,mode).await
 }
-pub async fn publish_live(config: &RuntimeConfig, store: &PublisherStore, id: &str) -> Result<PublishReport, StepError> {
+pub async fn publish_live(config: &RuntimeConfig, store: &PublisherStore, staged: &StagedPayload) -> Result<PublishReport, StepError> {
     let admitted=crate::nonroot::admit_nginx(config).await?;
-    super::publication::publish(config.clone(),store.clone(),id.into(),admitted).await
+    super::publication::publish(config.clone(),store.clone(),&staged.id,Some(staged),admitted).await
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]

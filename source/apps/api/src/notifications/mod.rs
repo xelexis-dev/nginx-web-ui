@@ -1,3 +1,4 @@
+mod disk;
 pub mod mail;
 pub mod queue;
 pub mod routes;

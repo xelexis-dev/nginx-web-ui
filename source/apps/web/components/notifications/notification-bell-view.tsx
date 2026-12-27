@@ -16,7 +16,7 @@ export interface NotificationItem {
   createdAt: string;
 }
 
-/** The real bell/menu view; data fetching belongs to NotificationBell. */
+/** The bell and its panel; data fetching belongs to NotificationBell. */
 export function NotificationBellView({
   items,
   unread,
@@ -59,14 +59,22 @@ export function NotificationBellView({
   }
 
   return (
-    <div className={styles.wrap} ref={rootRef}>
+    <div
+      className={styles.wrap}
+      ref={rootRef}
+      onBlur={(e) => {
+        // A null relatedTarget (a press on the panel's own text, another window) is left to the press.
+        const next = e.relatedTarget;
+        if (next && !e.currentTarget.contains(next)) setOpen(false);
+      }}
+    >
       <IconButton
         ref={triggerRef}
         variant="ghost"
         size="sm"
         type="button"
         className={styles.trigger}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         label={unread > 0 ? `알림 ${unread}건` : "알림"}
         data-unread={unread > 0 ? "" : undefined}
@@ -78,50 +86,47 @@ export function NotificationBellView({
         ) : null}
       </IconButton>
       {open ? (
-        <div className={styles.menu} role="menu">
+        <div className={styles.menu} role="dialog" aria-label="알림">
           {items.length === 0 ? (
             <EmptyState description="알림이 없습니다." />
           ) : (
-            items.map((n) => {
-              const inner = (
-                <>
-                  <StatusDot tone={n.severity} className={styles.dotPosition} />
-                  <div className={styles.itemContent}>
-                    <p className={styles.itemTitle}>{n.title}</p>
-                    {n.body ? (
-                      <p className={styles.itemBody}>{n.body}</p>
-                    ) : null}
-                    <p className={styles.itemAt}>
-                      <Time value={n.createdAt} />
-                    </p>
-                  </div>
-                </>
-              );
-              return n.link ? (
-                <a
-                  key={n.id}
-                  href={n.link}
-                  className={styles.item}
-                  role="menuitem"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setOpen(false);
-                    onNavigate(n.link!);
-                  }}
-                >
-                  {inner}
-                </a>
-              ) : (
-                <div
-                  key={n.id}
-                  className={styles.item}
-                  role="menuitem"
-                  tabIndex={-1}
-                >
-                  {inner}
-                </div>
-              );
-            })
+            <ul className={styles.list}>
+              {items.map((n) => {
+                const inner = (
+                  <>
+                    <StatusDot tone={n.severity} className={styles.dotPosition} />
+                    <div className={styles.itemContent}>
+                      <p className={styles.itemTitle}>{n.title}</p>
+                      {n.body ? (
+                        <p className={styles.itemBody}>{n.body}</p>
+                      ) : null}
+                      <p className={styles.itemAt}>
+                        <Time value={n.createdAt} />
+                      </p>
+                    </div>
+                  </>
+                );
+                return (
+                  <li key={n.id}>
+                    {n.link ? (
+                      <a
+                        href={n.link}
+                        className={styles.item}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setOpen(false);
+                          onNavigate(n.link!);
+                        }}
+                      >
+                        {inner}
+                      </a>
+                    ) : (
+                      <div className={styles.item}>{inner}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       ) : null}

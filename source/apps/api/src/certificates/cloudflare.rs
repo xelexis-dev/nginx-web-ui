@@ -8,9 +8,21 @@ use std::time::Duration;
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 pub const DEFAULT_API_BASE: &str = "https://api.cloudflare.com/client/v4";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    /// Cloudflare read the request and turned the token down.
+    Refused,
+    NoZone,
+    Unreachable,
+    /// Everything else. It says nothing about the token.
+    Unexpected,
+}
+/// `message` carries Cloudflare's own text and codes: for the log and for issuance jobs. The answer
+/// to a save is made from `kind`.
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
 pub struct CloudflareError {
+    pub kind: FailureKind,
     pub message: String,
     pub status: Option<u16>,
     pub codes: Vec<u64>,
@@ -18,9 +30,29 @@ pub struct CloudflareError {
 impl CloudflareError {
     fn local(message: impl Into<String>) -> Self {
         Self {
+            kind: FailureKind::Unexpected,
             message: message.into(),
             status: None,
             codes: vec![],
+        }
+    }
+    /// A 401 or 403 with an error code of Cloudflare's own, or 6003 for a token that is no token.
+    /// A reply without a code can come from something on the way.
+    fn answered(message: String, status: u16, codes: Vec<u64>) -> Self {
+        let refused = match status {
+            401 | 403 => !codes.is_empty(),
+            400 => codes.contains(&6003),
+            _ => false,
+        };
+        Self {
+            kind: if refused {
+                FailureKind::Refused
+            } else {
+                FailureKind::Unexpected
+            },
+            message,
+            status: Some(status),
+            codes,
         }
     }
 }
@@ -107,11 +139,13 @@ impl CloudflareClient {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let mut response = request.send().await.map_err(|e| {
-            CloudflareError::local(format!("Cloudflare API에 연결하지 못했습니다: {e}"))
+        let mut response = request.send().await.map_err(|e| CloudflareError {
+            kind: FailureKind::Unreachable,
+            ..CloudflareError::local(format!("Cloudflare API에 연결하지 못했습니다: {e}"))
         })?;
         let status = response.status();
         let too_large = || CloudflareError {
+            kind: FailureKind::Unexpected,
             message: "Cloudflare API 응답이 너무 큽니다.".into(),
             status: Some(status.as_u16()),
             codes: vec![],
@@ -124,6 +158,7 @@ impl CloudflareClient {
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| CloudflareError {
+            kind: FailureKind::Unexpected,
             message: format!("Cloudflare API 응답을 해석할 수 없습니다 (HTTP {status})."),
             status: Some(status.as_u16()),
             codes: vec![],
@@ -134,6 +169,7 @@ impl CloudflareClient {
             bytes.extend_from_slice(&chunk);
         }
         let envelope: Value = serde_json::from_slice(&bytes).map_err(|_| CloudflareError {
+            kind: FailureKind::Unexpected,
             message: format!("Cloudflare API 응답을 해석할 수 없습니다 (HTTP {status})."),
             status: Some(status.as_u16()),
             codes: vec![],
@@ -162,11 +198,7 @@ impl CloudflareClient {
                     " (토큰이 유효한지, Zone:DNS:Edit + Zone:Zone:Read 권한이 있는지 확인하세요)",
                 );
             }
-            return Err(CloudflareError {
-                message,
-                status: Some(status.as_u16()),
-                codes,
-            });
+            return Err(CloudflareError::answered(message, status.as_u16(), codes));
         }
         Ok(envelope)
     }
@@ -234,10 +266,14 @@ impl CloudflareClient {
                 return Ok(zone);
             }
         }
-        Err(CloudflareError::local(format!(
-            "{hostname} 에 해당하는 Cloudflare zone 을 찾지 못했습니다. 이 도메인이 Cloudflare 네임서버를 쓰는지, 토큰이 그 zone 에 접근할 수 있는지 확인하세요. (조회한 이름: {})",
+        let missing = CloudflareError::local(format!(
+            "{hostname}에 해당하는 Cloudflare zone을 찾지 못했습니다. 이 도메인이 Cloudflare 네임서버를 쓰는지, 토큰이 그 zone에 접근할 수 있는지 확인하세요. (조회한 이름: {})",
             tried.join(", ")
-        )))
+        ));
+        Err(CloudflareError {
+            kind: FailureKind::NoZone,
+            ..missing
+        })
     }
 
     pub async fn create_txt_record(

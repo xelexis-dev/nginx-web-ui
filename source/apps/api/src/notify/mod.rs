@@ -15,18 +15,22 @@ mod compat_tests;
 use serde_json::{Map, Value};
 
 /// `notifications.type` values a webhook may subscribe to, with their labels (form order).
-pub const CERT_EVENTS: [(&str, &str); 6] = [
+pub const CERT_EVENTS: [(&str, &str); 7] = [
     ("cert.renewal_due", "만기 도래 (수동 갱신 필요)"),
     ("cert.issued", "발급 완료"),
     ("cert.renewed", "갱신 완료"),
     ("cert.failed", "발급 실패"),
     ("cert.renew_failed", "갱신 실패"),
     ("cert.dns_awaiting", "DNS TXT 추가 필요"),
+    ("cert.replacement_due", "직접 올린 인증서 교체 필요"),
 ];
-pub const SYSTEM_EVENTS: [(&str, &str); 3] = [
+pub const SYSTEM_EVENTS: [(&str, &str); 6] = [
     ("system.db_upgrade_backup_kept", "PG15 백업을 보관하고 있습니다"),
     ("system.db_upgrade_activation_failed", "업그레이드 후 서비스 시작에 실패했습니다"),
     ("system.backup_failed", "백업 실패 또는 지연"),
+    ("config.apply-skipped", "설정 적용 제외"),
+    ("config.apply-notice", "설정 적용 경고"),
+    ("system.disk_low", "디스크 공간 부족"),
 ];
 pub const TEMPLATE_VARIABLES: [&str; 12] = [
     "event", "severity", "title", "message", "link", "occurredAt", "domains", "daysLeft", "expiresAt", "certificateId", "staging", "json",
@@ -158,6 +162,25 @@ fn non_empty_string<'a>(data: &'a Map<String, Value>, key: &str) -> Option<&'a s
     data.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
+/// Whether the event tells of a certificate that has ended; mail, Discord and Dooray are red then.
+/// A reminder counts its days again when it is sent. An event without a count (a failed renewal, a
+/// wait for DNS) has ended by the certificate's date.
+pub(crate) fn has_ended(event: &NotificationEvent) -> bool {
+    let data = data_of(event);
+    match data.get("daysLeft").and_then(Value::as_f64) {
+        Some(days) => days <= 0.0,
+        None => non_empty_string(data, "expiresAt")
+            .and_then(|end| chrono::DateTime::parse_from_rfc3339(end).ok())
+            .is_some_and(|end| end.timestamp_millis() <= event.occurred_at_ms),
+    }
+}
+
+/// The days left as text. The count reaches 0 only when the certificate has ended; then nothing is counted.
+fn days_left(data: &Map<String, Value>) -> Option<String> {
+    let Some(Value::Number(days)) = data.get("daysLeft") else { return None };
+    days.as_f64().is_some_and(|days| days > 0.0).then(|| format!("{}일", js_number(days)))
+}
+
 /// Receivers reject relative links (Discord, Dooray): only an absolute http(s) link is used.
 fn absolute_link(payload: &Value) -> Option<&str> {
     payload["link"].as_str().filter(|l| {
@@ -243,6 +266,7 @@ fn render_generic(event: &NotificationEvent, ctx: RenderContext<'_>) -> Rendered
 fn render_discord(event: &NotificationEvent, ctx: RenderContext<'_>) -> RenderedRequest {
     let payload = build_generic_payload(event, ctx);
     let color = match event.severity.as_str() {
+        _ if has_ended(event) => 0xef4444,
         "success" => 0x22c55e,
         "warning" => 0xf59e0b,
         "error" => 0xef4444,
@@ -265,8 +289,8 @@ fn render_discord(event: &NotificationEvent, ctx: RenderContext<'_>) -> Rendered
     if !domains.is_empty() {
         fields.push(serde_json::json!({"name": "도메인", "value": clip(&js_join(domains, "\n"), 1024)}));
     }
-    if let Some(Value::Number(days)) = data.get("daysLeft") {
-        fields.push(serde_json::json!({"name": "남은 기간", "value": format!("{}일", js_number(days)), "inline": true}));
+    if let Some(days) = days_left(data) {
+        fields.push(serde_json::json!({"name": "남은 기간", "value": days, "inline": true}));
     }
     if let Some(expires) = non_empty_string(data, "expiresAt") {
         fields.push(serde_json::json!({"name": "만료", "value": expires, "inline": true}));
@@ -287,6 +311,7 @@ fn render_dooray(event: &NotificationEvent, ctx: RenderContext<'_>) -> RenderedR
     const TEXT_MAX: usize = 4000;
     let payload = build_generic_payload(event, ctx);
     let color = match event.severity.as_str() {
+        _ if has_ended(event) => "red",
         "success" => "green",
         "warning" => "orange",
         "error" => "red",
@@ -303,10 +328,7 @@ fn render_dooray(event: &NotificationEvent, ctx: RenderContext<'_>) -> RenderedR
     let domains = domains_of(data);
     let detail: Vec<String> = [
         (!domains.is_empty()).then(|| format!("도메인: {}", js_join(domains, ", "))),
-        match data.get("daysLeft") {
-            Some(Value::Number(days)) => Some(format!("남은 기간: {}일", js_number(days))),
-            _ => None,
-        },
+        days_left(data).map(|days| format!("남은 기간: {days}")),
         non_empty_string(data, "expiresAt").map(|e| format!("만료: {e}")),
         (data.get("staging") == Some(&Value::Bool(true))).then(|| "구분: STAGING (테스트 발급)".to_owned()),
     ]
@@ -420,21 +442,21 @@ pub fn parse_header_lines(text: &str) -> Result<Vec<(String, String)>, String> {
         let name = crate::crypto::js_trim(&raw[..at]);
         let value = crate::crypto::js_trim(&raw[at + 1..]);
         if !is_token(name) {
-            return Err(format!("{n}번째 줄: 헤더 이름 \"{name}\" 에 쓸 수 없는 문자가 있습니다."));
+            return Err(format!("{n}번째 줄: 헤더 이름 \"{name}\"에 쓸 수 없는 문자가 있습니다."));
         }
         let lower = name.to_ascii_lowercase();
         if RESERVED_HEADERS.contains(&lower.as_str()) {
-            return Err(format!("{n}번째 줄: \"{name}\" 은(는) 직접 지정할 수 없는 헤더입니다."));
+            return Err(format!("{n}번째 줄: \"{name}\" 헤더는 직접 지정할 수 없습니다."));
         }
         if headers.iter().any(|(existing, _)| existing.eq_ignore_ascii_case(name)) {
             return Err(format!("{n}번째 줄: \"{name}\" 헤더가 중복됐습니다."));
         }
         if value.is_empty() {
-            return Err(format!("{n}번째 줄: \"{name}\" 의 값이 비어 있습니다."));
+            return Err(format!("{n}번째 줄: \"{name}\"의 값이 비어 있습니다."));
         }
         // No line breaks smuggled into a header.
         if value.chars().any(|c| c < '\u{20}' || c == '\u{7f}') {
-            return Err(format!("{n}번째 줄: \"{name}\" 의 값에 제어문자가 있습니다."));
+            return Err(format!("{n}번째 줄: \"{name}\"의 값에 제어문자가 있습니다."));
         }
         headers.push((name.to_owned(), value.to_owned()));
     }
@@ -448,11 +470,11 @@ pub fn describe_headers(headers: &[(String, String)]) -> Vec<String> {
 
 /// WHATWG URL, http/https only.
 pub fn parse_webhook_url(raw: &str) -> Result<url::Url, String> {
-    let url = url::Url::parse(raw).map_err(|_| "URL 형식이 올바르지 않습니다.".to_owned())?;
+    let url = url::Url::parse(raw).map_err(|_| "Webhook 주소의 형식이 올바르지 않습니다.".to_owned())?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err("http:// 또는 https:// 주소만 사용할 수 있습니다.".to_owned());
     }
-    crate::outbound::validate_url(&url).map_err(|_| "URL 형식이 올바르지 않습니다.".to_owned())?;
+    crate::outbound::validate_url(&url).map_err(|_| "Webhook 주소의 형식이 올바르지 않습니다.".to_owned())?;
     Ok(url)
 }
 
@@ -464,10 +486,84 @@ pub fn mask_webhook_url(raw: &str) -> String {
 }
 
 #[cfg(test)]
+mod header_line_tests {
+    #[test]
+    fn each_refused_header_line_says_which_line_and_why() {
+        for (text, message) in [
+            ("no colon", "1번째 줄: \"이름: 값\" 형식이어야 합니다."),
+            ("X A: 1", "1번째 줄: 헤더 이름 \"X A\"에 쓸 수 없는 문자가 있습니다."),
+            ("# note\nHost: x", "2번째 줄: \"Host\" 헤더는 직접 지정할 수 없습니다."),
+            ("X-A: 1\nx-a: 2", "2번째 줄: \"x-a\" 헤더가 중복됐습니다."),
+            ("X-A: 1\n\nX-B:", "3번째 줄: \"X-B\"의 값이 비어 있습니다."),
+            ("X-A: a\u{1}b", "1번째 줄: \"X-A\"의 값에 제어문자가 있습니다."),
+        ] {
+            assert_eq!(super::parse_header_lines(text).unwrap_err(), message, "{text:?}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod upgrade_event_tests {
     #[test] fn g22_upgrade_events_are_known_and_labelled() {
         for (kind,title) in [("system.db_upgrade_backup_kept","PG15 백업을 보관하고 있습니다"),("system.db_upgrade_activation_failed","업그레이드 후 서비스 시작에 실패했습니다")] {
             assert!(super::is_known_event_type(kind));assert!(super::event_label(kind).contains(title));
+        }
+    }
+}
+
+#[cfg(test)]
+mod end_of_certificate_tests {
+    use super::*;
+
+    /// `packages/presentation/src/webhook/events.test.ts` checks the same for the preview.
+    #[test]
+    fn after_the_end_discord_and_dooray_count_no_days() {
+        let sent = |days: i64, format| {
+            let mut event = sample_event(0);
+            event.data.as_mut().unwrap().insert("daysLeft".into(), days.into());
+            serde_json::from_str::<Value>(&render_request(format, None, &event, RenderContext::default()).unwrap().body).unwrap()
+        };
+        for days in [1, 0, -3] {
+            let body = sent(days, WebhookFormat::Discord);
+            assert_eq!(body["embeds"][0]["color"], if days > 0 { 0xf59e0b } else { 0xef4444 }, "{days}");
+            let names: Vec<&str> = body["embeds"][0]["fields"].as_array().unwrap().iter().filter_map(|f| f["name"].as_str()).collect();
+            assert_eq!(names, if days > 0 { vec!["도메인", "남은 기간", "만료"] } else { vec!["도메인", "만료"] }, "{days}");
+            let body = sent(days, WebhookFormat::Dooray);
+            assert_eq!(body["attachments"][0]["color"], if days > 0 { "orange" } else { "red" }, "{days}");
+            let text = body["attachments"][0]["text"].as_str().unwrap();
+            assert_eq!((text.contains("남은 기간: 1일\n"), text.contains("\n만료: ")), (days > 0, true), "{days}");
+            assert_eq!(text.contains("남은 기간"), days > 0, "{days}");
+            // The receiver of the raw data still gets the number.
+            let raw = sent(days, WebhookFormat::Generic);
+            assert_eq!((&raw["data"]["daysLeft"], &raw["severity"]), (&days.into(), &"warning".into()));
+        }
+    }
+
+    #[test]
+    fn after_the_end_discord_and_dooray_are_red_by_the_date_and_the_severity_stays() {
+        const END: i64 = 1_800_000_000_000;
+        for (kind, severity, discord, dooray) in [
+            ("cert.renew_failed", "warning", 0xf59e0b, "orange"),
+            // A new issue of a certificate that has ended keeps the date of the old one.
+            ("cert.failed", "error", 0xef4444, "red"),
+            ("cert.dns_awaiting", "info", 0x3b82f6, "blue"),
+        ] {
+            for (at, ended) in [(END - 1, false), (END, true), (END + 86_400_000, true)] {
+                let mut event = sample_event(at);
+                event.event = kind.into();
+                event.severity = severity.into();
+                let data = event.data.as_mut().unwrap();
+                data.remove("daysLeft");
+                data.insert("expiresAt".into(), iso(END).into());
+                let sent = |format, template| {
+                    serde_json::from_str::<Value>(&render_request(format, template, &event, RenderContext::default()).unwrap().body).unwrap()
+                };
+                assert_eq!(sent(WebhookFormat::Discord, None)["embeds"][0]["color"], if ended { 0xef4444 } else { discord }, "{kind} {ended}");
+                assert_eq!(sent(WebhookFormat::Dooray, None)["attachments"][0]["color"], if ended { "red" } else { dooray }, "{kind} {ended}");
+                // Receivers of the raw data are told the same as before.
+                assert_eq!(sent(WebhookFormat::Generic, None)["severity"], severity, "{kind} {ended}");
+                assert_eq!(sent(WebhookFormat::Custom, Some(r#"{"s":"{{severity}}"}"#))["s"], severity, "{kind} {ended}");
+            }
         }
     }
 }

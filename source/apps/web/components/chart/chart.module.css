@@ -7,11 +7,22 @@
   width: 100%;
 }
 
+/* Title at the left, legend at the right end of the same row. */
+.head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
 .legend {
+  grid-column: 2;
+  align-self: center;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--sp-1) var(--sp-4);
-  margin: 0 0 var(--sp-3);
+  margin: 0;
   padding: 0;
   list-style: none;
   font-size: var(--fs-xs);
@@ -23,6 +34,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+  /* A long host name wraps inside its item instead of running over the title. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   /* 계열색은 표식에만 쓴다. 글자는 텍스트 토큰을 입는다. */
   color: var(--text-2);
 }
@@ -40,6 +54,8 @@
 .plot {
   display: block;
   width: 100%;
+  /* The label of a very small rate (「0.00005」) is wider than the axis column and runs into the margin. */
+  overflow: visible;
   cursor: crosshair;
   touch-action: pan-y;
 }

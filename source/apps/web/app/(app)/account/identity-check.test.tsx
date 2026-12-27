@@ -42,7 +42,7 @@ const forms = [
   },
   {
     action: "account.enableTwoFactor",
-    verb: "활성화",
+    verb: "설정",
     node: (hasPassword: boolean) => <TwoFactorEnroll hasPassword={hasPassword} secret="fixture" qrDataUrl="data:image/png;base64," />,
   },
 ] as const;
@@ -83,6 +83,20 @@ it.each(forms)("$action keeps the password error at the field and in the linked 
   expect(html).toMatch(/role="alert"[^]*<button[^>]*>현재 비밀번호가 올바르지 않습니다\./);
   expect(html).toMatch(/본인 확인[^]*오류 1[^]*aria-invalid="true"[^]*현재 비밀번호가 올바르지 않습니다\./);
   expect(html.match(/오류 1/g)).toHaveLength(1);
+});
+
+it("marks a wrong enrolment code on its own card and lists it before the password", () => {
+  const code = "코드가 올바르지 않습니다. 인증 앱의 6자리 코드를 다시 입력하세요.";
+  mocks.state = {
+    ok: false,
+    error: "입력값이 올바르지 않습니다.",
+    fieldErrors: { currentPassword: "현재 비밀번호를 입력하세요.", code },
+  };
+  const html = renderToStaticMarkup(<TwoFactorEnroll hasPassword secret="fixture" qrDataUrl="data:image/png;base64," />);
+  expect(html.split(code)).toHaveLength(3);
+  expect(html.indexOf(code)).toBeLessThan(html.indexOf("현재 비밀번호를 입력하세요."));
+  expect(html).toMatch(/2 · 코드 확인[^]*오류 1[^]*본인 확인[^]*오류 1/);
+  expect(html.match(/<input[^>]*name="code"[^>]*>/)?.[0]).toContain('aria-invalid="true"');
 });
 
 it.each(forms)("$action shows message-only refusals immediately before the submit bar", ({ node, verb }) => {

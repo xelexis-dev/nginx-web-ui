@@ -52,6 +52,7 @@ const scenes = {
   "enroll-passwordless": ["/account/2fa", "2단계 인증"],
   "linked-logins": ["/account/linked-logins", "연결된 로그인"],
   "linked-after": ["/account/linked-logins", "연결된 로그인"],
+  "linked-removed": ["/account/linked-logins", "연결된 로그인"],
   "link-new": ["/account/linked-logins/new", "로그인 연결"],
   "link-passwordless": ["/account/linked-logins/new", "로그인 연결"],
   verify: ["/account/2fa", "2단계 인증 확인"],
@@ -161,10 +162,10 @@ function AccountPage({ kind }: { kind: Kind }) {
       <ChangePasswordForm />
     ) : kind === "enroll" || kind === "enroll-passwordless" ? (
       <TwoFactorEnroll hasPassword={kind === "enroll"} secret="FIXTURE-NOT-A-REAL-SECRET" qrDataUrl={qr} />
-    ) : kind === "linked-logins" || kind === "linked-after" ? (
+    ) : kind === "linked-logins" || kind === "linked-after" || kind === "linked-removed" ? (
       <>
         {kind === "linked-after" && <Banner tone="success" title="외부 로그인을 연결했습니다." />}
-        <LinkedLogins hasPassword rows={[
+        <LinkedLogins hasPassword unlinkedId={kind === "linked-removed" ? "google" : undefined} rows={[
           { providerId: "github", name: "GitHub", linkedAt },
           ...providerOptions.map(({ label, value }) => ({
             providerId: value, name: label, linkedAt: kind === "linked-after" ? linkedAt : null,
@@ -190,10 +191,11 @@ function AccountPage({ kind }: { kind: Kind }) {
       />
     ) : kind === "backup-codes" ? (
       <BackupCodesCard
-        codes={["abcd1234", "efgh5678", "ijkl9012", "mnop3456"]}
+        codes={["aaaaa-00001", "bbbbb-00002", "ccccc-00003", "ddddd-00004", "eeeee-00005", "fffff-00006", "0a1b2-c3d4e", "9f8e7-d6c5b"]}
       />
     ) : (
       <AccountPasskeys
+        role="admin"
         data={{
           ...data,
           hasPassword: kind !== "passkey-oauth",
@@ -232,7 +234,7 @@ const meta = {
       <ProductFrame
         path={scenes[context.args.kind][0]}
         label={scenes[context.args.kind][1]}
-        role="admin"
+        role={context.args.kind === "oauth" ? "editor" : "admin"}
         storyId={context.id}
         viewport={undefined}
       >
@@ -249,6 +251,8 @@ export const Password: Story = { args: { kind: "password" } };
 export const Enroll: Story = { args: { kind: "enroll" } };
 export const LinkedLoginRows: Story = { args: { kind: "linked-logins" } };
 export const LinkedLoginResult: Story = { args: { kind: "linked-after" } };
+export const UnlinkedLoginResult: Story = { args: { kind: "linked-removed" } };
+export const UnlinkedLoginResultDark: Story = { args: { kind: "linked-removed" }, globals: { theme: "dark" } };
 export const LinkLogin: Story = { args: { kind: "link-new" } };
 export const LinkLoginPasswordless: Story = { args: { kind: "link-passwordless" } };
 
@@ -276,10 +280,10 @@ function accountProofFailure(kind: "link-new" | "link-passwordless" | "enroll-pa
         } else {
           const provider = canvas.getByLabelText("공급자");
           await userEvent.click(provider);
-          within(canvas.getByRole("option", { name: "Keycloak" })).getByRole("button").click();
+          await userEvent.click(canvas.getByRole("option", { name: "Keycloak" }));
           await waitFor(() => expect(provider).toHaveTextContent("Keycloak"));
         }
-        await userEvent.click(canvas.getByRole("button", { name: enrolling ? "2단계 인증 활성화" : "연결" }));
+        await userEvent.click(canvas.getByRole("button", { name: enrolling ? "2단계 인증 설정" : "연결" }));
         await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
         if (password) await expect(password).toHaveValue("");
         if (enrolling) await expect(canvas.getByLabelText("인증 앱의 6자리 코드")).toHaveValue("123456");

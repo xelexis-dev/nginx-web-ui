@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import Link from "next/link";
 import { PROXY_TABS } from "@/app/(app)/nav-links";
 import { PageHeader, SectionNav } from "@repo/ui";
@@ -31,6 +32,10 @@ interface NodeUpstreamRow {
 
 interface NodeUpstreamsResponse {
   upstreams: NodeUpstreamRow[];
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy/upstreams", "Upstream", props);
 }
 
 export default async function NodeUpstreamsPage({

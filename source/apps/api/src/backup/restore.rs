@@ -313,6 +313,12 @@ mod tests {
             INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,payload_enc,actor,certificate_name)
                 VALUES ('active','live','http','initial','queued','','{}','Live'),
                        ('cleanup','gone','dns_auto','renew','cleanup','','{}','Gone');
+            INSERT INTO notifications(id,type,severity,title,delivery_planned_at) VALUES
+                ('mixed','cert.issued','success','Mixed',NULL), ('held','cert.issued','success','Held',now());
+            INSERT INTO notification_deliveries(id,notification_id,channel,target_id,destination_generation,status)
+                VALUES ('current','mixed','mail','a',1,'pending'),
+                       ('old','mixed','mail','a',0,'held_pending'),
+                       ('held','held','webhook','a',0,'held_failed');
             INSERT INTO backup_operation_proofs(id,session_digest,operation_digest,expires_at,challenge,proved_at)
             VALUES ('00000000-0000-0000-0000-000000000001','fixture','fixture',now()+interval '5 minutes',decode('aa','hex'),NULL),
                    ('00000000-0000-0000-0000-000000000002','fixture','fixture',now()+interval '5 minutes',NULL,now())"#).await.unwrap();
@@ -340,6 +346,12 @@ mod tests {
             assert!(row.get::<_, Option<String>>(2).is_none());
             assert!(!row.get::<_, bool>(3));
             let record: Value = row.get(4);
+            assert_eq!(record["closedNotificationCount"], json!(1));
+            let deliveries = tx.query(
+                "SELECT status,destination_generation FROM notification_deliveries ORDER BY id", &[],
+            ).await.unwrap();
+            let results = deliveries.iter().map(|row| (row.get::<_, &str>(0), row.get::<_, i64>(1))).collect::<Vec<_>>();
+            assert_eq!(results, [("cancelled", 1), ("held_failed", 0), ("held_pending", 0)]);
             assert_eq!(record["previousSchedule"], json!({"enabled":true,"localTime":"07:13","keepScheduled":11}));
             let holds = crate::certificates::restore_holds::list(&tx, None).await.unwrap();
             assert_eq!(holds.len(), 3);
@@ -348,6 +360,44 @@ mod tests {
             assert_eq!(refusal.as_db_error().unwrap().constraint(), Some("backup_restore_schedule_confirmation"));
             tx.rollback().await.unwrap();
         }
+    }
+
+    /// Only a renewal has a step of its own while the CA checks its TXT. A first issue keeps its status.
+    #[tokio::test]
+    #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+    async fn a_submitted_renewal_order_is_held_as_verifying() {
+        let mut db = super::super::auth_support::test_db().await;
+        let secrets = &db.state.secrets;
+        let tx = db.client.transaction().await.unwrap();
+        tx.batch_execute(r#"INSERT INTO certificates(id,domains,status,source,challenge_type,dns_order) VALUES
+            ('first-sent','["a.example.test"]','issuing','acme','dns-01','{"records":[],"submittedAt":"2026-12-24T01:00:00Z"}'),
+            ('first-waiting','["b.example.test"]','awaiting-dns','acme','dns-01','{"records":[]}'),
+            ('held-before','["c.example.test"]','issued','acme','dns-01','{"records":[],"submittedAt":"2026-12-24T01:00:00Z"}'),
+            ('renewal-null','["d.example.test"]','issued','acme','dns-01','{"records":[],"submittedAt":null}'),
+            ('renewal-sent','["e.example.test"]','issued','acme','dns-01','{"records":[],"submittedAt":"2026-12-24T01:00:00Z"}'),
+            ('renewal-waiting','["f.example.test"]','issued','acme','dns-01','{"records":[]}'),
+                ('uploaded','["g.example.test"]','issued','manual','http-01',NULL);
+            INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,payload_enc,actor,certificate_name)
+                VALUES ('job','renewal-sent','dns_complete','renew','active','','{}','e.example.test');
+            INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,payload_enc,actor,certificate_name,deploy_pending)
+                VALUES ('replacement','uploaded','http','renew','cleanup','','{}','g.example.test',true);
+            INSERT INTO certificate_restore_holds(id,certificate_id,display_name,kind,step,txt_names) VALUES
+                ('00000000-0000-0000-0000-000000000001','held-before','c.example.test','manual_dns','issued','[]')"#).await.unwrap();
+        assert_eq!(crate::certificates::restore_holds::capture(&tx, secrets).await.unwrap(), 6);
+        let holds = tx.query("SELECT certificate_id,kind,step FROM certificate_restore_holds ORDER BY 1,2", &[]).await.unwrap();
+        let holds = holds.iter().map(|row| (row.get::<_, &str>(0), row.get::<_, &str>(1), row.get::<_, &str>(2))).collect::<Vec<_>>();
+        assert_eq!(holds, [
+            ("first-sent", "manual_dns", "issuing"),
+            ("first-waiting", "manual_dns", "awaiting-dns"),
+            ("held-before", "manual_dns", "issued"),
+            ("renewal-null", "manual_dns", "issued"),
+            ("renewal-sent", "dns_complete", "active"),
+            ("renewal-sent", "manual_dns", "verifying"),
+            ("renewal-waiting", "manual_dns", "issued"),
+        ]);
+        // A replaced certificate has no hold: nginx gets the restored file without a question.
+        let due: bool = tx.query_one("SELECT state='cleanup' AND deploy_pending AND NOT cancel_requested FROM certificate_jobs WHERE id='replacement'", &[]).await.unwrap().get(0);
+        assert!(due);
     }
 
     #[tokio::test]

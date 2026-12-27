@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { ImportForm } from "@/components/certificates/import-form";
@@ -28,6 +29,10 @@ import { authorizeNodePage } from "@/lib/node-page";
 // 있고 로컬에 남는 형제 화면들이 같은 클래스를 쓴다 — 옮길 수 없다). 노드
 // 수정 화면(`[cid]/edit/page.tsx`)이 같은 판정을 이미 했다.
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/certificates/import", "인증서 가져오기", props);
+}
 
 export default async function ImportNodeCertificatePage({
   params,

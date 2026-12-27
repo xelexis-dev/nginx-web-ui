@@ -359,8 +359,29 @@ fn remote_failure(result: NodeResult, base: &str) -> Value {
         json!({"ok":false,"error":"노드가 예상치 못한 응답을 보냈습니다."})
     }
 }
-async fn revoke(state: &AppState, target: &NodeTarget, timeout: std::time::Duration) -> bool {
-    state
+/// What the node answered when the gateway asked it to revoke the token.
+enum Revocation {
+    /// The node says that it revoked the token.
+    Confirmed,
+    /// The node refused the token. It normally cut the connection first, but it answers the same while
+    /// the issuer of the token is no active admin there, so this is no proof of a revocation.
+    Refused,
+    /// No answer of the node itself. The token may still be live there.
+    Unknown,
+}
+impl Revocation {
+    /// `unauthorized` is the only code a node sends with 401. Any other body can come from a proxy in
+    /// front of it, and a stored token that cannot be opened fails before the request, without a code.
+    fn of(result: &NodeResult) -> Self {
+        match result {
+            NodeResult::Success { value, .. } if value["revoked"] == true => Self::Confirmed,
+            NodeResult::Failure { kind: FailureKind::Unauthorized, code: Some(code), .. } if code == "unauthorized" => Self::Refused,
+            _ => Self::Unknown,
+        }
+    }
+}
+async fn revoke(state: &AppState, target: &NodeTarget, timeout: std::time::Duration) -> Revocation {
+    let result = state
         .node_http
         .call(
             &state.secrets,
@@ -370,8 +391,8 @@ async fn revoke(state: &AppState, target: &NodeTarget, timeout: std::time::Durat
             None,
             timeout,
         )
-        .await
-        .is_ok()
+        .await;
+    Revocation::of(&result)
 }
 
 pub async fn pair_node(
@@ -406,7 +427,7 @@ pub async fn pair_node(
     // Everything after issuance compensates by revoking when registration fails, including races.
     let result=async {
         let own=ensure_instance_id(state).await?;
-        let instance=value["instanceId"].as_str().filter(|v|!v.is_empty()).ok_or_else(||ApiError::new(axum::http::StatusCode::BAD_REQUEST,"invalid_node","이 노드가 자기 id 를 알려주지 않습니다 — 노드를 재시작하거나 업그레이드하세요."))?;
+        let instance=value["instanceId"].as_str().filter(|v|!v.is_empty()).ok_or_else(||ApiError::new(axum::http::StatusCode::BAD_REQUEST,"invalid_node","이 노드가 자기 ID를 알려 주지 않습니다. 노드를 다시 시작하거나 업데이트하세요."))?;
         if instance==own{return Err(ApiError::new(axum::http::StatusCode::BAD_REQUEST,"self_node","자기 자신은 노드로 등록할 수 없습니다."));}
         let role=value["role"].as_str().and_then(parse_role).ok_or_else(||ApiError::new(axum::http::StatusCode::BAD_GATEWAY,"invalid_node","노드가 예상치 못한 응답을 보냈습니다."))?;
         let mut client=state.db.get().await.map_err(|_|db_unavailable())?;
@@ -462,8 +483,14 @@ pub async fn update_node(
 pub async fn unpair_node(state: &AppState, id: &str, actor: &Actor) -> Result<bool, ApiError> {
     let mut access = load_access(state, id, Role::Admin).await?;
     let started = std::time::Instant::now();
-    let revoked = prepare_access(state, &mut access, true).await.is_ok()
-        && revoke(state, &access.target, DEFAULT_TIMEOUT.saturating_sub(started.elapsed())).await;
+    let revocation = match prepare_access(state, &mut access, true).await {
+        Ok(()) => revoke(state, &access.target, DEFAULT_TIMEOUT.saturating_sub(started.elapsed())).await,
+        Err(failure) => Revocation::of(&failure),
+    };
+    let mut detail = json!({"baseUrl":access.node.base_url,"remoteRevoked":matches!(revocation, Revocation::Confirmed)});
+    if matches!(revocation, Revocation::Refused) {
+        detail["remoteError"] = json!("unauthorized");
+    }
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
     let tx = client.transaction().await.map_err(|_| db_unavailable())?;
     tx.execute("DELETE FROM nodes WHERE id=$1", &[&id])
@@ -471,17 +498,12 @@ pub async fn unpair_node(state: &AppState, id: &str, actor: &Actor) -> Result<bo
         .map_err(|_| db_unavailable())?;
     audit::write(
         &*tx,
-        &audit_entry(
-            &access.node,
-            "unpair",
-            actor,
-            json!({"baseUrl":access.node.base_url,"remoteRevoked":revoked}),
-        ),
+        &audit_entry(&access.node, "unpair", actor, detail),
     )
     .await
     .map_err(|_| db_unavailable())?;
     tx.commit().await.map_err(|_| db_unavailable())?;
-    Ok(!revoked)
+    Ok(matches!(revocation, Revocation::Unknown))
 }
 pub async fn refresh_statuses(state: &AppState) -> Result<(), ApiError> {
     let nodes = list(state).await?;

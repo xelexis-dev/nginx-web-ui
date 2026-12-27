@@ -43,13 +43,13 @@ pub(super) async fn before_start_for_guard(config:&crate::config::RuntimeConfig,
 }
 pub(super) async fn before_start_with_parent(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,parent:Option<u32>)->Result<()> {
     super::confirmation::ensure_no_pending_start(config,parent).await?;
-    reconcile(config,store,false,parent).await
+    reconcile(config,store,false,parent,false).await
 }
 /// Caller holds store+file locks. Running recovery uses the same plans and fixed-target writer.
 pub(super) async fn after_start(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore)->Result<()> {
-    reconcile(config,store,true,None).await
+    reconcile(config,store,true,None,false).await
 }
-async fn reconcile(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,running:bool,guard_parent:Option<u32>)->Result<()> {
+async fn reconcile(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,running:bool,guard_parent:Option<u32>,superseding_boot:bool)->Result<()> {
     use super::journal::{self,Phase};
     super::poison::check(store)?;
     let records=journal::operations(store)?;
@@ -86,7 +86,7 @@ async fn reconcile(config:&crate::config::RuntimeConfig,store:&super::store::Pub
                     if running {
                         if operation.restore_target.is_none() {operation.begin_restore(store,&target,"publisher restart before confirmed completion")?;}
                         finish_restore(config,store,operation,std::time::Instant::now()+crate::publisher::confirmation::RESTORE_RESERVE).await?;
-                    } else {restore_validated(config,store,operation,&target,std::time::Instant::now()+std::time::Duration::from_secs(30)).await?;}
+                    } else {restore_target(config,store,operation,&target,std::time::Instant::now()+std::time::Duration::from_secs(30),superseding_boot).await?;}
                     Ok::<_,anyhow::Error>(())
                 }.await;
                 attempt.with_context(||format!("restore-incomplete: {target}"))?;
@@ -97,10 +97,12 @@ async fn reconcile(config:&crate::config::RuntimeConfig,store:&super::store::Pub
                     if operation.phase==Phase::C {operation.advance(store,Phase::CommitUnknown)?;} else {operation.save(store)?;}
                     crate::publisher::confirmation::begin_uncertain(config).await?;
                     store.write_recovery(config,operation).await?;
-                    super::command::validate_includes(store.clone(),config.nginx_bin.clone(),None,std::time::Duration::from_secs(30)).await.map_err(|error|anyhow::anyhow!("{}: {}",error.code,error.detail.as_deref().unwrap_or(error.message)))?;
+                    if !superseding_boot {
+                        super::command::validate_includes(store.clone(),config.nginx_bin.clone(),None,std::time::Duration::from_secs(30)).await.map_err(|error|anyhow::anyhow!("{}: {}",error.code,error.detail.as_deref().unwrap_or(error.message)))?;
+                    }
                     store.select(&target)?;
                     operation.result=Some(serde_json::to_value(super::protocol::OpResult::Ok {
-                        apply:Some(crate::control::model::ApplyResult{ok:false,output:"설정 DB 커밋 결과를 확인할 수 없어 새 설정을 유지했습니다. 설정을 확인하세요.".into(),rolled_back_to:None}),
+                        apply:Some(crate::control::model::ApplyResult{ok:false,output:"설정 DB 커밋 결과를 확인할 수 없어 새 설정을 유지했습니다. 설정을 확인하세요.".into(),rolled_back_to:None,not_started:None}),
                         skipped:Vec::new(),uncertain:true,phase:"commit-unknown".into(),
                     })?);
                     if running {operation.advance(store,Phase::Done)?;}else{operation.save(store)?;}
@@ -111,7 +113,9 @@ async fn reconcile(config:&crate::config::RuntimeConfig,store:&super::store::Pub
             Action::Finish{payload,..}=>{
                 let attempt=async {
                     store.write_recovery(config,operation).await?;
-                    super::command::validate_includes(store.clone(),config.nginx_bin.clone(),None,std::time::Duration::from_secs(30)).await.map_err(|error|anyhow::anyhow!("{}: {}",error.code,error.detail.as_deref().unwrap_or(error.message)))?;
+                    if !superseding_boot {
+                        super::command::validate_includes(store.clone(),config.nginx_bin.clone(),None,std::time::Duration::from_secs(30)).await.map_err(|error|anyhow::anyhow!("{}: {}",error.code,error.detail.as_deref().unwrap_or(error.message)))?;
+                    }
                     store.select(&payload)?;
                     // Completion never borrows a boot adoption to clear a non-boot marker.
                     operation.uncertain=crate::publisher::confirmation::uncertain(config).await||operation.commit_unknown;
@@ -129,14 +133,17 @@ async fn reconcile(config:&crate::config::RuntimeConfig,store:&super::store::Pub
 }
 
 /// Caller holds store+file locks; the persisted target is fixed before any live write.
-async fn restore_validated(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,operation:&mut Operation,target:&str,validate_until:std::time::Instant)->Result<()> {
+async fn restore_target(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,operation:&mut Operation,target:&str,validate_until:std::time::Instant,superseding_boot:bool)->Result<()> {
     if operation.restore_target.is_none() {operation.begin_restore(store,target,"publisher restart before confirmed completion")?;}
+    anyhow::ensure!(std::time::Instant::now() < validate_until, "Restore validation deadline exceeded");
     operation.restart_restore_write(store)?;
     let written=store.write_recovery(config,operation).await?;
     anyhow::ensure!(written==target,"Recovery target changed");
-    super::command::validate_includes(store.clone(),config.nginx_bin.clone(),None,validate_until.checked_duration_since(std::time::Instant::now()).context("Restore validation deadline exceeded")?).await
-        .map_err(|error|anyhow::anyhow!("{}: {}",error.code,error.detail.as_deref().unwrap_or(error.message)))?;
-    operation.advance(store,Phase::RestoreValidated)?;
+    if !superseding_boot {
+        super::command::validate_includes_until(store.clone(),config.nginx_bin.clone(),None,validate_until,&[]).await
+            .map_err(|error|anyhow::anyhow!("{}: {}",error.code,error.detail.as_deref().unwrap_or(error.message)))?;
+        operation.advance(store,Phase::RestoreValidated)?;
+    }
     store.select(target)?;
     Ok(())
 }
@@ -145,12 +152,13 @@ async fn restore_validated(config:&crate::config::RuntimeConfig,store:&super::st
 pub(super) async fn finish_restore(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,operation:&mut Operation,deadline:std::time::Instant)->Result<()> {
     let validate_until=deadline.min(std::time::Instant::now()+std::time::Duration::from_secs(30));
     let target=operation.restore_target.clone().context("restore_incomplete: restore target missing")?;
-    restore_validated(config,store,operation,&target,validate_until).await.with_context(||format!("restore_incomplete: {target}"))?;
+    restore_target(config,store,operation,&target,validate_until,false).await.with_context(||format!("restore_incomplete: {target}"))?;
+    anyhow::ensure!(std::time::Instant::now() < validate_until, "Restore validation deadline exceeded");
     let first=uuid::Uuid::new_v4().to_string();
     crate::publisher::confirmation::publish(config,&first).await?;
-    super::command::execute(store.clone(),config.nginx_bin.clone(),vec!["-t".into()],validate_until.checked_duration_since(std::time::Instant::now()).context("Restore validation deadline exceeded")?).await?;
+    super::command::execute_until(store.clone(),config.nginx_bin.clone(),vec!["-t".into()],validate_until).await?;
     let witness=crate::publisher::confirmation::Witness::from_config(config)?;
-    witness.confirm_with(config,&first,deadline.min(std::time::Instant::now()+std::time::Duration::from_secs(15)),store,|phase|operation.advance(store,if phase==0 {Phase::R1}else{Phase::R2})).await?;
+    witness.confirm_with(config,&first,deadline.min(std::time::Instant::now()+super::confirmation::PAIR_ALLOWANCE),store,|phase|operation.advance(store,if phase==0 {Phase::R1}else{Phase::R2})).await?;
     operation.advance(store,Phase::Restored)?;
     if !operation.commit_unknown && !operation.previous_uncertain {
         crate::publisher::confirmation::clear_uncertain(config).await?;
@@ -168,12 +176,13 @@ pub(super) async fn finish_restore(config:&crate::config::RuntimeConfig,store:&s
     Ok(())
 }
 
-/// Caller holds store+file locks. The frozen no-running-nginx reconciliation is shared with guard.
+/// Caller holds store+file locks. Boot publication validates the replacement before releasing nginx.
 pub(super) async fn supersede_for_boot(config:&crate::config::RuntimeConfig,store:&super::store::PublisherStore,id:&str)->Result<()> {
     super::store::uuid(id)?;
-    before_start(config,store).await?;
+    super::confirmation::ensure_no_pending_start(config,None).await?;
+    reconcile(config,store,false,None,true).await?;
     for mut operation in super::journal::operations(store)?.into_iter().filter(|operation|!operation.terminal()) {
-        anyhow::ensure!(matches!(operation.phase,Phase::RestoreValidated|Phase::R1|Phase::R2|Phase::CommitUnknown),"restore_incomplete: operation is not ready to supersede");
+        anyhow::ensure!(matches!(operation.phase,Phase::RestoreWriting|Phase::RestoreValidated|Phase::R1|Phase::R2|Phase::CommitUnknown),"restore_incomplete: operation is not ready to supersede");
         operation.result=Some(serde_json::to_value(super::protocol::OpResult::Failed{code:"superseded".into(),output:format!("부팅 설정 세대 {id}로 대체됐습니다.")})?);
         operation.advance(store,Phase::Superseded{by:uuid::Uuid::parse_str(id)?})?;
     }

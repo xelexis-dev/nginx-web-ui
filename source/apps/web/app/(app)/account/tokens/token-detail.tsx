@@ -77,13 +77,14 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
          * 것이 아니라 아무 일도 일어나지 않는데(`revokeToken` 의 `isNull` 조건),
          * 사용자에게는 「눌렀는데 실패했다」로 보인다.
          *
-         * 판정은 `revoked` **불리언**이다. `revokedAt` 문자열("해지되지 않음")로
+         * 판정은 `revoked` **불리언**이다. `revokedAt` 문자열(없으면 "—")로
          * 되물으면 그 문구를 고치는 날 버튼이 조용히 사라지거나 되살아난다.
          */}
         {view.revoked ? null : (
           <>
             <form
-              action={formAction}
+              // Not the command: React calls this for a press from before the page was ready, and no `onSubmit`.
+              action={() => setConfirmOpen(true)}
               ref={formRef}
               onSubmit={(event) => {
                 event.preventDefault();
@@ -96,7 +97,7 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
                * (`token-actor.ts`) — 여기 hidden field 하나가 UPDATE 의 WHERE 를
                * 넓혀 남의 토큰이나 서버 토큰을 끊는 수단이 된다.
                */}
-              <Button type="submit" variant="dangerOutline" disabled={pending}>
+              <Button type="submit" variant="dangerOutline" pending={pending} pendingLabel="해지 중…">
                 토큰 해지
               </Button>
             </form>
@@ -172,10 +173,10 @@ export function TokenDetail({ view, basePath, revoke }: TokenDetailProps) {
                 </>
               ),
             },
-            { term: <>만든 날</>, value: <Time value={view.createdAt} precision="minutes" /> },
-            { term: <>마지막 사용</>, value: view.lastUsedAt ? <Time value={view.lastUsedAt} precision="minutes" /> : "사용한 적 없음" },
+            { term: <>만든 때</>, value: <Time value={view.createdAt} precision="minutes" /> },
+            { term: <>마지막 사용</>, value: view.lastUsedAt ? <Time value={view.lastUsedAt} precision="minutes" /> : "—" },
             { term: <>만료</>, value: view.expiresAt ? <Time value={view.expiresAt} precision="minutes" /> : "무기한" },
-            { term: <>해지</>, value: view.revokedAt ? <Time value={view.revokedAt} precision="minutes" /> : "해지되지 않음" },
+            { term: <>해지</>, value: view.revokedAt ? <Time value={view.revokedAt} precision="minutes" /> : "—" },
           ]}
         />
       </Surface>

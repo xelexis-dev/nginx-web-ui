@@ -1,19 +1,20 @@
 import shellStyles from "@/components/operations/operations-shell.module.css";
 import { readOperationsShellData } from "@/lib/operations-shell-data";
-import { ContextBar, StatusBadge } from "@repo/ui";
+import { ContextBar } from "@repo/ui";
 import Link from "next/link";
 import { NodeStatusBadge } from "@/components/node-error";
 import {
   OperationsSectionNav,
   OperationsShell,
 } from "@/components/operations/operations-shell";
+import { GatewayShell } from "@/components/operations/gateway-shell";
 import type { ReactNode } from "react";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { ErrorView } from "@/components/error-view";
 import ErrorBoundary from "@/components/error-boundary";
 import { ToastProvider } from "@/components/notifications/toast-provider";
 import { ApiRequestError, readSession } from "@/lib/api-client";
-import { readPageView } from "@/lib/api-page";
+import { readLayoutView } from "@/lib/api-page";
 import type { NodeView } from "@/lib/node-page";
 import { SessionActivity } from "@/components/session-activity";
 import { nodeNavCategories } from "./node-nav";
@@ -56,14 +57,18 @@ export default async function NodeLayout({
 
   // 이름은 로컬 metadata, 상태 띠는 해당 노드의 기존 RP view에서 읽는다.
   // 상태 읽기가 실패해도 페이지 자체의 상세 오류 처리는 유지한다.
-  const { node } = await readPageView<{ node: NodeView }>(
+  const view = await readLayoutView<{ node: NodeView }>(
     `/nodes/${id}/layout`,
   );
+  // A node that is gone has no frame of its own. The page's own read finds nothing either and
+  // draws ./not-found.tsx, here in the gateway's menu.
+  if (!view) return <GatewayShell session={session}>{children}</GatewayShell>;
+  const { node } = view;
 
   const shellData = await readOperationsShellData(id);
   return (
     <ToastProvider>
-      <SessionActivity />
+      <SessionActivity gate={(session.user.requires2fa && !session.user.totpEnabled) || session.user.verificationRequired} />
       <OperationsShell
         role={session.user.role}
         email={session.user.email ?? ""}
@@ -75,15 +80,8 @@ export default async function NodeLayout({
             <ContextBar
               name={node.name}
               offline={!shellData.available}
-              status={
-                shellData.available ? (
-                  <NodeStatusBadge status={node.lastStatus} />
-                ) : (
-                  <StatusBadge tone="error" size="sm">
-                    응답 없음
-                  </StatusBadge>
-                )
-              }
+              // A refusal of this very read has the word of the node list; any other failed read is 「응답 없음」.
+              status={<NodeStatusBadge status={shellData.available ? node.lastStatus : shellData.refused ?? "unreachable"} />}
               facts={shellData.available && (shellData.nodeVersion ?? node.lastVersion)
                 ? `v${shellData.nodeVersion ?? node.lastVersion}`
                 : undefined}
@@ -91,7 +89,7 @@ export default async function NodeLayout({
             />
             <div className={shellStyles.shellColumn}>
               <OperationsSectionNav
-                items={nodeNavCategories(id).flatMap((group) => group.items)}
+                items={nodeNavCategories(id, session.user.role).flatMap((group) => group.items)}
                 variant="tabs"
                 label="노드 메뉴"
               />

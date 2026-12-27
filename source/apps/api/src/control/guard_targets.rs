@@ -598,11 +598,13 @@ mod tests {
             ("server-h.conf", "location ~ ^/a/(.*)$ {\n    proxy_pass http://10.0.0.5:8080/$1?q=$arg_q;\n}\n"),
             // Strict by design: a variable right after the host counts as part of the authority.
             ("server-i.conf", "location / {\n    proxy_pass http://nwui_apix$request_uri;\n}\n"),
+            // A direct target names its scheme and host in full.
+            ("server-j.conf", "location / {\n    proxy_pass http:$arg_u;\n}\n"),
         ]);
         let refused = scan(&container().0, &conf, &BTreeMap::new(), &answers(&[]));
         assert_eq!(
             refused.conf.iter().map(String::as_str).collect::<Vec<_>>(),
-            vec!["server-a.conf", "server-b.conf", "server-c.conf", "server-e.conf", "server-f.conf", "server-g.conf", "server-i.conf"]
+            vec!["server-a.conf", "server-b.conf", "server-c.conf", "server-e.conf", "server-f.conf", "server-g.conf", "server-i.conf", "server-j.conf"]
         );
         let (mut outside, _root) = container();
         outside.in_container = false;

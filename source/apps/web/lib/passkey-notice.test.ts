@@ -88,3 +88,8 @@ describe("passkey notice matrix", () => {
     }
   }
 });
+
+it("asks a member to tell the administrator when only the administrator can fix it", () => {
+  for (const reason of ["auth_url_http", null])
+    expect(selectPasskeyNotice(reason, null, "viewer").items).toEqual(["관리자에게 이 내용을 알리세요."]);
+});

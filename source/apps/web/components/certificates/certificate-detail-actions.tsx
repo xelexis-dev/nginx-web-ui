@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState, type ReactNode } from "react";
+import { useActionState, useState } from "react";
 import { Banner, Button, ConfirmDialog, buttonClassName } from "@repo/ui";
 // 로컬·노드가 같은 액션 행을 쓰므로 §9 카드가 이 안에 있어야 한다 —
 // `components/upstreams/upstream-form.tsx` 헤더와 같은 판단.
 import { NodeErrorCard } from "@/components/node-error";
 import type { NodeActionState, NodeFormAction } from "@/lib/node-action-state";
+import { useActionQuestion } from "@/lib/use-action-question";
 import { useApiAction } from "@/lib/use-api-action";
-import { CancelIssuanceButton } from "./cancel-button";
+import { CancelIssuanceButton, useStopRefusal } from "./cancel-button";
+import { RestoreHoldActions, type HoldResult, type RestoreHold } from "./restore-hold-actions";
 // 라우트 그룹의 시트를 그대로 들여온다 — 이유는 `certificate-list.tsx` 헤더.
 import styles from "@/app/(app)/certificates/certificates.module.css";
 
@@ -16,7 +18,8 @@ const INITIAL: NodeActionState = { ok: false };
 
 export interface CertificateDetailActionsProps {
   id: string;
-  holdActions?: ReactNode;
+  /** A certificate held after a restore: its two actions stand in for the usual ones. */
+  hold?: { hold: RestoreHold; rest?: RestoreHold[]; restartLabel: string; showRelease: boolean };
   targetName?: string;
   /**
    * 중단 버튼이 `POST` 할 경로. **여기서 `id` 로 조립하지 않는다** — 노드 상세는
@@ -24,6 +27,9 @@ export interface CertificateDetailActionsProps {
    * 발급을 끊으러 간다(`CancelIssuanceButton` 문서).
    */
   cancelPath: string;
+  local?: boolean;
+  stopTarget?: string;
+  activeJob?: boolean;
   /** 「설정 수정」이 갈 곳. 로컬/노드의 이 인증서 수정 화면. */
   editHref: string;
   /**
@@ -40,10 +46,7 @@ export interface CertificateDetailActionsProps {
   linkedCount: number;
   source: "acme" | "manual";
   challengeType: "http-01" | "dns-01";
-  /** DNS-01 TXT 를 provider API 로 자동 등록하는지 — 버튼 문구가 달라진다. */
-  dnsAutomated: boolean;
-  /** DNS-01 주문이 진행 중이면 갱신을 또 시작하지 않는다(패널이 이미 떠 있다). */
-  dnsOrderInFlight: boolean;
+  renewLabel?: string;
   /** DNS-01 주문이 CA 검증 단계로 넘어간 상태 — TXT 패널이 없어 여기서 중단을 제공한다. */
   dnsVerifying: boolean;
   dnsCheckStopReason?: string | null;
@@ -69,17 +72,19 @@ export interface CertificateDetailActionsProps {
  */
 export function CertificateDetailActions({
   id,
-  holdActions,
+  hold,
   targetName,
   cancelPath,
+  local,
+  stopTarget,
+  activeJob,
   editHref,
   replaceHref,
   status,
   linkedCount,
   source,
   challengeType,
-  dnsAutomated,
-  dnsOrderInFlight,
+  renewLabel,
   dnsVerifying,
   dnsCheckStopReason,
   retryAction,
@@ -104,14 +109,39 @@ export function CertificateDetailActions({
     INITIAL,
   );
 
-  const deleteForm = useRef<HTMLFormElement>(null);
-  const approvedId = useRef<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const { form, question } = useActionQuestion(id, deleteFormAction, deletePending || linkedCount > 0);
+  // Two buttons send the same form; only the pressed one shows the wait.
+  const [skipDns, setSkipDns] = useState(false);
+  // Results of the buttons that send their own request: shown below the row while that button is there.
+  const [stopResult, setStopResult] = useState<{ key: string; tone: "info" | "error"; message: string } | null>(null);
+  const refusal = useStopRefusal();
+  const [holdResult, setHoldResult] = useState<(HoldResult & { ids: string[] }) | null>(null);
+
+  const stops: { key: string; label: string; stopTarget?: string }[] = hold || source === "manual" ? []
+    : local
+      ? stopTarget ? [{ key: stopTarget, stopTarget, label: status === "issued" ? "갱신 중단" : dnsVerifying ? "검증 중단" : "발급 중단" }] : []
+      : [
+          ...(status === "issuing" ? [{ key: "issuing", label: "발급 중단" }] : []),
+          ...(status !== "issuing" && dnsVerifying ? [{ key: "verifying", label: "검증 중단" }] : []),
+          ...(renewPending ? [{ key: "renewing", label: "갱신 중단" }] : []),
+        ];
+  // The one message about a stop. A refusal outlasts its button; anything else is about the button still there.
+  const stopKept = stopResult !== null && stops.some(({ key }) => key === stopResult.key);
+  const stopMessage = refusal?.message ? { tone: "error" as const, message: refusal.message } : stopKept ? stopResult : null;
+  // On a node the next job has a stop with the same key: what was said about this one ends with it.
+  if (stopResult && !stopKept) setStopResult(null);
 
   return (
     <div className={styles.detailActions}>
       <div className={styles.actionsRow}>
-        {holdActions ?? (source === "manual" ? (
+        {hold ? (
+          <RestoreHoldActions key={hold.hold.id} {...hold} detail
+            onResult={(result) => {
+              refusal?.tell(null);
+              // It is about all of them: after a failure it stays with the holds that are left.
+              setHoldResult({ ids: [hold.hold, ...hold.rest ?? []].map((held) => held.id), ...result });
+            }} />
+        ) : source === "manual" ? (
           replaceHref ? (
             <Link
               href={replaceHref}
@@ -122,70 +152,51 @@ export function CertificateDetailActions({
           ) : null
         ) : (
           <>
-            {status === "failed" ? (
+            {status === "failed" && !activeJob ? (
               <form action={retryFormAction} className={styles.actionsRow}>
                 <input type="hidden" name="id" value={id} />
-                <Button type="submit" pending={retryPending} pendingLabel="요청 중…">
+                <Button type="submit" pending={retryPending && !skipDns} pendingLabel="요청 중…" disabled={retryPending} onClick={() => setSkipDns(false)}>
                   다시 발급
                 </Button>
                 {dnsCheckStopReason && challengeType === "http-01" ? (
-                  <Button type="submit" name="skipDnsCheck" value="true" variant="secondary" disabled={retryPending}>
+                  <Button type="submit" name="skipDnsCheck" value="true" variant="secondary"
+                    pending={retryPending && skipDns} pendingLabel="요청 중…" disabled={retryPending} onClick={() => setSkipDns(true)}>
                     DNS 확인 없이 다시 발급
                   </Button>
                 ) : null}
               </form>
             ) : null}
-            {status === "issued" && challengeType === "http-01" ? (
+            {renewLabel && challengeType === "http-01" ? (
               <form action={renewFormAction} className={styles.actionsRow}>
                 <input type="hidden" name="id" value={id} />
-                <Button type="submit" pending={renewPending} pendingLabel="갱신 중…">
-                  지금 갱신
+                <Button type="submit" pending={renewPending && !skipDns} pendingLabel="갱신 중…" disabled={renewPending} onClick={() => setSkipDns(false)}>
+                  {renewLabel}
                 </Button>
                 {dnsCheckStopReason ? (
-                  <Button type="submit" name="skipDnsCheck" value="true" variant="secondary" disabled={renewPending}>
+                  <Button type="submit" name="skipDnsCheck" value="true" variant="secondary"
+                    pending={renewPending && skipDns} pendingLabel="갱신 중…" disabled={renewPending} onClick={() => setSkipDns(true)}>
                     DNS 확인 없이 갱신
                   </Button>
                 ) : null}
               </form>
             ) : null}
-            {status === "issued" &&
-            challengeType === "dns-01" &&
-            !dnsOrderInFlight ? (
+            {renewLabel && challengeType === "dns-01" ? (
               <form action={dnsRenewFormAction}>
                 <input type="hidden" name="id" value={id} />
                 <Button type="submit" pending={dnsRenewPending} pendingLabel="갱신 시작 중…">
-                  {dnsAutomated
-                    ? // 자동화면 사람이 TXT 를 넣을 일이 없으므로 문구에서 TXT 를 뺀다.
-                      "지금 갱신 (자동)"
-                    : "갱신 (새 TXT 발급)"}
+                  {renewLabel}
                 </Button>
               </form>
             ) : null}
-            {/* 진행 중인 작업을 끊는다. HTTP-01 발급/검증은 상태로, "지금 갱신"은
-                액션 pending으로 판단한다(갱신 중에는 status가 issued 그대로다). */}
-            {status === "issuing" ? (
-              <CancelIssuanceButton cancelPath={cancelPath} />
-            ) : null}
-            {status !== "issuing" && dnsVerifying ? (
-              <CancelIssuanceButton cancelPath={cancelPath} label="검증 중단" />
-            ) : null}
-            {renewPending ? (
-              <CancelIssuanceButton cancelPath={cancelPath} label="갱신 중단" />
-            ) : null}
+            {stops.map(({ key, ...stop }) => <CancelIssuanceButton key={key} cancelPath={cancelPath} {...stop} duringAction={key === "renewing"} onRefused={refusal?.tell}
+              onError={(message) => setStopResult(message === null ? null : { key, tone: "error", message })}
+              // Only the renewal on a node goes on after an accepted stop and says nothing of it. The other two end
+              // there with the answer, and here the status turns to 「… 중단 중」: the changed state is the answer.
+              onAccepted={key === "renewing" ? () => setStopResult({ key, tone: "info", message: "중단을 요청했습니다." }) : undefined} />)}
           </>
-        ))}
+        )}
         {/* A blocked delete is hidden; the detail's 「삭제」 fact says why (A-27). */}
-        {(!holdActions || status !== "issued") && linkedCount === 0 && <form
-          ref={deleteForm}
-          action={deleteFormAction}
-          onSubmit={(e) => {
-            if (deletePending || approvedId.current !== id) {
-              e.preventDefault();
-              if (!deletePending) setConfirmId(id);
-            }
-            approvedId.current = null;
-          }}
-        >
+        {(!hold || status !== "issued") && linkedCount === 0 && <form {...form}>
           <input type="hidden" name="id" value={id} />
           <Button
             type="submit"
@@ -197,8 +208,9 @@ export function CertificateDetailActions({
           </Button>
         </form>}
         {/* 설정 수정은 ID를 유지하므로 연결된 서버가 끊기지 않는다. 발급 중에는
-            값이 바뀌면 진행 중인 주문과 어긋나므로 숨긴다(액션도 거부한다). */}
-        {source === "acme" && status !== "issuing" ? (
+            값이 바뀌면 진행 중인 주문과 어긋나므로 숨긴다(액션도 거부한다).
+            While work is held the API refuses the save too, so the link comes back with the cleared hold. */}
+        {source === "acme" && status !== "issuing" && !activeJob && !hold ? (
           <Link
             href={editHref}
             className={buttonClassName({ variant: "secondary" })}
@@ -208,25 +220,23 @@ export function CertificateDetailActions({
         ) : null}
       </div>
       <ConfirmDialog
-        open={confirmId === id && linkedCount === 0}
-        onClose={() => setConfirmId(null)}
+        {...question}
+        open={question.open && linkedCount === 0}
         title="삭제"
         description="이 인증서를 삭제하시겠습니까?"
         target={targetName ?? id}
         confirmLabel="삭제"
         pendingLabel="삭제 중…"
         pending={deletePending}
-        onConfirm={() => {
-          if (confirmId !== id || linkedCount > 0 || deletePending) return;
-          approvedId.current = id;
-          setConfirmId(null);
-          deleteForm.current?.requestSubmit();
-        }}
       />
+      {stopMessage ? <Banner tone={stopMessage.tone} title={stopMessage.message} /> : null}
+      {hold && holdResult?.ids.includes(hold.hold.id) ? (
+        <Banner tone={holdResult.ok ? "success" : "error"} title={holdResult.message} />
+      ) : null}
       {renewState.ok ? (
         <Banner
           tone="success"
-          title="갱신 완료 — 인증서가 교체되고 nginx가 reload되었습니다."
+          title="갱신 완료"
         />
       ) : null}
       {/* 노드 액션이 낸 「닿지 못함」·「버전 불일치」 등은 빨간 한 줄이 아니라 §9
@@ -235,7 +245,8 @@ export function CertificateDetailActions({
           같은 배너로 그대로 떨어진다(동작 무변화). */}
       {[retryState, renewState, dnsRenewState, deleteState].map((s, i) =>
         s === renewState && dnsCheckStopReason && s.error === dnsCheckStopReason ? null
-          : s.nodeError ? <NodeErrorCard key={i} {...s.nodeError} />
+          : s.nodeError ? <NodeErrorCard key={i} {...s.nodeError}
+              command={s === renewState || s === dnsRenewState ? "certificate" : undefined} />
           : s.error ? <Banner key={i} tone="error" title={s.error} />
           : null,
       )}

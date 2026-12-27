@@ -18,6 +18,7 @@ import styles from "./feedback.module.css";
 export interface BannerProps {
   style?: CSSProperties;
   id?: string;
+  "data-wide"?: boolean | "";
   tone: Tone;
   title: ReactNode;
   children?: ReactNode;
@@ -32,9 +33,34 @@ export interface BannerProps {
   icon?: IconName | false;
 }
 
+/** Raw output below a message: a tab stop only while it scrolls (DESIGN.md §4). */
+function BannerOutput({ output }: { output: string }) {
+  const ref = useRef<HTMLPreElement | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () =>
+      setOverflowing(
+        element.scrollWidth > element.clientWidth ||
+          element.scrollHeight > element.clientHeight,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [output]);
+  return (
+    <pre ref={ref} className={styles.bannerOutput} tabIndex={overflowing ? 0 : undefined}>
+      {output}
+    </pre>
+  );
+}
+
 export function Banner({
   style,
   id,
+  "data-wide": wide,
   tone,
   title,
   children,
@@ -57,6 +83,7 @@ export function Banner({
       style={style}
       className={styles.banner}
       data-tone={tone}
+      data-wide={wide === true || wide === "" ? "" : undefined}
       data-inline={!children && !output ? "" : undefined}
       role={role}
     >
@@ -72,11 +99,7 @@ export function Banner({
           <p className={styles.bannerTitle}>{title}</p>
         )}
         {children ? <div className={styles.bannerText}>{children}</div> : null}
-        {output ? (
-          <pre className={styles.bannerOutput} tabIndex={0}>
-            {output}
-          </pre>
-        ) : null}
+        {output ? <BannerOutput output={output} /> : null}
         {action ? <div className={styles.bannerAction}>{action}</div> : null}
       </div>
       {onDismiss ? (
@@ -157,6 +180,7 @@ export function CodePane({
   }, [copied, variant]);
   const lines = code?.split("\n");
   const canCopy = copyLabel !== false && code !== undefined && !error;
+  const answer = copied === "done" ? "복사됨" : copied === "failed" ? "복사할 수 없음" : "";
   const copyButton = canCopy ? (
     <Button
       variant={variant === "secret" && actions ? "ghost" : "secondary"}
@@ -173,11 +197,7 @@ export function CodePane({
       }}
     >
       {copied === "done" ? <Icon name="check" /> : <Icon name="copy" />}
-      {copied === "done"
-        ? "복사됨"
-        : copied === "failed"
-          ? "복사할 수 없음"
-          : copyLabel}
+      {answer || copyLabel}
     </Button>
   ) : null;
   return (
@@ -206,6 +226,13 @@ export function CodePane({
         {actions ? <div className={styles.paneActions}>
           {variant === "secret" ? <>{copyButton}{actions}</> : <>{actions}{copyButton}</>}
         </div> : copyButton}
+        {/* Always mounted, empty at rest: a new name of the button alone is not announced everywhere.
+            A secret that cannot be copied has its own alert below. */}
+        {canCopy ? (
+          <span className={styles.srOnly} role="status">
+            {variant === "secret" && copied === "failed" ? "" : answer}
+          </span>
+        ) : null}
       </div>
       {error ? (
         <p className={styles.paneError} role="alert">

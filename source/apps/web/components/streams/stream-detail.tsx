@@ -1,5 +1,6 @@
 import {
   linkClassName,
+  Banner,
   CodePane,
   Facts,
   Icon,
@@ -9,7 +10,8 @@ import {
 } from "@repo/ui";
 import Link from "next/link";
 import type { RuntimeDnsStatus } from "@repo/contracts";
-import { TargetNotice, type TargetNoticeData } from "@/components/reverse-proxy/target-notice";
+import { SkippedApplyNotice, TargetNotice, type TargetNoticeData } from "@/components/reverse-proxy/target-notice";
+import { healthForDetail, tlsOf } from "@/components/reverse-proxy/server-status";
 import { RuntimeDnsNotice } from "@/components/reverse-proxy/runtime-dns";
 import { runtimeDnsModeLabel } from "@/components/reverse-proxy/runtime-dns-state";
 import { configPreview, type ConfigPreview } from "@/lib/config-preview";
@@ -31,6 +33,8 @@ export interface StreamDetailVM extends TargetNoticeData {
 export interface StreamDetailProps {
   runtimeDns?: RuntimeDnsStatus;
   data: StreamDetailVM;
+  /** null means no skipped entry, undefined means the changes could not be read. */
+  skippedReason?: string | null;
   /** `/stream`(로컬) 또는 `/nodes/<id>/stream`(노드). */
   basePath: string;
   canWrite: boolean;
@@ -42,6 +46,7 @@ export interface StreamDetailProps {
 
 export function StreamDetail({
   data,
+  skippedReason,
   runtimeDns,
   basePath,
   canWrite,
@@ -52,6 +57,7 @@ export function StreamDetail({
     config: renderedConfig,
     error: previewError,
   } = configPreview(data.preview);
+  const health = healthForDetail(data.enabled, tlsOf(null, null), skippedReason);
 
   return (
     <div className={layout.page}>
@@ -63,11 +69,7 @@ export function StreamDetail({
           </Link>
         }
         title={`${data.listen}/${data.protocol.toUpperCase()}`}
-        status={
-          <StatusBadge tone={data.enabled ? "success" : "neutral"}>
-            {data.enabled ? "활성" : "비활성"}
-          </StatusBadge>
-        }
+        status={<StatusBadge tone={health.tone}>{health.label}</StatusBadge>}
         actions={
           canWrite ? (
             <StreamDetailActions
@@ -76,13 +78,18 @@ export function StreamDetail({
               enabled={data.enabled}
               toggleAction={toggleAction}
               deleteAction={deleteAction}
-              editHref={`${basePath}/${data.id}/edit`}
+              editHref={`${basePath}/${encodeURIComponent(data.id)}/edit`}
             />
           ) : undefined
         }
       />
 
-      <TargetNotice data={data} resource="stream" />
+      {data.enabled && skippedReason ? (
+        <SkippedApplyNotice reason={skippedReason} />
+      ) : health.reason ? (
+        <Banner tone={health.tone} role="status" title={health.reason} />
+      ) : null}
+      <TargetNotice data={data} resource="stream" enabled={data.enabled} />
       <RuntimeDnsNotice
         status={runtimeDns}
         active={data.resolveAtRuntime === true}

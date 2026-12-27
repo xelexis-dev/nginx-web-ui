@@ -29,7 +29,7 @@ fn all_node_schemas_compile_and_safe_certificate_projection_matches() {
     let schema = validator("NodeCertificate");
     let errors: Vec<_> = schema.iter_errors(&projected).map(|e|e.to_string()).collect();
     assert!(errors.is_empty(), "{errors:?}");
-    for key in ["certPem", "keyPem", "dnsProviderTokenEnc", "dnsOrder", "token"] {
+    for key in ["certPem", "keyPem", "dnsProviderTokenEnc", "dnsOrder", "token", "restoreHolds", "held"] {
         let mut leaked = projected.clone();
         leaked[key] = json!("secret");
         assert!(!schema.is_valid(&leaked), "must reject {key}");

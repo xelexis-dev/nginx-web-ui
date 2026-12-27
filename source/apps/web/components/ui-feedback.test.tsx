@@ -20,6 +20,7 @@ it("keeps error alerts, explicit roles, raw output escaping and action labels", 
     <Banner
       tone="error"
       title="검사 실패"
+      data-wide
       output={"<nginx>\nline 2"}
       action={<button>다시 검사</button>}
       onDismiss={() => {}}
@@ -27,7 +28,7 @@ it("keeps error alerts, explicit roles, raw output escaping and action labels", 
       설정을 확인하세요.
     </Banner>,
   );
-  expect(html).toContain('role="alert"');
+  expect(html).toMatch(/^<div[^>]*data-wide=""[^>]*role="alert"/);
   expect(html).toContain("&lt;nginx&gt;\nline 2");
   expect(html).toMatch(/bannerBody[^"]*"[^>]*>[\s\S]*?<\/pre><div class="[^"]*bannerAction[^"]*"><button>다시 검사<\/button><\/div><\/div>/);
   expect(html).toContain('aria-label="알림 닫기"');
@@ -150,6 +151,7 @@ it("preserves native form values for both dropdowns", () => {
     <form>
       <Select
         name="protocol"
+        id="protocol-select"
         defaultValue="udp"
         options={[{ value: "udp", label: "UDP" }]}
       />
@@ -161,7 +163,9 @@ it("preserves native form values for both dropdowns", () => {
       />
     </form>,
   );
-  expect(html).toContain('type="hidden" name="protocol" value="udp"');
+  expect(html).toMatch(
+    /type="hidden" name="protocol" value="udp"\/><button[^>]*id="protocol-select"[^>]*role="combobox"/,
+  );
   expect(html).toMatch(/<input[^>]*name="header"[^>]*value="X-Custom"/);
 });
 it("keeps status meaning in labels, decorative shapes and tag attributes", () => {

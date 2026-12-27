@@ -9,11 +9,15 @@ use super::process::NginxProcess;
 use crate::{config::RuntimeConfig, contracts::Actor, state::AppState};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap,BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 #[cfg(test)]
 pub use crate::control::model::RestoredCounts;
-pub use crate::control::model::{ ApplyResult, SkippedKind, SkippedRecord, RenderOutcome, ConfigSnapshotData};
+pub use crate::control::model::{ ApplyResult, NotStarted, SkippedKind, SkippedRecord, RenderOutcome, ConfigSnapshotData};
 
 pub(crate) use crate::control::model::{load_snapshot, load_applied_snapshot, skipped_summary};
 
@@ -26,31 +30,50 @@ pub fn render_config(config: &RuntimeConfig, data: &ConfigSnapshotData, certific
     render_with_refs(config, data, &certificates)
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn render_with_refs(config: &RuntimeConfig, data: &ConfigSnapshotData, certificates: &[crate::control::model::CertificateRef]) -> RenderOutcome {
+    render_resolving(config, data, certificates, &super::internal_targets::system_resolve)
+}
+
+fn render_resolving(
+    config: &RuntimeConfig, data: &ConfigSnapshotData, certificates: &[crate::control::model::CertificateRef],
+    resolve: super::internal_targets::Resolve,
+) -> RenderOutcome {
     let runtime_dns = crate::dns_guard::status(config);
     crate::control::model_render::render_with_context(config, data, certificates, &crate::control::model_render::RenderContext {
-        runtime_dns: &runtime_dns, target_lookup: super::internal_targets::TargetLookup::Static(&super::internal_targets::system_resolve),
+        runtime_dns: &runtime_dns, target_lookup: super::internal_targets::TargetLookup::Static(resolve),
         is_local_addr: &super::internal_targets::is_local_addr,
     })
 }
 
-pub(crate) fn extend_containment(outcome: &mut RenderOutcome, data: &ConfigSnapshotData, actions: &[super::containment::Action]) {
+pub(crate) fn extend_containment(outcome: &mut RenderOutcome, data: &ConfigSnapshotData, actions: &[super::containment::Action]) -> bool {
     use super::containment::Unit;
+    let mut complete = true;
     for action in actions {
         let (kind, row) = match &action.unit {
             Unit::ConfFile(name) => (SkippedKind::Server, name.strip_prefix("server-").and_then(|n| n.strip_suffix(".conf")).and_then(|id| data.servers.iter().find(|r| r["id"].as_str() == Some(id)))),
             Unit::StreamFile(name) => (SkippedKind::Stream, name.strip_prefix("stream-").and_then(|n| n.strip_suffix(".conf")).and_then(|id| data.streams.iter().find(|r| r["id"].as_str() == Some(id)))),
             Unit::UpstreamBlock(name) => (SkippedKind::Upstream, data.upstreams.iter().find(|r| r["name"].as_str() == Some(name))),
         };
-        let Some(row) = row else { continue };
+        let Some(row) = row else {
+            complete = false;
+            continue;
+        };
+        complete &= row["id"].as_str().is_some_and(|id| !id.is_empty());
         let label = match kind {
             SkippedKind::Server => row_label(row, "serverName"),
             SkippedKind::Upstream => row_label(row, "name"),
             SkippedKind::Stream => format!("{} :{} → {}", row["protocol"].as_str().unwrap_or("?"), row["listen"], row["proxyPass"].as_str().unwrap_or("")),
         };
         let record=SkippedRecord { kind, id: row["id"].as_str().unwrap_or("").into(), label, reason: format!("nginx -t: {}", action.reason), kept_previous: action.kept_previous };
-        if let Some(previous)=outcome.skipped.iter_mut().find(|s|s.kind==record.kind&&s.id==record.id){*previous=record;}else{outcome.skipped.push(record);}
+        if let Some(previous)=outcome.skipped.iter_mut().find(|s|s.kind==record.kind&&s.id==record.id) {
+            complete = false;
+            *previous = record;
+        } else {
+            outcome.skipped.push(record);
+        }
     }
+    complete
 }
 use crate::control::model_render::row_label;
 
@@ -64,12 +87,168 @@ pub(crate) struct AppliedFiles {
     pub previous_confirmed: bool,
 }
 
-pub(super) async fn inspect_targets(config:std::sync::Arc<RuntimeConfig>)->Result<(RenderedConfig,super::guard_targets::TargetScan,Vec<String>)> {
-    inspect_targets_with_resolver(config, super::internal_targets::system_resolve).await
+/// The preparation limit passed before `Mutation::begin`, so this operation wrote no live file.
+#[derive(Debug, thiserror::Error)]
+#[error("{detail}")]
+pub(super) struct TimeOver {
+    /// For the audit log and the server log.
+    pub detail: String,
+    /// Names whose lookup took a second or more.
+    slow: Vec<String>,
+}
+
+impl TimeOver {
+    /// For the person who applied or rolled back. Only the last line depends on what they pressed.
+    fn notice(&self, rollback: bool) -> String {
+        use crate::control::model::PREPARATION_TIME_OVER;
+        if self.slow.is_empty() {
+            return format!("{PREPARATION_TIME_OVER}\n잠시 후 다시 시도하세요.");
+        }
+        let more = if self.slow.len() > 8 { format!(" 외 {}개", self.slow.len() - 8) } else { String::new() };
+        let again = if rollback { "시도" } else { "적용" };
+        format!(
+            "{PREPARATION_TIME_OVER}\n주소 확인이 오래 걸린 이름: {}{more}\nDNS 응답을 확인한 뒤 다시 {again}하세요.",
+            self.slow[..self.slow.len().min(8)].join(", "),
+        )
+    }
+}
+
+/// PostgreSQL gets its limits in whole milliseconds, so they can end a statement just before ours does.
+pub(super) fn database_time_over(error: &anyhow::Error) -> bool {
+    use tokio_postgres::error::SqlState;
+    error.chain().filter_map(|cause| cause.downcast_ref::<tokio_postgres::Error>()).any(|error| {
+        error.code().is_some_and(|code| *code == SqlState::LOCK_NOT_AVAILABLE || *code == SqlState::QUERY_CANCELED)
+    })
+}
+
+#[derive(Clone, Default)]
+pub(super) struct LookupDelays(Arc<Mutex<LookupSamples>>);
+
+#[derive(Default)]
+struct LookupSamples {
+    current: Option<(String, Instant)>,
+    slow: BTreeMap<String, Duration>,
+}
+
+impl LookupDelays {
+    fn resolve(&self, host: &str, port: u16, deadline: Instant) -> Vec<std::net::IpAddr> {
+        let started = Instant::now();
+        if started >= deadline {
+            return Vec::new();
+        }
+        // Report hostnames only. Resolver inputs may include addresses or legacy target forms.
+        let name = host.strip_suffix('.').unwrap_or(host);
+        let name = (name.len() <= 253 && name.parse::<std::net::IpAddr>().is_err()
+            && name.bytes().any(|byte| byte.is_ascii_alphabetic())
+            && name.split('.').all(|label| !label.is_empty() && label.len() <= 63
+                && !label.starts_with('-') && !label.ends_with('-')
+                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')))
+            .then(|| name.to_ascii_lowercase());
+        if let Some(name) = &name {
+            self.0.lock().unwrap().current = Some((name.clone(), started));
+        }
+        let (addresses, timed_out) = super::internal_targets::system_resolve_until(host, port, deadline);
+        if let Some(name) = name {
+            let mut samples = self.0.lock().unwrap();
+            samples.current = None;
+            let elapsed = started.elapsed();
+            if timed_out || elapsed >= Duration::from_secs(1) {
+                let previous = samples.slow.entry(name).or_default();
+                *previous = (*previous).max(elapsed);
+            }
+        }
+        addresses
+    }
+
+    fn with_measured_delays(&self, error: anyhow::Error) -> anyhow::Error {
+        let mut output = format!("{error:#}");
+        self.append_to(&mut output);
+        anyhow::anyhow!(output)
+    }
+
+    fn failure_output(&self, error: &anyhow::Error, deadline: Instant) -> String {
+        let mut output = format!("{error:#}");
+        if Instant::now() >= deadline || output.contains("nginx command timed out") {
+            self.append_to(&mut output);
+        }
+        output
+    }
+
+    fn containment_validation(&self, report: &super::containment::Report) -> Result<()> {
+        if report.validation.ok {
+            return Ok(());
+        }
+        let mut output = report.validation.output.clone();
+        if report.deadline_exhausted {
+            self.append_to(&mut output);
+        }
+        bail!(output)
+    }
+
+    /// Every delayed lookup, the one still running included.
+    fn measured(&self) -> BTreeMap<String, Duration> {
+        let samples = self.0.lock().unwrap();
+        let mut slow = samples.slow.clone();
+        if let Some((name, started)) = &samples.current {
+            let previous = slow.entry(name.clone()).or_default();
+            *previous = (*previous).max(started.elapsed());
+        }
+        slow
+    }
+
+    /// Only names that took a second or more. The limit also cuts a healthy lookup, which then stands among
+    /// the delayed ones.
+    fn time_over(&self, detail: String) -> TimeOver {
+        let slow = self.measured().into_iter().filter(|(_, elapsed)| *elapsed >= Duration::from_secs(1))
+            .map(|(name, _)| name).collect();
+        TimeOver { detail, slow }
+    }
+
+    /// Only for returns before `Mutation::begin`: becomes a `TimeOver` when the preparation limit ended them.
+    pub(super) fn preparation_failed(&self, error: anyhow::Error, budget: &super::confirmation::Budget) -> anyhow::Error {
+        let left = budget.preparation_deadline().saturating_duration_since(Instant::now());
+        let detail = if left.is_zero() {
+            self.with_measured_delays(error).to_string()
+        } else if left < Duration::from_secs(1) && database_time_over(&error) {
+            error.to_string()
+        } else {
+            return error;
+        };
+        self.time_over(detail).into()
+    }
+
+    fn append_to(&self, output: &mut String) {
+        if output.contains("\n이름 확인 지연:") {
+            return;
+        }
+        let slow = self.measured();
+        if slow.is_empty() {
+            return;
+        }
+        let names = slow.iter().take(8).map(|(name, elapsed)| format!("{name} ({}ms)", elapsed.as_millis()))
+            .collect::<Vec<_>>().join(", ");
+        output.push_str(&format!("\n이름 확인 지연: {names}"));
+        if slow.len() > 8 {
+            output.push_str(&format!(" 외 {}개", slow.len() - 8));
+        }
+        output.push_str(". DNS 응답을 확인하세요.");
+    }
+}
+
+pub(super) async fn inspect_targets(
+    config: Arc<RuntimeConfig>, deadline: Instant, delays: &LookupDelays,
+) -> Result<(RenderedConfig, super::guard_targets::TargetScan, Vec<String>)> {
+    let delays = delays.clone();
+    let scan = inspect_targets_with_resolver(config, move |host, port| delays.resolve(host, port, deadline));
+    let timeout = "설정 대상 재검사 시간이 지났습니다.";
+    ensure!(Instant::now() < deadline, "{timeout}");
+    let inspected = tokio::time::timeout_at(deadline.into(), scan).await.context(timeout)??;
+    ensure!(Instant::now() < deadline, "{timeout}");
+    Ok(inspected)
 }
 
 async fn inspect_targets_with_resolver(
-    config: std::sync::Arc<RuntimeConfig>,
+    config: Arc<RuntimeConfig>,
     resolver: impl Fn(&str, u16) -> Vec<std::net::IpAddr> + Send + 'static,
 ) -> Result<(RenderedConfig, super::guard_targets::TargetScan, Vec<String>)> {
     let live=RenderedConfig {
@@ -87,7 +266,7 @@ async fn inspect_targets_with_resolver(
     }).await?)
 }
 
-async fn isolate_targets(config:&RuntimeConfig,mut live:RenderedConfig,scan:super::guard_targets::TargetScan,actions:&mut Vec<super::containment::Action>,mutation:Option<&mut super::mutation::Mutation>)->Result<String> {
+async fn isolate_targets(config:&RuntimeConfig,mut live:RenderedConfig,scan:super::guard_targets::TargetScan,actions:&mut Vec<super::containment::Action>,mutation:Option<&mut super::mutation::Mutation>,deadline:Instant)->Result<String> {
     use super::containment::{Action,Unit};
     let start=actions.len();
     let mut changed=false;
@@ -107,7 +286,8 @@ async fn isolate_targets(config:&RuntimeConfig,mut live:RenderedConfig,scan:supe
     }
     for name in scan.removed_upstreams {actions.push(Action{unit:Unit::UpstreamBlock(name),kept_previous:false,reason:reason.into()});}
     ensure!(changed&&actions.len()>start,"대상 재검사에서 위험한 설정을 제외하지 못했습니다. 격리할 파일·블록이 없어 적용을 중단합니다.");
-    if let Some(writer)=mutation {writer.write_candidate(config,&live).await?;}else{files::write_rendered(config,&live).await?;}
+    ensure!(Instant::now() < deadline, "설정 대상 격리 시간이 지났습니다.");
+    if let Some(writer)=mutation {writer.write_candidate(config,&live,deadline).await?;}else{files::write_rendered(config,&live).await?;}
     Ok(actions[start..].iter().map(|action| {
         let name=match &action.unit {Unit::ConfFile(name)|Unit::StreamFile(name)|Unit::UpstreamBlock(name)=>name};
         format!("\n{name}: {}",action.reason)
@@ -133,14 +313,14 @@ pub(super) fn target_hit_summary(live:&RenderedConfig,scan:&super::guard_targets
     hits.join(", ")
 }
 #[cfg(test)]
-pub(crate) async fn restore_after_reload(state: &AppState, backup: &FileBackup) -> Result<()> {
+pub(crate) async fn restore_after_reload(state: &AppState, backup: &FileBackup, budget: &super::confirmation::Budget) -> Result<()> {
     backup.restore(&state.config).await?;
     let witness = super::confirmation::Witness::from_config(&state.config)?;
     let first = uuid::Uuid::new_v4().to_string();
     super::confirmation::publish(&state.config, &first).await?;
-    let valid = NginxProcess::new(&state.config.nginx_bin).validate().await;
+    let valid = NginxProcess::new(&state.config.nginx_bin).with_timeout(budget.remaining().min(Duration::from_secs(30))).validate().await;
     ensure!(valid.ok, "Restored files failed nginx validation: {}", valid.output);
-    witness.confirm(&state.config, &first, std::time::Instant::now()+std::time::Duration::from_secs(15)).await
+    witness.confirm(&state.config, &first, Instant::now()+budget.remaining().min(super::confirmation::PAIR_ALLOWANCE)).await
 }
 
 // A restored worker alone cannot attest that the metadata transaction rolled back.
@@ -164,10 +344,12 @@ pub(crate) async fn stage_files(
     let previous_confirmed=!super::confirmation::uncertain(&state.config).await;
     let backup = FileBackup::capture(&state.config).await?;
     let witness = super::confirmation::Witness::from_config(&state.config)?;
+    budget.forward()?;
     super::confirmation::begin_uncertain(&state.config).await?;
     let process = NginxProcess::new(&state.config.nginx_bin);
     let mut actions = Vec::new();
     let mut notices = Vec::new();
+    let delays = LookupDelays::default();
     let attempt = async {
         files::materialize_certificates(&state.config, &state.secrets, certificates).await?;
         let previous = if previous_confirmed {match previous {
@@ -176,51 +358,52 @@ pub(crate) async fn stage_files(
         }}else{RenderedConfig::default()};
         let mut report = super::containment::contain_rendered_until(&state.config, rendered, &previous, budget.containment_deadline()).await?;
         if !previous_confirmed {super::containment::explain_unconfirmed_previous(&mut report);}
+        delays.containment_validation(&report)?;
         actions = report.actions;
-        ensure!(report.validation.ok, "{}", report.validation.output);
         let mut output=report.validation.output;
         loop {
             // P is created only after every non-marker write. C changes only its UUID literal.
             budget.forward()?;
             let first = uuid::Uuid::new_v4().to_string();
             super::confirmation::publish(&state.config, &first).await?;
-            let frozen = process.validate().await;
+            let frozen = process.clone().with_timeout(budget.containment_deadline().saturating_duration_since(Instant::now()).min(Duration::from_secs(30))).validate().await;
             ensure!(frozen.ok, "{}", frozen.output);
-            let (live,scan,isolation_notices)=inspect_targets(state.config.clone()).await?;
+            let (live,scan,isolation_notices)=inspect_targets(state.config.clone(),budget.containment_deadline(),&delays).await?;
             budget.forward()?;
             if !scan.is_empty() {
-                output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,None).await?);
+                output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,None,budget.containment_deadline()).await?);
                 for notice in isolation_notices {output.push_str(&format!("\n{notice}"));}
                 continue;
             }
-            witness.confirm(&state.config, &first, budget.ack_deadline()?).await?;
-            let (live,scan,cycle_notices)=inspect_targets(state.config.clone()).await?;
-            budget.forward()?;
+            witness.confirm(&state.config, &first, budget.ack_deadline()?).await
+                .map_err(|error| delays.with_measured_delays(error))?;
+            let (live,scan,cycle_notices)=inspect_targets(state.config.clone(),budget.post_confirmation_scan_deadline(),&delays).await?;
+            budget.after_confirmation(!scan.is_empty())?;
             if scan.is_empty() {
                 notices=cycle_notices;
                 for notice in &notices {output.push_str(&format!("\n\n{notice}"));}
                 break;
             }
-            output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,None).await?);
+            output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,None,budget.containment_deadline()).await?);
             for notice in cycle_notices {output.push_str(&format!("\n{notice}"));}
         }
         Ok::<_, anyhow::Error>(output)
     }.await;
     match attempt {
         Ok(output) => Ok(AppliedFiles {
-            result: ApplyResult {ok:true, output, rolled_back_to:None},
+            result: ApplyResult {ok:true, output, rolled_back_to:None,not_started:None},
             backup:Some(backup), actions, notices, restored:None, previous_confirmed,
         }),
         Err(error) => {
-            let mut output=format!("{error:#}");
-            let restored=match restore_after_reload(state,&backup).await {
+            let mut output=delays.failure_output(&error,budget.containment_deadline());
+            let restored=match restore_after_reload(state,&backup,budget).await {
                 Ok(())=>Some(RestoredCounts{conf:backup.conf.len(),stream:backup.stream.len()}),
                 Err(error)=>{output.push_str(&format!("\n이전 설정의 동작을 확인하지 못했습니다. 설정을 확인하세요. ({error:#})"));None},
             };
             if restored.is_some() && !previous_confirmed {
                 output.push_str("\n원래 파일의 동작은 확인했지만, 직전 적용 상태가 불확실해 기준 설정을 확정하지 않았습니다. 다시 적용하세요.");
             }
-            Ok(AppliedFiles{result:ApplyResult{ok:false,output,rolled_back_to:None},backup:None,actions:Vec::new(),notices:Vec::new(),restored,previous_confirmed})
+            Ok(AppliedFiles{result:ApplyResult{ok:false,output,rolled_back_to:None,not_started:None},backup:None,actions:Vec::new(),notices:Vec::new(),restored,previous_confirmed})
         },
     }
 }
@@ -232,34 +415,44 @@ pub(super) struct DurableApplied {
 }
 /// Caller retains the transaction and kernel so any failure first rolls back SQL, then restores.
 pub(super) async fn stage_durable(
-    state:&AppState,rendered:&RenderedConfig,previous:&ConfigSnapshotData,budget:&super::confirmation::Budget,mutation:&mut super::mutation::Mutation,
+    state:&AppState,rendered:&RenderedConfig,previous:&ConfigSnapshotData,budget:&super::confirmation::Budget,mutation:&mut super::mutation::Mutation,delays:&LookupDelays,
+    #[cfg(test)] (containment_started, after_pair): (Option<Instant>, Option<&super::confirmation::Budget>),
 )->Result<DurableApplied> {
     budget.forward()?;
     let backup=FileBackup::capture(&state.config).await?;
+    budget.forward()?;
     let previous=if mutation.previous_confirmed {super::containment::eligible_previous(&backup,previous)}else{RenderedConfig::default()};
-    let mut report=super::containment::contain_durable_until(&state.config,rendered,&previous,budget.containment_deadline(),mutation).await?;
+    #[cfg(not(test))]
+    let containment_started = Instant::now();
+    #[cfg(test)]
+    let containment_started = containment_started.unwrap_or_else(Instant::now);
+    let mut report=super::containment::contain_durable_until(&state.config,rendered,&previous,containment_started,budget.containment_deadline(),mutation).await?;
     if !mutation.previous_confirmed {super::containment::explain_unconfirmed_previous(&mut report);}
-    ensure!(report.validation.ok,"{}",report.validation.output);
+    delays.containment_validation(&report)?;
     let mut output=report.validation.output;let mut actions=report.actions;
     let notices=loop {
         // Preserve both W-11 passes: after frozen validation, and after the fresh C observation.
         let (first,_)=mutation.freeze(&state.config,budget).await?;
-        let (live,scan,isolation_notices)=inspect_targets(state.config.clone()).await?;
+        let (live,scan,isolation_notices)=inspect_targets(state.config.clone(),budget.containment_deadline(),delays).await?;
         budget.forward()?;
         if !scan.is_empty() {
-            output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,Some(mutation)).await?);
+            output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,Some(mutation),budget.containment_deadline()).await?);
             for notice in isolation_notices {output.push_str(&format!("\n{notice}"));}
             continue;
         }
-        mutation.observe(&state.config,&first,budget).await?;
-        let (live,scan,notices)=inspect_targets(state.config.clone()).await?;
-        budget.forward()?;
+        mutation.observe(&state.config,&first,budget).await
+            .map_err(|error| delays.with_measured_delays(error))?;
+        // The pair needs time that is still open; a test sets the time after it here.
+        #[cfg(test)]
+        let budget = after_pair.unwrap_or(budget);
+        let (live,scan,notices)=inspect_targets(state.config.clone(),budget.post_confirmation_scan_deadline(),delays).await?;
+        budget.after_confirmation(!scan.is_empty())?;
         if scan.is_empty() {break notices;}
-        output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,Some(mutation)).await?);
+        output.push_str(&isolate_targets(&state.config,live,scan,&mut actions,Some(mutation),budget.containment_deadline()).await?);
         for notice in notices {output.push_str(&format!("\n{notice}"));}
     };
     for notice in &notices {output.push_str(&format!("\n\n{notice}"));}
-    Ok(DurableApplied{result:ApplyResult{ok:true,output,rolled_back_to:None},actions,notices})
+    Ok(DurableApplied{result:ApplyResult{ok:true,output,rolled_back_to:None,not_started:None},actions,notices})
 }
 
 /// Low-level serialized file application, without history/DB mutation. The
@@ -288,13 +481,14 @@ pub async fn apply_rendered(
     .await?
 }
 
-pub(crate) async fn lock_tables(tx: &deadpool_postgres::Transaction<'_>, budget:&super::confirmation::Budget) -> Result<()> {
-    let milliseconds=budget.admission_remaining()?.as_millis().max(1);
+pub(crate) async fn lock_tables(tx: &deadpool_postgres::Transaction<'_>, deadline: Instant) -> Result<()> {
+    let milliseconds = deadline.checked_duration_since(Instant::now())
+        .context("설정 준비 시간이 지났습니다.")?.as_millis().max(1);
     tx.batch_execute(&format!("SET LOCAL lock_timeout='{milliseconds}ms'; SET LOCAL statement_timeout='{milliseconds}ms'; LOCK TABLE upstreams,nginx_servers,nginx_streams IN SHARE ROW EXCLUSIVE MODE; LOCK TABLE certificates IN SHARE MODE")).await?;
     Ok(())
 }
 pub(crate) async fn set_completion_timeout(tx:&deadpool_postgres::Transaction<'_>,budget:&super::confirmation::Budget)->Result<()> {
-    let remaining=budget.remaining().saturating_sub(super::confirmation::RESTORE_RESERVE);ensure!(!remaining.is_zero(),"설정 적용의 완료 대기 시간이 지났습니다.");
+    let remaining=budget.completion_deadline().saturating_duration_since(Instant::now());ensure!(!remaining.is_zero(),"설정 적용의 완료 대기 시간이 지났습니다.");
     tx.batch_execute(&format!("SET LOCAL lock_timeout='{}ms'; SET LOCAL statement_timeout='{}ms'",remaining.as_millis().max(1),remaining.as_millis().max(1))).await?;Ok(())
 }
 pub(crate) async fn record_applied_state(
@@ -347,23 +541,16 @@ async fn post_execute(
     attempt
 }
 
-pub(crate) async fn notify_skipped(state: &AppState, skipped: &[SkippedRecord], budget: &super::confirmation::Budget) {
-    notify_skipped_pool(&state.db,skipped,budget).await
-}
-pub(crate) async fn notify_skipped_pool(pool:&deadpool_postgres::Pool, skipped:&[SkippedRecord], budget:&super::confirmation::Budget) {
-    if skipped.is_empty() {
-        return;
-    }
+fn skipped_incident(skipped: &[SkippedRecord]) -> Value {
     use sha2::Digest as _;
-    let mut identity: Vec<_> = skipped
-        .iter()
+    let mut identity: Vec<_> = skipped.iter()
         .map(|s| (s.kind as u8, s.id.as_str(), s.reason.as_str(), s.kept_previous))
         .collect();
     identity.sort();
-    let dedupe_key = format!(
-        "config.apply-skipped:{}",
-        hex::encode(sha2::Sha256::digest(json!(identity).to_string().as_bytes()))
-    );
+    let prefix = "config.apply-skipped:active:";
+    let key = (!skipped.is_empty()).then(|| format!(
+        "{prefix}{}", hex::encode(sha2::Sha256::digest(json!(identity).to_string().as_bytes()))
+    ));
     let title = if skipped.iter().any(|s| s.kept_previous) {
         format!("설정 {}개의 새 변경을 적용하지 못했습니다", skipped.len())
     } else { format!("설정 {}개를 적용하지 못해 제외했습니다", skipped.len()) };
@@ -371,23 +558,58 @@ pub(crate) async fn notify_skipped_pool(pool:&deadpool_postgres::Pool, skipped:&
         "나머지 설정은 적용됐습니다. 제외한 항목을 고친 뒤 다시 적용하세요.{}",
         skipped_summary(skipped)
     );
-    let attempt = post_execute(pool,budget,"INSERT INTO notifications(id,type,severity,title,body,data,dedupe_key) VALUES($1,'config.apply-skipped','warning',$2,$3,$4,$5) ON CONFLICT(dedupe_key) DO NOTHING",&[&uuid::Uuid::new_v4().to_string(),&title,&body,&json!({"skipped":skipped}),&dedupe_key]).await;
-    if let Err(e) = attempt {
-        eprintln!("[apply] could not record skipped-configuration notification: {e:#}");
-    }
+    json!({"prefix":prefix,"key":key,"id":uuid::Uuid::new_v4().to_string(),
+        "kind":"config.apply-skipped","title":title,"body":body,"data":{"skipped":skipped}})
 }
-pub(crate) async fn notify_notices(state:&AppState,notices:&[String],budget:&super::confirmation::Budget) {
-    notify_notices_pool(&state.db,notices,budget).await
-}
-pub(crate) async fn notify_notices_pool(pool:&deadpool_postgres::Pool,notices:&[String],budget:&super::confirmation::Budget) {
-    if notices.is_empty(){return;}
+
+fn advisory_incident(scope: &str, notices: &[String]) -> Value {
     use sha2::Digest as _;
-    let body=notices.join("\n\n");
-    let key=format!("config.apply-notice:{}",hex::encode(sha2::Sha256::digest(body.as_bytes())));
+    let notices = notices.iter().map(String::as_str).collect::<std::collections::BTreeSet<_>>();
+    let body = notices.iter().copied().collect::<Vec<_>>().join("\n\n");
+    let prefix = format!("config.apply-notice:active:{scope}:");
+    let key = (!notices.is_empty()).then(|| format!(
+        "{prefix}{}", hex::encode(sha2::Sha256::digest(body.as_bytes()))
+    ));
     let title=if notices.iter().any(|notice|notice.starts_with("인증서 배포 후")){"인증서 배포 후 프록시 대상을 확인하세요"}else if notices.iter().any(|notice|notice.contains("서버 간 프록시 순환")){"서버 간 프록시 순환 가능성을 확인하세요"}else{"관리 화면 upstream의 접속 정보 전달을 확인하세요"};
-    if let Err(error)=post_execute(pool,budget,"INSERT INTO notifications(id,type,severity,title,body,data,dedupe_key) VALUES($1,'config.apply-notice','warning',$2,$3,$4,$5) ON CONFLICT(dedupe_key) DO NOTHING",&[&uuid::Uuid::new_v4().to_string(),&title,&body,&json!({"notices":notices}),&key]).await {
-        eprintln!("[apply] could not record configuration notice: {error:#}");
+    json!({"prefix":prefix,"key":key,"id":uuid::Uuid::new_v4().to_string(),
+        "kind":"config.apply-notice","title":title,"body":body,"data":{"notices":notices}})
+}
+
+async fn reconcile_incidents(state: &AppState, observations: Value, budget: &super::confirmation::Budget) {
+    if let Err(error) = post_execute(&state.db,budget,
+        "WITH observed AS (
+            SELECT * FROM jsonb_to_recordset($1) AS o(prefix text,key text,id text,kind text,title text,body text,data jsonb)
+        ), retired AS (
+            UPDATE notifications n SET dedupe_key=NULL,delivery_planned_at=now() FROM observed o
+            WHERE starts_with(n.dedupe_key,o.prefix) AND n.dedupe_key IS DISTINCT FROM o.key
+        )
+        INSERT INTO notifications(id,type,severity,title,body,data,dedupe_key)
+        SELECT id,kind,'warning',title,body,data,key FROM observed WHERE key IS NOT NULL
+        ON CONFLICT(dedupe_key) DO NOTHING",
+        &[&observations]).await {
+        eprintln!("[apply] could not record configuration incidents: {error:#}");
     }
+}
+
+pub(super) async fn reconcile_boot_exclusions(
+    state: &AppState, skipped: &[SkippedRecord], budget: &super::confirmation::Budget,
+) {
+    if !skipped.is_empty() {
+        reconcile_incidents(state, json!([skipped_incident(skipped)]), budget).await;
+    }
+}
+
+pub(super) async fn reconcile_cert_advisory(state: &AppState, notices: &[String], budget: &super::confirmation::Budget) {
+    reconcile_incidents(state, json!([advisory_incident("cert", notices)]), budget).await;
+}
+
+/// Adds a warning without closing earlier ones: an unfinished scan or an uncertain state proves no recovery.
+pub(super) async fn record_cert_advisory(state: &AppState, notices: &[String], budget: &super::confirmation::Budget) {
+    if notices.is_empty() { return; }
+    let mut incident = advisory_incident("cert", notices);
+    // Only keys under the prefix are retired; its own key leaves every other incident active.
+    incident["prefix"] = incident["key"].clone();
+    reconcile_incidents(state, json!([incident]), budget).await;
 }
 
 pub use crate::control::model::certificate_content_digest;
@@ -458,7 +680,7 @@ mod fxb_security_tests {
         for replacement in [None,live.conf.get("upstreams.conf").cloned(),Some(Vec::new())] {
             let mut scan=super::super::guard_targets::TargetScan::default();
             scan.conf.insert("upstreams.conf".into());scan.upstreams=replacement;
-            let error=isolate_targets(&config,live.clone(),scan,&mut Vec::new(),None).await.expect_err("a no-op isolation must fail immediately");
+            let error=isolate_targets(&config,live.clone(),scan,&mut Vec::new(),None,Instant::now()+Duration::from_secs(30)).await.expect_err("a no-op isolation must fail immediately");
             assert!(error.to_string().contains("제외하지 못했습니다"));
             assert!(!config.nginx_conf_dir.exists(),"no-op isolation must not rewrite files");
         }
@@ -515,7 +737,7 @@ mod fxb_security_tests {
         let config=RuntimeConfig::read(|key|match key {"DATABASE_URL"=>Some("postgres://test@127.0.0.1/db".into()),"AUTH_SECRET"=>Some("test-only".into()),"NWUI_CONTAINER"=>Some("1".into()),_=>None}).unwrap();
         let upstream=json!({"id":"numeric","name":"2852039166","servers":["10.0.0.5:9000"]});
         let row=json!({"id":"good","enabled":true,"serverName":"good.test","listen":18087,"config":{"locations":[{"path":"/","proxyPass":"http://2852039166"}]}});
-        super::super::internal_targets::check_built_with_upstreams(&config,Resource::Server,&row,&[upstream.clone()]).unwrap();
+        super::super::internal_targets::check_built_with_upstreams(&config,Resource::Server,&row,&[upstream.clone()],&super::super::internal_targets::system_resolve).unwrap();
         let outcome=render_config(&config,&ConfigSnapshotData{upstreams:vec![upstream],servers:vec![row],streams:vec![]},&[]);
         assert!(outcome.skipped.is_empty(),"{:?}",outcome.skipped);
         let scan=super::super::guard_targets::scan(&config,&outcome.rendered.conf,&outcome.rendered.stream,&|_,_|Vec::new());
@@ -670,8 +892,23 @@ pub(super) async fn mutate(
     };
     let operation_id=operation.id.clone();
     let attempt=mutate_locked(state,store,operation,command,actor,budget).await;
-    let result=match attempt {Ok(result)=>result,Err(error)if super::capacity::is_full(&error)=>super::capacity::result(),Err(error)=>OpResult::Failed{code:"publish_failed".into(),output:error.to_string()}};
+    let mut time_over=None;
+    let result=match attempt {
+        Ok(result)=>result,
+        Err(error)if super::capacity::is_full(&error)=>super::capacity::result(),
+        Err(error)=>match error.downcast::<TimeOver>() {
+            Ok(over)=>{
+                // The API logs a failed request; this answer is none, so the cause is logged here.
+                eprintln!("[publisher] {action} {operation_id} ran out of preparation time: {}",over.detail);
+                let output=over.notice(target.is_some());
+                time_over=Some(over.detail);
+                OpResult::Ok{apply:Some(ApplyResult{ok:false,output,rolled_back_to:None,not_started:Some(NotStarted::Timeout)}),skipped:Vec::new(),uncertain:super::confirmation::uncertain(&state.config).await,phase:"done".into()}
+            },
+            Err(error)=>OpResult::Failed{code:"publish_failed".into(),output:error.to_string()},
+        },
+    };
     let failure=match &result {
+        _ if time_over.is_some()=>time_over,
         OpResult::Ok{apply:Some(result),..} if !result.ok=>Some(result.output.clone()),
         OpResult::Failed{code,output} if code!="snapshot_not_found"=>Some(output.clone()),
         _=>None,
@@ -684,6 +921,12 @@ pub(super) async fn mutate(
     result
 }
 
+/// Rolls back for an answer that is already known. The answer stays either way, it says more than a rollback that
+/// failed after it. `false`: the caller gives up the connection, which ends the transaction as well.
+async fn rolled_back(tx: deadpool_postgres::Transaction<'_>, budget: &super::confirmation::Budget) -> bool {
+    matches!(budget.prepare(tx.rollback()).await, Ok(Ok(())))
+}
+
 async fn mutate_locked(
     state:&AppState,store:&super::store::PublisherStore,operation:super::journal::Operation,
     command:super::protocol::Op,actor:&Actor,budget:&super::confirmation::Budget,
@@ -694,11 +937,13 @@ async fn mutate_locked(
         Op::RollbackSnapshot{snapshot_id}=>("config:rollback",Some(snapshot_id.clone()),None),
         _=>bail!("Unsupported root mutation"),
     };
-    let mut client=budget.admit(state.db.get()).await??;
+    let delays = LookupDelays::default();
+    budget.forward().map_err(|error| delays.preparation_failed(error, budget))?;
+    let mut client=budget.prepare(state.db.get()).await.map_err(|error| delays.preparation_failed(error, budget))??;
     let mut refusal=None;
-    let prepared=budget.admit(async {
+    let prepared=budget.prepare(async {
         let tx=client.build_transaction().isolation_level(tokio_postgres::IsolationLevel::RepeatableRead).start().await?;
-        lock_tables(&tx,budget).await?;
+        lock_tables(&tx,budget.preparation_deadline()).await?;
         let snapshot_label=if let Some(id)=&target {
             let Some(row)=tx.query_opt("SELECT label,data FROM config_snapshots WHERE id=$1",&[&id]).await? else {return Ok::<_,anyhow::Error>((tx,None));};
             let label:Option<String>=row.get(0);let raw:Value=row.get(1);
@@ -730,8 +975,10 @@ async fn mutate_locked(
             }
         }
         let config=state.config.clone();let render_data=data.clone();
+        let deadline = budget.preparation_deadline();
+        let delays = delays.clone();
         let outcome=super::internal_targets::blocking(move||{
-            let mut outcome=render_with_refs(&config,&render_data,&refs);
+            let mut outcome=render_resolving(&config,&render_data,&refs,&|host,port| delays.resolve(host,port,deadline));
             super::unix_targets::filter_outcome(&render_data,&mut outcome);
             outcome
         }).await?;
@@ -739,50 +986,85 @@ async fn mutate_locked(
         Ok((tx,Some((snapshot_label,data,previous,validated,outcome,files))))
     }).await.and_then(|result|result);
     if prepared.is_err() {
-        let error=prepared.err().unwrap();
-        drop(deadpool_postgres::Client::take(client));return Err(error);
+        let error = prepared.err().unwrap();
+        drop(deadpool_postgres::Client::take(client));
+        return Err(delays.preparation_failed(error, budget));
     }
     let (tx,prepared)=prepared.unwrap();
     let Some((snapshot_label,data,previous,validated,mut outcome,files))=prepared else {
-        tx.rollback().await?;
-        return Ok(if let Some(output)=refusal {OpResult::Ok{apply:Some(ApplyResult{ok:false,output,rolled_back_to:None}),skipped:Vec::new(),uncertain:super::confirmation::uncertain(&state.config).await,phase:"done".into()}}
+        if !rolled_back(tx, budget).await {
+            drop(deadpool_postgres::Client::take(client));
+        }
+        return Ok(if let Some(output)=refusal {OpResult::Ok{apply:Some(ApplyResult{ok:false,output,rolled_back_to:None,not_started:None}),skipped:Vec::new(),uncertain:super::confirmation::uncertain(&state.config).await,phase:"done".into()}}
         else {OpResult::Failed{code:"snapshot_not_found".into(),output:"스냅샷을 찾을 수 없습니다.".into()}});
     };
-    let refusal = match super::vocab::validate(&state.config, &outcome.rendered.conf, &outcome.rendered.stream) {
+    let refusal = budget.prepare(async { match super::vocab::validate(&state.config, &outcome.rendered.conf, &outcome.rendered.stream) {
         Err(error) => Some(error.to_string()),
         Ok(()) if !matches!(super::confirmation::nginx_running(&state.config).await, Ok(super::confirmation::NginxState::Running)) =>
             Some("nginx 프로세스를 확인하지 못해 설정을 적용하지 않았습니다. 잠시 후 다시 시도하세요.".into()),
         Ok(()) => None,
+    }}).await;
+    let refusal = match refusal {
+        Ok(refusal) => refusal,
+        Err(error) => {
+            drop(tx);
+            drop(deadpool_postgres::Client::take(client));
+            return Err(delays.preparation_failed(error, budget));
+        }
     };
     if let Some(output) = refusal {
-        tx.rollback().await?;
-        return Ok(OpResult::Ok{apply:Some(ApplyResult{ok:false,output,rolled_back_to:None}),skipped:outcome.skipped,uncertain:super::confirmation::uncertain(&state.config).await,phase:"done".into()});
+        if !rolled_back(tx, budget).await {
+            drop(deadpool_postgres::Client::take(client));
+        }
+        return Ok(OpResult::Ok{apply:Some(ApplyResult{ok:false,output,rolled_back_to:None,not_started:None}),skipped:outcome.skipped,uncertain:super::confirmation::uncertain(&state.config).await,phase:"done".into()});
     }
-    let mut mutation=Mutation::begin(&state.config,store.clone(),operation,validated).await?;
-    let staged=stage_durable(state,&outcome.rendered,&previous,budget,&mut mutation).await;
+    if let Err(error) = budget.forward() {
+        drop(tx);
+        drop(deadpool_postgres::Client::take(client));
+        return Err(delays.preparation_failed(error, budget));
+    }
+    let mut mutation=match Mutation::begin(&state.config,store.clone(),operation,validated).await {
+        Ok(mutation) => mutation,
+        Err(error) => {
+            drop(tx);
+            drop(deadpool_postgres::Client::take(client));
+            return Err(error);
+        }
+    };
+    let staged=stage_durable(state,&outcome.rendered,&previous,budget,&mut mutation,&delays,#[cfg(test)] (None, None)).await;
     let mut staged=match staged {
         Ok(staged)=>staged,
         Err(error)=>{
-            let rollback=tokio::time::timeout(budget.remaining().min(std::time::Duration::from_secs(10)),tx.rollback()).await;
-            let rollback_failed=!matches!(rollback,Ok(Ok(())));
             let capacity_refusal=super::capacity::is_full(&error);
-            let mut output=if capacity_refusal{super::capacity::OUTPUT.into()}else{format!("{error:#}")};
-            if !mutation.previous_confirmed && !capacity_refusal {
-                output.push_str("\n원래 파일의 동작은 확인했지만, 직전 적용 상태가 불확실해 기준 설정을 확정하지 않았습니다. 다시 적용하세요.");
-            }
+            let output=if capacity_refusal { super::capacity::OUTPUT.into() }
+                else { delays.failure_output(&error,budget.containment_deadline()) };
+            let rollback=tokio::time::timeout(budget.remaining().min(Duration::from_secs(10)),tx.rollback()).await;
+            let rollback_failed=!matches!(rollback,Ok(Ok(())));
             let intended=if rollback_failed {
                 if target.is_some() {OpResult::Failed{code:"db_restore_failed".into(),output:format!("{output}\n\n롤백에 실패했고 이전 설정으로 되돌리지도 못했습니다 — 설정을 확인하세요.")}}
                 else {OpResult::Failed{code:"publish_failed".into(),output:"Could not roll back apply metadata".into()}}
-            }else if capacity_refusal {super::capacity::result()}else{OpResult::Ok{apply:Some(ApplyResult{ok:false,output:output.clone(),rolled_back_to:None}),skipped:outcome.skipped.clone(),uncertain:true,phase:"done".into()}};
+            }else if capacity_refusal {super::capacity::result()}else{OpResult::Ok{apply:Some(ApplyResult{ok:false,output:output.clone(),rolled_back_to:None,not_started:None}),skipped:outcome.skipped.clone(),uncertain:true,phase:"done".into()}};
             let result=if matches!(mutation.operation.phase,Phase::Intent|Phase::PayloadStaged) {
                 mutation.operation.result=Some(serde_json::to_value(&intended)?);mutation.operation.advance(store,Phase::Done)?;
-                ApplyResult{ok:false,output,rolled_back_to:None}
-            }else{mutation.restore(&state.config,budget,"apply_validation_failed",intended).await?};
+                ApplyResult{ok:false,output,rolled_back_to:None,not_started:None}
+            }else{
+                match mutation.restore(&state.config,budget,"apply_validation_failed",intended).await {
+                    Ok(restored) => restored,
+                    Err(error) => {
+                        if rollback_failed {drop(deadpool_postgres::Client::take(client));}
+                        return Ok(OpResult::Failed{code:"unconfirmed".into(),output:format!("{output}\n이전 설정의 동작을 확인하지 못했습니다. ({error:#})")});
+                    }
+                }
+            };
             if rollback_failed {
                 drop(deadpool_postgres::Client::take(client));
                 return Ok(serde_json::from_value(mutation.operation.result.clone().context("Failure result missing")?)?);
             }
             if capacity_refusal {return Ok(super::capacity::result());}
+            let mut result = result;
+            if mutation.operation.restore_target.is_some() && !mutation.previous_confirmed {
+                result.output.push_str("\n원래 파일의 동작은 확인했지만, 직전 적용 상태가 불확실해 기준 설정을 확정하지 않았습니다. 다시 적용하세요.");
+            }
             return Ok(OpResult::Ok{apply:Some(result),skipped:outcome.skipped,uncertain:super::confirmation::uncertain(&state.config).await,phase:"done".into()});
         },
     };
@@ -790,7 +1072,7 @@ async fn mutate_locked(
     let label=if let Some(id)=&target {format!("rollback ← {}",snapshot_label.as_deref().unwrap_or_else(||id.get(..8).unwrap_or(id)))}
         else{requested_label.unwrap_or_else(||format!("apply @ {}",chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)))};
     let result=OpResult::Ok{apply:Some(staged.result.clone()),skipped:outcome.skipped.clone(),uncertain:false,phase:"done".into()};
-    let persist=async {
+    let persist=tokio::time::timeout_at(budget.completion_deadline().into(),async {
         set_completion_timeout(&tx,budget).await?;
         insert_snapshot(&tx,&data,actor.id.as_deref(),&label).await?;
         set_completion_timeout(&tx,budget).await?;
@@ -799,15 +1081,17 @@ async fn mutate_locked(
         tx.execute(OPERATION_AUDIT_SQL,&[&mutation.operation.id,&actor.id,&actor.label,&action,&target,&json!({"ok":true,"output":staged.result.output}),&actor.ip,&actor.via.as_ref().map(|via|json!(via))]).await?;
         // Active status stays running; persist the complete intended result before COMMIT can be lost.
         mutation.operation.result=Some(serde_json::to_value(&result)?);mutation.operation.save(store)?;
+        ensure!(Instant::now() < budget.completion_deadline(), "설정 적용의 완료 대기 시간이 지났습니다.");
         Ok::<_,anyhow::Error>(())
-    }.await;
+    }).await.context("설정 적용의 완료 대기 시간이 지났습니다.").and_then(|result| result)
+        .and_then(|()| budget.after_confirmation(false));
     if let Err(error)=persist {
-        let rollback=tokio::time::timeout(budget.remaining().min(std::time::Duration::from_secs(10)),tx.rollback()).await;
+        let rollback=tokio::time::timeout(budget.remaining().min(Duration::from_secs(10)),tx.rollback()).await;
         let restore=mutation.restore(&state.config,budget,"apply_metadata_failed",OpResult::Failed{code:"publish_failed".into(),output:error.to_string()}).await;
         if !matches!(rollback,Ok(Ok(()))) {drop(deadpool_postgres::Client::take(client));}
         restore?;return Err(error);
     }
-    let committed=tokio::time::timeout(budget.remaining().saturating_sub(super::confirmation::RESTORE_RESERVE),tx.commit()).await;
+    let committed=tokio::time::timeout_at(budget.completion_deadline().into(),tx.commit()).await;
     if !matches!(committed,Ok(Ok(()))) {
         // Persist the unknown branch before deciding to restore, including a kill between them.
         mutation.unknown_commit()?;
@@ -817,9 +1101,12 @@ async fn mutate_locked(
     }
     mutation.complete(&state.config,&result).await?;
     drop(files);drop(client);
-    notify_skipped(state,&outcome.skipped,budget).await;
-    notify_notices(state,&outcome.notices,budget).await;
-    notify_notices(state,&staged.notices,budget).await;
+    let notices = outcome.notices.into_iter().chain(staged.notices).collect::<Vec<_>>();
+    reconcile_incidents(state, json!([
+        skipped_incident(&outcome.skipped),
+        advisory_incident("config", &notices),
+        advisory_incident("cert", &[]),
+    ]), budget).await;
     Ok(result)
 }
 

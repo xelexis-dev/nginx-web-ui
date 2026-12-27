@@ -61,7 +61,7 @@ export function UpstreamDetail({
               id={data.id}
               targetName={data.name}
               action={deleteAction}
-              editHref={`${basePath}/${data.id}/edit`}
+              editHref={`${basePath}/${encodeURIComponent(data.id)}/edit`}
             />
           ) : undefined
         }

@@ -3,9 +3,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 // into tests/node_{service,registry,relay}.rs. These tests cover SSR presentation.
 import { isValidElement } from "react";
 import { NodeErrorCard, type NodeErrorCardProps } from "@/components/node-error";
-const mock = vi.hoisted(() => ({ read: vi.fn() }));
+const mock = vi.hoisted(() => {
+  const notFoundError = new Error("NEXT_NOT_FOUND");
+  return { read: vi.fn(), notFoundError, notFound: vi.fn(() => { throw notFoundError; }) };
+});
+vi.mock("next/navigation", () => ({ notFound: mock.notFound }));
 vi.mock("./api-page", () => ({ readPageView: mock.read }));
 import { authorizeNodePage, loadNodePage, loadNodePageAll } from "./node-page";
+import { routeParam } from "./route-param";
 const node = { id: "n1", name: "Node", baseUrl: "https://node.test" };
 const args = { nodeId: "n1", action: "config:read" as const, path: "/api/v1/audit", retryHref: "/nodes/n1/audit?page=2", listHref: "/nodes/n1/audit" };
 beforeEach(() => vi.clearAllMocks());
@@ -66,4 +71,46 @@ it("preserves local API navigation and outage errors",async()=>{
 it("uses the API authorization result for a creation page",async()=>{
   mock.read.mockResolvedValue({ok:true,node,effectiveRole:"editor",data:null});
   expect(await authorizeNodePage({...args,retryHref:"/nodes/n1/stream/new"})).toEqual({ok:true,node,effectiveRole:"editor"});
+});
+
+it.each([".", "..", "%2e", "%2E%2e", ".%2e", "%2E."])(
+  "rejects dot-only path segment %s before reading the view",
+  async (segment) => {
+    mock.read.mockResolvedValue({ ok: true, node, effectiveRole: "viewer", data: {} });
+    await expect(authorizeNodePage({
+      ...args,
+      retryHref: `/nodes/n1/reverse-proxy/${segment}/edit?filter=1`,
+    })).rejects.toBe(mock.notFoundError);
+    expect(mock.notFound).toHaveBeenCalledOnce();
+    expect(mock.read).not.toHaveBeenCalled();
+  },
+);
+it.each(["file.name", "%252e", "one%2F..%2Ftwo"])(
+  "preserves node resource segment %s and ignores dots in query and fragment",
+  async (segment) => {
+    mock.read.mockResolvedValue({ ok: true, node, effectiveRole: "viewer", data: {} });
+    const path = `/nodes/n1/audit/${segment}`;
+    await authorizeNodePage({ ...args, retryHref: `${path}?target=/../%2E&actor=.&page=2#/..` });
+    expect(mock.notFound).not.toHaveBeenCalled();
+    expect(mock.read).toHaveBeenCalledExactlyOnceWith(path, { target: "/../.", actor: ".", page: "2" });
+  },
+);
+it.each(["https://elsewhere.test/nodes/n1/audit", "/nodes/n10/audit"])(
+  "keeps the existing origin and node prefix checks for %s",
+  async (retryHref) => {
+    mock.read.mockResolvedValue({ ok: true, node, effectiveRole: "viewer", data: {} });
+    await expect(authorizeNodePage({ ...args, retryHref })).rejects.toThrow("Invalid node page route");
+    expect(mock.notFound).not.toHaveBeenCalled();
+    expect(mock.read).not.toHaveBeenCalled();
+  },
+);
+it.each([
+  ["a%2Fb", "a/b"],
+  ["a%20b", "a b"],
+  ["a%252Fb", "a%2Fb"],
+  ["plain-id", "plain-id"],
+  ["100%", "100%"],
+  ["%E0%A4%A", "%E0%A4%A"],
+])("decodes the route segment %s once and never throws", (segment, value) => {
+  expect(routeParam(segment)).toBe(value);
 });

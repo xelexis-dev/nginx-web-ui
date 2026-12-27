@@ -10,6 +10,8 @@ export const runtime = "nodejs";
 // Reads live DB state on every request; must not be prerendered at build time.
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "일반" };
+
 // 앱 주소와 이 설치에만 적용되는 지표 및 기록 보존 설정.
 export default async function GeneralSettingsPage() {
   const [settings, retention] = await Promise.all([

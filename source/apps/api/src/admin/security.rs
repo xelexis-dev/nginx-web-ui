@@ -96,7 +96,12 @@ pub async fn view(state: &AppState) -> AdminResult<SecurityView> {
     Ok(SecurityView { policy, gateways })
 }
 
-pub async fn update_policy(state: &AppState, actor: &SessionPrincipal, ctx: &RequestContext, next: TwoFactorPolicy) -> AdminResult<()> {
+pub async fn update_policy(
+    state: &AppState,
+    actor: &SessionPrincipal,
+    ctx: &RequestContext,
+    next: TwoFactorPolicy,
+) -> AdminResult<bool> {
     let mut client = state.db.get().await.map_err(unavailable)?;
     let tx = client.transaction().await.map_err(unavailable)?;
     // The singleton row, created with the defaults if absent (= TS "no row: nothing enforced"),
@@ -109,6 +114,21 @@ pub async fn update_policy(state: &AppState, actor: &SessionPrincipal, ctx: &Req
         .await
         .map_err(unavailable)?;
     let before = TwoFactorPolicy { require2fa_admin: row.get(0), require2fa_user: row.get(1), require2fa_oauth: row.get(2) };
+    // Lock order: app_settings, then users by ascending id. The caller belongs to the same statement
+    // and it runs before the write below: that write stores actor_id, and its foreign key would
+    // otherwise take the caller's row first, out of order.
+    tx.query(
+        "SELECT id FROM users WHERE id = $1 OR ($2::bool AND role = 'admin') OR ($3::bool AND role <> 'admin') \
+         OR ($4::bool AND id IN (SELECT user_id FROM oauth_accounts)) ORDER BY id FOR NO KEY UPDATE",
+        &[
+            &actor.user_id,
+            &(next.require2fa_admin != before.require2fa_admin),
+            &(next.require2fa_user != before.require2fa_user),
+            &(next.require2fa_oauth != before.require2fa_oauth),
+        ],
+    )
+    .await
+    .map_err(unavailable)?;
     tx.execute(
         "UPDATE app_settings SET require_2fa_admin = $1, require_2fa_user = $2, require_2fa_oauth = $3, actor_id = $4, updated_at = now() \
          WHERE id = 'current'",
@@ -119,16 +139,26 @@ pub async fn update_policy(state: &AppState, actor: &SessionPrincipal, ctx: &Req
     // Only the groups whose rule changed are signed out; overlapping bumps are harmless
     // (the version only has to change).
     let bumps = [
-        (next.require2fa_admin != before.require2fa_admin, "UPDATE users SET session_version = session_version + 1 WHERE role = 'admin'"),
-        (next.require2fa_user != before.require2fa_user, "UPDATE users SET session_version = session_version + 1 WHERE role <> 'admin'"),
+        (
+            next.require2fa_admin != before.require2fa_admin,
+            "UPDATE users SET session_version = session_version + 1 WHERE role = 'admin' RETURNING id",
+        ),
+        (
+            next.require2fa_user != before.require2fa_user,
+            "UPDATE users SET session_version = session_version + 1 WHERE role <> 'admin' RETURNING id",
+        ),
         (
             next.require2fa_oauth != before.require2fa_oauth,
-            "UPDATE users SET session_version = session_version + 1 WHERE id IN (SELECT DISTINCT user_id FROM oauth_accounts)",
+            "UPDATE users SET session_version = session_version + 1 WHERE id IN (SELECT DISTINCT user_id FROM oauth_accounts) RETURNING id",
         ),
     ];
+    let mut caller_signed_out = false;
     for (changed, sql) in bumps {
         if changed {
-            tx.execute(sql, &[]).await.map_err(unavailable)?;
+            let rows = tx.query(sql, &[]).await.map_err(unavailable)?;
+            caller_signed_out |= rows
+                .iter()
+                .any(|row| row.get::<_, &str>("id") == actor.user_id.as_str());
         }
     }
     let entry = AuditEntry {
@@ -140,7 +170,8 @@ pub async fn update_policy(state: &AppState, actor: &SessionPrincipal, ctx: &Req
         ..AuditEntry::default()
     };
     audit::write(&*tx, &entry).await.map_err(unavailable)?;
-    tx.commit().await.map_err(unavailable)
+    tx.commit().await.map_err(unavailable)?;
+    Ok(caller_signed_out)
 }
 
 /// Already revoked → nothing to do (no second audit row).

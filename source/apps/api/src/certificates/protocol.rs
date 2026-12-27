@@ -309,6 +309,14 @@ fn strip_controls(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
+/// What to look at, said after the text of the CA. A notification says it first (`jobs::notice_reason`).
+pub(super) const PROBLEM_HINTS: [(&str, &str); 4] = [
+    ("connection", "인증기관이 이 서버의 80 포트에 연결하지 못했습니다. 해외에서도 80 포트로 접속되는지 확인하세요."),
+    ("dns", "인증기관이 이 도메인의 DNS 레코드를 찾지 못했습니다."),
+    ("unauthorized", "검증 주소의 응답이 맞지 않습니다. 도메인이 이 서버를 가리키는지, 앞단 프록시가 요청을 그대로 넘기는지 확인하세요."),
+    ("caa", "도메인의 CAA 레코드가 이 인증기관의 발급을 막고 있습니다."),
+];
+
 fn format_acme_problem(kind: Option<&str>, detail: Option<&str>) -> Option<String> {
     let kind = strip_controls(kind.unwrap_or_default());
     let kind = kind.trim();
@@ -327,13 +335,7 @@ fn format_acme_problem(kind: Option<&str>, detail: Option<&str>) -> Option<Strin
         (true, false) => detail,
         (true, true) => return None,
     };
-    let hint = match kind {
-        "connection" => "인증기관이 이 서버의 80 포트에 연결하지 못했습니다. 해외에서도 80 포트로 접속되는지 확인하세요.",
-        "dns" => "인증기관이 이 도메인의 DNS 레코드를 찾지 못했습니다.",
-        "unauthorized" => "검증 주소의 응답이 맞지 않습니다. 도메인이 이 서버를 가리키는지, 앞단 프록시가 요청을 그대로 넘기는지 확인하세요.",
-        "caa" => "도메인의 CAA 레코드가 이 인증기관의 발급을 막고 있습니다.",
-        _ => "",
-    };
+    let hint = PROBLEM_HINTS.iter().find(|(known, _)| *known == kind).map_or("", |(_, hint)| *hint);
     if !hint.is_empty() {
         reason.push(' ');
         reason.push_str(hint);

@@ -74,8 +74,8 @@ export function KeyExport({ id, proofId, reveal, restart }: {
   if (!visible) return <Banner tone="info" title="키를 다시 보려면 본인 확인이 필요합니다." action={again} />;
   const errorBanner = downloadError && exportFailure(downloadError, true);
   return <>
-    <Banner tone="warning" title="이 키는 이 화면에서만 보여 줍니다">
-      이 화면을 떠나면 다시 보여 주지 않습니다. 서버 밖 안전한 곳에 보관하세요.
+    <Banner tone="warning" title="이 키를 서버 밖 안전한 곳에 보관하세요">
+      서버를 잃으면 이 키 없이는 백업을 복원할 수 없습니다. 다시 보려면 본인 확인이 필요합니다.
     </Banner>
     <div className={styles.exportGroup}>
       <CodePane title={`키 ${id}`} variant="secret" code={reveal.text.trimEnd()}
@@ -86,7 +86,7 @@ export function KeyExport({ id, proofId, reveal, restart }: {
               : <>파일 받기는 <Time value={reveal.expiresAt} precision="time" />까지 한 번</>}
         </>}
         actions={<Attachment endpoint={`${base}/download`} proofId={proofId}
-          disabled={expired || !!download || downloadPending || !!downloadError}
+          disabled={expired || !!download || !!downloadError} pending={downloadPending}
           onStart={() => setDownloadPending(true)}
           onError={(error) => {
             if (error.code === "backup_proof_used") return; // Read the original download time from the operation.

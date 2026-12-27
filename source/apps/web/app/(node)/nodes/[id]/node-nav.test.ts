@@ -22,7 +22,7 @@ import { nodeNavCategories } from "./node-nav";
 const NODE_ID = "node-1";
 
 function itemsOf(categoryId: string) {
-  const category = nodeNavCategories(NODE_ID).find((c) => c.id === categoryId);
+  const category = nodeNavCategories(NODE_ID, "admin").find((c) => c.id === categoryId);
   if (!category) throw new Error(`카테고리가 없습니다: ${categoryId}`);
   return category.items;
 }
@@ -62,7 +62,7 @@ describe("노드 섹션 내비게이션 — 프록시 계열 셋", () => {
 
 describe("노드 섹션 내비게이션 — 모든 링크가 이 노드 아래다", () => {
   it("로컬 주소로 새는 항목이 없다", () => {
-    const hrefs = nodeNavCategories(NODE_ID).flatMap((c) =>
+    const hrefs = nodeNavCategories(NODE_ID, "admin").flatMap((c) =>
       c.items.map((i) => i.href),
     );
 
@@ -73,10 +73,24 @@ describe("노드 섹션 내비게이션 — 모든 링크가 이 노드 아래�
   });
 
   it("노드 id 를 경로에 실제로 쓴다 — 상수로 굳어 있으면 다른 노드가 같은 화면을 연다", () => {
-    const other = nodeNavCategories("node-2").flatMap((c) =>
+    const other = nodeNavCategories("node-2", "admin").flatMap((c) =>
       c.items.map((i) => i.href),
     );
 
     expect(other.every((h) => h.startsWith("/nodes/node-2"))).toBe(true);
+  });
+});
+
+describe("노드 섹션 내비게이션 — 「연결 설정」은 admin 의 것이다", () => {
+  const labels = (role: "admin" | "editor" | "viewer") => nodeNavCategories(NODE_ID, role).flatMap((c) => c.items.map((i) => i.label));
+
+  it("admin 에게는 맨 끝에 있다", () => {
+    expect(labels("admin").at(-1)).toBe("연결 설정");
+  });
+
+  it.each(["editor", "viewer"] as const)("%s 에게는 그 탭만 없다", (role) => {
+    expect(labels(role)).toEqual(labels("admin").slice(0, -1));
+    // An empty group would leave a gap in the row.
+    expect(nodeNavCategories(NODE_ID, role).every((c) => c.items.length > 0)).toBe(true);
   });
 });

@@ -17,23 +17,28 @@ import {
 import Link from "next/link";
 import styles from "@/app/(app)/certificates/certificates.module.css";
 import toolbarStyles from "@/app/(app)/reverse-proxy/reverse-proxy.module.css";
-import { statusLabel, statusTone, type CertificateRowVM } from "./certificate-vm";
+import { applyRetryLabel, statusLabel, statusTone, type certificateValidity, type CertificateRowVM } from "./certificate-vm";
+import { heldLabels } from "./restore-hold-labels";
 
-type CertificateTableRow = Omit<CertificateRowVM, "expiresAt"> & { left: number | null };
+type CertificateTableRow = Omit<CertificateRowVM, "issuedAt" | "expiresAt"> & {
+  left: number | null;
+  validity: ReturnType<typeof certificateValidity>;
+};
 type StatusFilter = "all" | "issued" | "pending" | "attention";
-const EXPIRY_WARNING_DAYS = 30;
 
-function matchesStatus({ status, left }: CertificateTableRow, filter: StatusFilter): boolean {
+function matchesStatus({ status, validity, held, applyRetry }: CertificateTableRow, filter: StatusFilter): boolean {
   switch (filter) {
     case "all":
       return true;
     case "issued":
-      return status === "issued";
+      // One that has ended or is not valid yet is refused by browsers: it counts under 「확인 필요」 only.
+      return status === "issued" && validity?.state !== "ended" && validity?.state !== "early";
     case "pending":
-      return status === "issuing" || status === "awaiting-dns";
+      // A held first issue is not running: it waits for an admin.
+      return held !== "first" && (status === "issuing" || status === "awaiting-dns");
     case "attention":
-      return status === "failed" || status === "awaiting-dns" ||
-        (left !== null && left < EXPIRY_WARNING_DAYS);
+      return !!held || !!applyRetry || status === "failed" || status === "awaiting-dns" ||
+        !!validity;
   }
 }
 
@@ -122,7 +127,7 @@ export function CertificateTable({
             <Tr key={c.id}>
               <Td cell="primary" icon={<Icon name="certificate" />}>
                 {/* 별칭이 있으면 그것이 링크 이름이고 도메인은 아래 줄로 — 상세 제목과 같은 배치. */}
-                <Link href={`${basePath}/${c.id}`}>
+                <Link href={`${basePath}/${encodeURIComponent(c.id)}`}>
                   {c.alias ?? c.domains.primary ?? "—"}
                   {!c.alias && c.domains.extra > 0
                     ? ` 외 ${c.domains.extra}`
@@ -137,9 +142,19 @@ export function CertificateTable({
               </Td>
               <Td cell="status" label="상태">
                 <span className={styles.badgeRow}>
-                  <StatusBadge tone={statusTone(c.status)}>
-                    {statusLabel(c.status)}
-                  </StatusBadge>
+                  {c.held === "first" ? (
+                    <StatusBadge tone="warning">{heldLabels.first}</StatusBadge>
+                  ) : (
+                    <StatusBadge tone={c.validity?.tone ?? statusTone(c.status)}>
+                      {c.validity?.label ?? statusLabel(c.status)}
+                    </StatusBadge>
+                  )}
+                  {c.held && c.held !== "first" ? (
+                    <StatusBadge tone="warning" dot={false}>
+                      {heldLabels[c.held]}
+                    </StatusBadge>
+                  ) : null}
+                  {c.applyRetry ? <StatusBadge tone="info">{applyRetryLabel(c.applyRetry)}</StatusBadge> : null}
                   {c.source === "manual" ? (
                     <StatusBadge tone="neutral" dot={false}>
                       수동
@@ -152,22 +167,7 @@ export function CertificateTable({
                   ) : null}
                 </span>
               </Td>
-              <Td
-                label="만료"
-                tone={
-                  left !== null && left >= 0 && left < EXPIRY_WARNING_DAYS
-                    ? "warning"
-                    : undefined
-                }
-              >
-                {left === null ? (
-                  "—"
-                ) : left < 0 ? (
-                  <StatusBadge tone="error">만료</StatusBadge>
-                ) : (
-                  `D-${left}`
-                )}
-              </Td>
+              <Td label="만료">{left === null ? "—" : left <= 0 ? "만료" : `D-${left}`}</Td>
               <Td numeric label="연결 서버">
                 {c.linkedCount}
               </Td>

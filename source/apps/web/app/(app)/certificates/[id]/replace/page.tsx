@@ -1,6 +1,8 @@
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
-import { readPageView } from "@/lib/api-page";
+import type { CertificateDetailView } from "@repo/contracts";
+import { RefusedView } from "@/components/refused-view";
+import { readPageView, readRefusableView } from "@/lib/api-page";
 import { ImportForm } from "@/components/certificates/import-form";
 
 // 로컬 인증서 교체(수동 PEM 덮어쓰기). 폼 본문은
@@ -14,27 +16,31 @@ import { ImportForm } from "@/components/certificates/import-form";
 // 빼는 것이 이 화면에서는 아무것도 가리지 않는다.
 export const runtime = "nodejs";
 
+export const metadata = { title: "인증서 교체" };
+
 export default async function ReplaceCertificatePage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  // The second read names the certificate in the crumb (cached for the request).
-  await Promise.all([
-    readPageView(`/certificates/${id}/replace`),
-    readPageView(`/certificates/${id}`),
+  // The second read names the certificate here and in the crumb (cached for the request).
+  const [allowed, { data }] = await Promise.all([
+    readRefusableView(`/certificates/${id}/replace`),
+    readPageView<CertificateDetailView>(`/certificates/${id}`),
   ]);
+  if (!allowed) return <RefusedView />;
   return (
     <section className={layout.page}>
       <PageHeader
         title={<>인증서 교체</>}
+        description={data.alias ?? data.domains.primary}
       />
       <ImportForm
         info={<>연결된 서버에 바로 적용됩니다.</>}
         action={{ id: "certificates.replaceCertificate", args: [] }}
         certId={id}
-        cancelHref="/certificates"
+        cancelHref={`/certificates/${id}`}
       />
     </section>
   );

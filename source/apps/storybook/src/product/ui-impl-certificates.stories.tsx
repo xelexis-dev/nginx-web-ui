@@ -3,7 +3,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { PageHeader } from "@repo/ui";
 import type { OperationsTarget } from "@repo/presentation/operations-target";
-import { StreamList } from "@/components/streams/stream-list";
+import { StreamList, toStreamRows } from "@/components/streams/stream-list";
 import { StreamDetail } from "@/components/streams/stream-detail";
 import { StreamForm } from "@/components/streams/stream-form";
 import { CertificateList } from "@/components/certificates/certificate-list";
@@ -13,7 +13,7 @@ import { CertificateForm } from "@/components/certificates/certificate-form";
 import { CertificateEditForm } from "@/components/certificates/certificate-edit-form";
 import { ImportForm } from "@/components/certificates/import-form";
 import { NodeErrorCard } from "@/components/node-error";
-import type { CertificateDetailVM } from "@/components/certificates/certificate-vm";
+import { renewalButtonLabel, type CertificateDetailVM } from "@/components/certificates/certificate-vm";
 import layout from "@/components/page-layout.module.css";
 import { ProductFrame, productViewports } from "./frame";
 
@@ -31,7 +31,7 @@ const stream = { id: "database", listen: 15432, protocol: "tcp" as const, proxyP
 const certificate: CertificateDetailVM = {
   id: "cert-api", alias: "API 서비스 인증서", domains: { primary: "api.example.test", all: "api.example.test, www.api.example.test", extra: 1 },
   source: "acme", status: "issued", staging: false, challengeType: "http-01", dnsProvider: null,
-  issuedAt: new Date("2026-10-01T04:00:00Z"), expiresAt: new Date("2026-12-30T04:00:00Z"), lastAttemptAt: new Date("2026-10-01T04:00:00Z"),
+  issuedAt: new Date("2026-10-01T04:00:00Z"), expiresAt: new Date("2036-12-30T04:00:00Z"), lastAttemptAt: new Date("2026-10-01T04:00:00Z"),
   failureCount: 0, lastError: null, dnsOrder: null,
   issueLog: [{ at: "2026-10-01 04:00:00", zone: "UTC", level: "info", msg: "인증서 발급을 완료했습니다." }], linkedServers: [],
 };
@@ -41,13 +41,13 @@ function RoutePage({ route, node, offline, viewer, linkedCount }: { route: Route
   const target: OperationsTarget = node ? { kind: "node", id: "preview-node", name: nodeName } : { kind: "local" };
   const streamBase = prefix + "/stream", certBase = prefix + "/certificates";
   if (offline) return <section className={layout.page}><PageHeader title={routes[route][1]} /><NodeErrorCard nodeId="preview-node" retryHref={path} listHref="/nodes" failure={{ kind: "unreachable", message: "노드에 연결할 수 없습니다." }} /></section>;
-  if (route === "streamList") return <StreamList basePath={streamBase} data={{ items: [stream, { id: "resolver", listen: 15353, protocol: "udp", proxyPass: "resolver.example.test:53", enabled: false }], canWrite: !viewer }} />;
-  if (route === "streamDetail") return <StreamDetail basePath={streamBase} data={stream} canWrite={!viewer} toggleAction={node ? { id: "node.toggleNodeStream", args: ["preview-node"] } : { id: "stream.toggleStream", args: [] }} deleteAction={node ? { id: "node.deleteNodeStream", args: ["preview-node"] } : { id: "stream.deleteStream", args: [] }} />;
+  if (route === "streamList") return <StreamList basePath={streamBase} data={{ items: toStreamRows([stream, { id: "resolver", listen: 15353, protocol: "udp", proxyPass: "resolver.example.test:53", enabled: false }], null), canWrite: !viewer }} />;
+  if (route === "streamDetail") return <StreamDetail skippedReason={null} basePath={streamBase} data={stream} canWrite={!viewer} toggleAction={node ? { id: "node.toggleNodeStream", args: ["preview-node"] } : { id: "stream.toggleStream", args: [] }} deleteAction={node ? { id: "node.deleteNodeStream", args: ["preview-node"] } : { id: "stream.deleteStream", args: [] }} />;
   if (route === "certificateList") return <CertificateList basePath={certBase} data={{ items: [{ ...certificate, linkedCount }] }} write={viewer ? null : { newHref: certBase + "/new", importHref: certBase + "/import" }} />;
-  if (route === "certificateDetail") return <CertificateDetail basePath={certBase} serverBasePath={prefix + "/reverse-proxy"} data={{ ...certificate, linkedServers: linkedCount ? [{ id: "srv-api", serverName: "api.example.test", listen: 443 }] : [] }} uncovered={[]} dnsPanel={null}
-    actions={viewer ? null : <CertificateDetailActions id={certificate.id} targetName={certificate.alias ?? ""} cancelPath={certBase + "/cert-api/cancel"} editHref={certBase + "/cert-api/edit"} replaceHref={certBase + "/cert-api/replace"} status="issued" linkedCount={linkedCount} source="acme" challengeType="http-01" dnsAutomated={false} dnsOrderInFlight={false} dnsVerifying={false}
+  if (route === "certificateDetail") return <CertificateDetail renewLabel={viewer ? undefined : renewalButtonLabel(certificate)} basePath={certBase} serverBasePath={prefix + "/reverse-proxy"} data={{ ...certificate, linkedServers: linkedCount ? [{ id: "srv-api", serverName: "api.example.test", tlsPort: 443 }] : [] }} uncovered={[]} dnsPanel={null}
+    actions={viewer ? null : <CertificateDetailActions local={!node} renewLabel={renewalButtonLabel(certificate)} id={certificate.id} targetName={certificate.alias ?? ""} cancelPath={certBase + "/cert-api/cancel"} editHref={certBase + "/cert-api/edit"} replaceHref={certBase + "/cert-api/replace"} status="issued" linkedCount={linkedCount} source="acme" challengeType="http-01" dnsVerifying={false}
       retryAction={node ? { id: "node.retryNodeCertificate", args: ["preview-node"] } : { id: "certificates.retryCertificate", args: [] }} renewAction={node ? { id: "node.renewNodeCertificate", args: ["preview-node"] } : { id: "certificates.renewCertificate", args: [] }} renewDnsAction={node ? { id: "node.renewDnsNodeCertificate", args: ["preview-node"] } : { id: "certificates.renewDnsCertificate", args: [] }} deleteAction={node ? { id: "node.deleteNodeCertificate", args: ["preview-node"] } : { id: "certificates.deleteCertificate", args: [] }} />} />;
-  const cancelHref = route.startsWith("stream") ? streamBase + (route === "streamEdit" ? "/database" : "") : certBase + (route === "certificateEdit" ? "/cert-api" : "");
+  const cancelHref = route.startsWith("stream") ? streamBase + (route === "streamEdit" ? "/database" : "") : certBase + (route === "certificateEdit" || route === "certificateReplace" ? "/cert-api" : "");
   return <section className={layout.page}>
     <PageHeader title={routes[route][1]} />
     {route === "streamNew" || route === "streamEdit" ? <StreamForm target={target} action={node ? { id: route === "streamEdit" ? "node.updateNodeStream" : "node.createNodeStream", args: ["preview-node"] } : { id: route === "streamEdit" ? "stream.updateStream" : "stream.createStream", args: [] }} cancelHref={cancelHref} defaultValues={route === "streamEdit" ? { ...stream, version: "2026-10-31T12:00:00Z" } : undefined} reservedListenPorts={node ? undefined : [80, 3000, 3001]} /> : null}

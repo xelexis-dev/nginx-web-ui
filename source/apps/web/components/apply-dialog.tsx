@@ -16,6 +16,7 @@ import {
   type ApplyBarResult,
 } from "./apply-bar";
 import { useToast } from "./notifications/toast-provider";
+import { useShellAdmin } from "./operations/shell-role";
 import { ConfigDiffView } from "./config-diff-view";
 import { RenderedDiffView, type RenderedDiffState } from "./rendered-diff-view";
 import type { RemoteRenderedDiffResult } from "@repo/contracts";
@@ -30,23 +31,35 @@ export interface ApplyDialogProps {
   pendingCount: number;
   pendingHasBaseline: boolean;
   pendingDiff: ConfigDiff;
+  names?: Record<string, string>;
   applyAction: ApplyBarAction;
 }
-export function ReviewResultToast({
+/** Says the end of an apply as soon as it is known. The refresh of the same answer holds the new state back until the
+ * page is read, and a node that no longer answers takes the dialog away in that very step: an effect would never run. */
+export function useReviewAction(applyAction: ApplyBarAction) {
+  const { toast } = useToast();
+  const admin = useShellAdmin();
+  const send = useApiAction<ApplyBarResult | null>(applyAction);
+  return async (state: ApplyBarResult | null, form: FormData) => {
+    const result = await send(state, form);
+    if (result && result !== state) toast(applyResultToast(result, admin));
+    return result;
+  };
+}
+/** Closes the dialog together with the new state. The success was said when its answer came. */
+export function CloseAfterSuccess({
   result,
   onSuccess,
 }: {
   result: ApplyBarResult | null;
   onSuccess: () => void;
 }) {
-  const { toast } = useToast();
-  const shown = useRef<ApplyBarResult | null>(null);
+  const seen = useRef<ApplyBarResult | null>(null);
   useEffect(() => {
-    if (!result || result === shown.current) return;
-    shown.current = result;
-    toast(applyResultToast(result));
+    if (!result || result === seen.current) return;
+    seen.current = result;
     if (result.ok) onSuccess();
-  }, [result, toast, onSuccess]);
+  }, [result, onSuccess]);
   return null;
 }
 const reviewTabs = ["changes", "rendered"] as const;
@@ -153,12 +166,13 @@ export function ApplyDialog({
   pendingCount,
   pendingHasBaseline,
   pendingDiff,
+  names,
   applyAction,
 }: ApplyDialogProps) {
   const [result, formAction, pending] = useActionState<
     ApplyBarResult | null,
     FormData
-  >(useApiAction<ApplyBarResult | null>(applyAction), null);
+  >(useReviewAction(applyAction), null);
   const id = useId();
   const empty = pendingHasBaseline && pendingCount === 0;
   const pendingMessage = pendingIntro(pendingDiff, canApply);
@@ -186,7 +200,7 @@ export function ApplyDialog({
             <strong className={styles.targetName}>{targetLabel}</strong>
             <span className={styles.divider} aria-hidden />
             <span>
-              {pendingHasBaseline ? "미적용 " : "적용 상태 확인 필요 · "}
+              {pendingHasBaseline ? "미적용 " : "적용 상태 확인 필요 · 미적용 "}
               <strong>{pendingCount}</strong>건
             </span>
             <ul className={styles.counts} aria-label="변경 종류별 건수">
@@ -261,6 +275,7 @@ export function ApplyDialog({
             <div role="region" aria-label="미적용 변경 목록">
               <ConfigDiffView
                 diff={pendingDiff}
+                names={names}
                 target={target}
                 canEdit={canApply}
                 onNavigate={onClose}
@@ -271,7 +286,7 @@ export function ApplyDialog({
         )}
       </div>
       {canApply ? (
-        <ReviewResultToast result={result} onSuccess={onClose} />
+        <CloseAfterSuccess result={result} onSuccess={onClose} />
       ) : null}
     </Modal>
   );

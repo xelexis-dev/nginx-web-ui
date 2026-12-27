@@ -84,7 +84,7 @@ pub async fn authenticate(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "two_factor_required",
-            "토큰 주인이 2단계 인증을 등록해야 토큰을 쓸 수 있습니다.",
+            "토큰 주인이 2단계 인증을 설정해야 토큰을 쓸 수 있습니다.",
         ));
     }
     let scopes: serde_json::Value = row.get("scopes");

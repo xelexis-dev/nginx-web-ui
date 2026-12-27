@@ -1,12 +1,15 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { notFound } from "next/navigation";
 import { ImportForm } from "@/components/certificates/import-form";
 import {
+  readAlias,
   readText,
   type CertificateSource,
 } from "@/components/certificates/certificate-vm";
 import { loadNodePageAll } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 수동 인증서를 새 PEM 으로 교체하는 화면. 폼 본문은
 // components/certificates/import-form.tsx — 로컬
@@ -40,12 +43,21 @@ export const runtime = "nodejs";
 interface NodeCertificateResponse {
   certificate: {
     source: CertificateSource;
+    domains: string[];
+    /** An older node sends no alias key. */
+    alias?: string | null;
   };
 }
 
 interface ReplaceCertificateData {
   /** `"manual"` 이 아니면 이 화면이 존재하지 않는다 — 아래 `notFound()`. */
   source: CertificateSource;
+  /** Named as on the detail page: the alias, else the first domain. */
+  name: string;
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/certificates/[cid]/replace", "인증서 교체", props);
 }
 
 export default async function ReplaceNodeCertificatePage({
@@ -53,7 +65,8 @@ export default async function ReplaceNodeCertificatePage({
 }: {
   params: Promise<{ id: string; cid: string }>;
 }) {
-  const { id, cid } = await params;
+  const { id, cid: segment } = await params;
+  const cid = routeParam(segment);
   const basePath = `/nodes/${id}/certificates`;
 
   const loaded = await loadNodePageAll<"certificate", ReplaceCertificateData>({
@@ -66,7 +79,7 @@ export default async function ReplaceNodeCertificatePage({
     paths: { certificate: `/api/v1/certificates/${encodeURIComponent(cid)}` },
     subjects: { certificate: "그 인증서를" },
     // 「다시 시도」는 이 교체 화면, 「목록으로 돌아가기」는 목록이다.
-    retryHref: `${basePath}/${cid}/replace`,
+    retryHref: `${basePath}/${encodeURIComponent(cid)}/replace`,
     listHref: basePath,
     toViewModel: (raw) => {
       const { certificate } = raw.certificate as NodeCertificateResponse;
@@ -79,6 +92,7 @@ export default async function ReplaceNodeCertificatePage({
         // 그 경우가 §9 카드(「노드에서 오류가 발생했습니다」)가 된다
         // (`dnsSubmittedAt` 을 상세에서 읽는 것과 같은 갈래).
         source: readText(certificate.source, "source") as CertificateSource,
+        name: readAlias(certificate.alias, "alias") ?? readText(certificate.domains[0] ?? "", "domains[0]"),
       };
     },
   });
@@ -100,9 +114,10 @@ export default async function ReplaceNodeCertificatePage({
     <section className={layout.page}>
       {/* 로컬 교체 화면과 **같은 머리다** — 「← 상세로」 링크가 없는 것도
               같다(수정 화면에는 있다). 나갈 길은 폼의 「취소」이고 그것도 로컬과
-              같은 곳(인증서 목록)을 가리킨다. */}
+              같은 곳(그 인증서의 상세)을 가리킨다. */}
       <PageHeader
         title={<>인증서 교체</>}
+        description={loaded.data.name}
       />
       {/* 서버 액션을 `nodeId` 로 묶어 폼에 넘긴다 — 폼이 보는 시그니처는
           `(prev, formData)` 그대로라 로컬 액션과 구분되지 않는다. */}
@@ -111,7 +126,7 @@ export default async function ReplaceNodeCertificatePage({
         target={{ kind: "node", id, name: loaded.node.name }}
         action={{ id: "node.replaceNodeCertificate", args: [id] }}
         certId={cid}
-        cancelHref={basePath}
+        cancelHref={`${basePath}/${encodeURIComponent(cid)}`}
       />
     </section>
   );

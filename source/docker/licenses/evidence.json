@@ -11,7 +11,7 @@
     "docker/pins/inventory/runtime-arm64.tsv": "28adfc58ebc51f3977c8f7bd65c59056e46139513626a33c08613935b6d78d9b",
     "docker/turbo/package-lock.json": "90541d8aac02c8edc1506278f64156743e6bc4f4278be7bb0ecb28a7b3e82254",
     "package.json": "c8d669874cc3c0f44f498b8d066075cc1c806285a5d4249ca1ab08f88f735667",
-    "yarn.lock": "c7c27a0af23fc6c0ba2603a48a766c6ee03538fec60cf2cc0875509172467e88",
+    "yarn.lock": "db2e2fa39672ba418b88ef71391a0eaf7769c6d471091959b9e5aa08cc4e8cdf",
     ".yarn/patches/node-gyp-13.0.1-tar8.patch": "641d04152de3aa89cd923c86cd8a996ba585ff337877afee657428fff0ea099f",
     "Dockerfile:ARG": "d6b97f7f959334a504b3da4aec481e890bc86ffc7e85746e3e76533fbbd6ec35"
   },
@@ -60276,1028 +60276,1028 @@
       ]
     },
     {
-      "id": "npm:@rolldown/binding-android-arm64=1.1.5",
+      "id": "npm:@rolldown/binding-android-arm64=1.1.8",
       "name": "@rolldown/binding-android-arm64",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "246e84279c4ccdc79562f2703d43b9a33fabc468ab63ba4c00cd34aae3072125",
+      "archiveSha256": "e74ca0c654bb6bcf384f23f3ed2b3f377602d47c51c23a4df6b09fcb5a44a34a",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "246e84279c4ccdc79562f2703d43b9a33fabc468ab63ba4c00cd34aae3072125",
+          "archiveSha256": "e74ca0c654bb6bcf384f23f3ed2b3f377602d47c51c23a4df6b09fcb5a44a34a",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "1b7ebfdd9a55394b13f8c92656838fa6c0e200c8cdfd42f4bb061b9c92754905",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "246e84279c4ccdc79562f2703d43b9a33fabc468ab63ba4c00cd34aae3072125",
+          "archiveSha256": "e74ca0c654bb6bcf384f23f3ed2b3f377602d47c51c23a4df6b09fcb5a44a34a",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "d88666f4f9ad05bc8d82d4e9056ac6ea44e448de8a595fd3dd017b9e2c2206b6",
+          "sha256": "7953b073f108cb07822ac1ec178ae2e4ec22a0ef69aad6e5705fe9b61734a9c6",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-darwin-arm64=1.1.5",
+      "id": "npm:@rolldown/binding-darwin-arm64=1.1.8",
       "name": "@rolldown/binding-darwin-arm64",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "483f67609297a9f4c45a4447542728bc0b69dec18cf4da0252ecaabf70affb75",
+      "archiveSha256": "1f6a7b63049a25c670292b64fd5a7a77d3b31ce1acb7d367e3e0d4b461b4bf2f",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "483f67609297a9f4c45a4447542728bc0b69dec18cf4da0252ecaabf70affb75",
+          "archiveSha256": "1f6a7b63049a25c670292b64fd5a7a77d3b31ce1acb7d367e3e0d4b461b4bf2f",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "d0ed9ea9f9b8215381c7db10404bb507d7e54146c4a6a2fa80ca1e8dccd3dad1",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "483f67609297a9f4c45a4447542728bc0b69dec18cf4da0252ecaabf70affb75",
+          "archiveSha256": "1f6a7b63049a25c670292b64fd5a7a77d3b31ce1acb7d367e3e0d4b461b4bf2f",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "45f690a1f93c1fe66a387398190efad05cab14fd0d3783dfed12444ad5714559",
+          "sha256": "1ed32bd9e2157f277218b88af67ea3b05ff48dbcae3d273645ea94daa859cea2",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-darwin-x64=1.1.5",
+      "id": "npm:@rolldown/binding-darwin-x64=1.1.8",
       "name": "@rolldown/binding-darwin-x64",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "88533b1aa206d02aac342b83457fa584cd696f37dcbf9390a73541126b489874",
+      "archiveSha256": "d19ebbbc2a90ae734670b6294acd8dde1a360426ad24b72fa719bf2ce795ed55",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "88533b1aa206d02aac342b83457fa584cd696f37dcbf9390a73541126b489874",
+          "archiveSha256": "d19ebbbc2a90ae734670b6294acd8dde1a360426ad24b72fa719bf2ce795ed55",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "17b24239a0d12fbc67232f7e032c4cc5bf95fbb094ccafefaa2279c0f483be3e",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "88533b1aa206d02aac342b83457fa584cd696f37dcbf9390a73541126b489874",
+          "archiveSha256": "d19ebbbc2a90ae734670b6294acd8dde1a360426ad24b72fa719bf2ce795ed55",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "61baa14dae978ff4f56d567ef86075b1e8221cd9cbcd96b69c46c742c55871d5",
+          "sha256": "a153207f963aa2ce3ee6ca468af04bef361b8ed165f1e364c59c17127cb66d03",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-freebsd-x64=1.1.5",
+      "id": "npm:@rolldown/binding-freebsd-x64=1.1.8",
       "name": "@rolldown/binding-freebsd-x64",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "ca01bce02c0cb002476660d8eaed3adb9e60a9a4bb5879507d69b6027f911654",
+      "archiveSha256": "84fc567f7645a191f78c44ca70aa07d74abf3ac680872a4558785ddda0b90a13",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "ca01bce02c0cb002476660d8eaed3adb9e60a9a4bb5879507d69b6027f911654",
+          "archiveSha256": "84fc567f7645a191f78c44ca70aa07d74abf3ac680872a4558785ddda0b90a13",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "49a96b1c933f8d8473ef1b0e30f514206266771d654063dc216d4ac087ad617e",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "ca01bce02c0cb002476660d8eaed3adb9e60a9a4bb5879507d69b6027f911654",
+          "archiveSha256": "84fc567f7645a191f78c44ca70aa07d74abf3ac680872a4558785ddda0b90a13",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "b8c3e09dabc26d238e99d1d9d179d9e9d1db85b8ef85893131f4a839ef97092f",
+          "sha256": "da462eca0e6324ba314d6ceaeda045bd3aa8d7efc61b705da71954585a7c99d5",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-arm-gnueabihf=1.1.5",
+      "id": "npm:@rolldown/binding-linux-arm-gnueabihf=1.1.8",
       "name": "@rolldown/binding-linux-arm-gnueabihf",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "bd31613e73bd459364014690c2677f5e81502dc3452141464e4e3bcac914b160",
+      "archiveSha256": "bbeeb44eb6701dbf1c2957fe9b05f9ce58465593d2ac14f9c9a301ca83990d78",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "bd31613e73bd459364014690c2677f5e81502dc3452141464e4e3bcac914b160",
+          "archiveSha256": "bbeeb44eb6701dbf1c2957fe9b05f9ce58465593d2ac14f9c9a301ca83990d78",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "62236ef2e2d3c42ddfc96ae8c34f320fc5ce57eae817fae63dc3d49c6e1cf90d",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "bd31613e73bd459364014690c2677f5e81502dc3452141464e4e3bcac914b160",
+          "archiveSha256": "bbeeb44eb6701dbf1c2957fe9b05f9ce58465593d2ac14f9c9a301ca83990d78",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "f89cf6a8bf3ee0d2699c09a8e3d1d526004331b9515361f0927bfb1d10598e63",
+          "sha256": "50d0ac10a8f71ea5314d6e64c54ae099c2171a0389d1e07c4678558a81a643cf",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-arm64-gnu=1.1.5",
+      "id": "npm:@rolldown/binding-linux-arm64-gnu=1.1.8",
       "name": "@rolldown/binding-linux-arm64-gnu",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "4c1b4c32884463fcf8f8884dca2bdfa7d002d5f257b2a7936383c25749d1b904",
+      "archiveSha256": "a6e278fcd91da4b603a76b78b6f52587307ea7543d00e4c933fe3610d2238a16",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "4c1b4c32884463fcf8f8884dca2bdfa7d002d5f257b2a7936383c25749d1b904",
+          "archiveSha256": "a6e278fcd91da4b603a76b78b6f52587307ea7543d00e4c933fe3610d2238a16",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "ac6d866d042c697683cb134124829f21b997f1dcf00dc69d33def096a3bb30b2",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "4c1b4c32884463fcf8f8884dca2bdfa7d002d5f257b2a7936383c25749d1b904",
+          "archiveSha256": "a6e278fcd91da4b603a76b78b6f52587307ea7543d00e4c933fe3610d2238a16",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "6321e37fd886d191e1f0ce9e6478410b5c66a56a7594e0c063c7d6db4639523c",
+          "sha256": "fce1bbaa77053706904a8957e815f417e557d70c70db941151e94dc990eb521c",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-arm64-musl=1.1.5",
+      "id": "npm:@rolldown/binding-linux-arm64-musl=1.1.8",
       "name": "@rolldown/binding-linux-arm64-musl",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "7fdf4eea56130cc1f0be0126fff51346ee721014b2dd65b765dc6217b4d9b01d",
+      "archiveSha256": "db0e09312e04e9defb11e78288f8a95d37d3112446b3a804b87257f33544c256",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "7fdf4eea56130cc1f0be0126fff51346ee721014b2dd65b765dc6217b4d9b01d",
+          "archiveSha256": "db0e09312e04e9defb11e78288f8a95d37d3112446b3a804b87257f33544c256",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "7146f7dfb97aa4c355f176a8c18c80bcb0dc2b538b88c943b2c4413237056396",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "7fdf4eea56130cc1f0be0126fff51346ee721014b2dd65b765dc6217b4d9b01d",
+          "archiveSha256": "db0e09312e04e9defb11e78288f8a95d37d3112446b3a804b87257f33544c256",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "a522d59f87164d43db1ca2d85734811aacddc36bb47275c72ac569b5713f7203",
+          "sha256": "266c93bb975b7fc6d2759c34e161b8ad24d53a7cd2a9d2f01334a6576b00c731",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-ppc64-gnu=1.1.5",
+      "id": "npm:@rolldown/binding-linux-ppc64-gnu=1.1.8",
       "name": "@rolldown/binding-linux-ppc64-gnu",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "cdd6b17ecdaf504f17c8ef68a859df7b55dccc4eda0f81399da1fc3ab94692c0",
+      "archiveSha256": "7639468ea91844d863368dc1426f699b0a5a59eec028885fdad52c978c557a54",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "cdd6b17ecdaf504f17c8ef68a859df7b55dccc4eda0f81399da1fc3ab94692c0",
+          "archiveSha256": "7639468ea91844d863368dc1426f699b0a5a59eec028885fdad52c978c557a54",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "1838c3b065e2092a03758d8563a6c17c92d4ae57ff72c2462e835602f310d865",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "cdd6b17ecdaf504f17c8ef68a859df7b55dccc4eda0f81399da1fc3ab94692c0",
+          "archiveSha256": "7639468ea91844d863368dc1426f699b0a5a59eec028885fdad52c978c557a54",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "a57fa622ce43eacbdded281735952dffe3b63051b93925042e401f65f745bace",
+          "sha256": "6619deb98f67a391442536249a6f747b115b5bfbe3f8dca242e7089c1dcfb99d",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-s390x-gnu=1.1.5",
+      "id": "npm:@rolldown/binding-linux-s390x-gnu=1.1.8",
       "name": "@rolldown/binding-linux-s390x-gnu",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "04494db4c52bb9fbca500dba00887c41bd40e12c4228d139200ba71fb26ca27d",
+      "archiveSha256": "b6578ca4236979dffccf2a984eb5c7330e60ef65ce9f03eda3cb810567f80e48",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "04494db4c52bb9fbca500dba00887c41bd40e12c4228d139200ba71fb26ca27d",
+          "archiveSha256": "b6578ca4236979dffccf2a984eb5c7330e60ef65ce9f03eda3cb810567f80e48",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "069d5fa22aaafa3c165bbe2aab6e127f3a65a62dd0c670ceb2fef415ca961eed",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "04494db4c52bb9fbca500dba00887c41bd40e12c4228d139200ba71fb26ca27d",
+          "archiveSha256": "b6578ca4236979dffccf2a984eb5c7330e60ef65ce9f03eda3cb810567f80e48",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "5411e0e4c8cd4e8f29735089d097bc589faa5608b1189896d5eabf504fe281ba",
+          "sha256": "9c43282dbd17295459eed8a77a0cdf877aa7fc341fbca735b759ec878c4419a5",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-x64-gnu=1.1.5",
+      "id": "npm:@rolldown/binding-linux-x64-gnu=1.1.8",
       "name": "@rolldown/binding-linux-x64-gnu",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "f9810c10a3bdd9e962c43c42234c8b661e389fdc75febeec19da0c68928be913",
+      "archiveSha256": "849c06d590672b4c5fb1db5b7941ec9b139cd0818a24924cc6732ff0d9f420b3",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "f9810c10a3bdd9e962c43c42234c8b661e389fdc75febeec19da0c68928be913",
+          "archiveSha256": "849c06d590672b4c5fb1db5b7941ec9b139cd0818a24924cc6732ff0d9f420b3",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "8424466220cb244a154dc80cf19b4252ee20aef8f13a04a50eeac672cd0aaed7",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "f9810c10a3bdd9e962c43c42234c8b661e389fdc75febeec19da0c68928be913",
+          "archiveSha256": "849c06d590672b4c5fb1db5b7941ec9b139cd0818a24924cc6732ff0d9f420b3",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "4c465654b3cf360a6a25f5760f249c60613eded29ac881de585780a614975a7b",
+          "sha256": "94b7062c68c5cb773b82897fa9fc1bfef4d4fcc34dd4455dfe646f70fa3f6e0b",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-linux-x64-musl=1.1.5",
+      "id": "npm:@rolldown/binding-linux-x64-musl=1.1.8",
       "name": "@rolldown/binding-linux-x64-musl",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "f2d0ee7d098db5b06b8930802f4fb446cd8baab5ee4a0e486d60f96d21ca93e4",
+      "archiveSha256": "7fa82ce685763bd8cd47b7d640cd22df35102b08571f12366149306cf62c8be8",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "f2d0ee7d098db5b06b8930802f4fb446cd8baab5ee4a0e486d60f96d21ca93e4",
+          "archiveSha256": "7fa82ce685763bd8cd47b7d640cd22df35102b08571f12366149306cf62c8be8",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "e7acffa3ec53e02b1b6cee13d6222548ce2bfb827325419c36fc25b19070a63b",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "f2d0ee7d098db5b06b8930802f4fb446cd8baab5ee4a0e486d60f96d21ca93e4",
+          "archiveSha256": "7fa82ce685763bd8cd47b7d640cd22df35102b08571f12366149306cf62c8be8",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "553636d605c8d08a9ba921d4b8c40b65ecfd2b96c3692bc42e2e0344fb364fd3",
+          "sha256": "18dff7a9a6c54b1190ed6c87adcace1bb8eb9e65beba416d1423b6d1f30d8281",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-openharmony-arm64=1.1.5",
+      "id": "npm:@rolldown/binding-openharmony-arm64=1.1.8",
       "name": "@rolldown/binding-openharmony-arm64",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "e0183b1cfe5fbc3b47f0656edb2e6120a99647aa8c256967f0a1efbc9961255e",
+      "archiveSha256": "9fcd339342fe5c3869c4c3e2655b1b2d782cdbb2b3088249150bf9920ff5cc98",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "e0183b1cfe5fbc3b47f0656edb2e6120a99647aa8c256967f0a1efbc9961255e",
+          "archiveSha256": "9fcd339342fe5c3869c4c3e2655b1b2d782cdbb2b3088249150bf9920ff5cc98",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "e9796ba145a036f8ad922661c7dce9331eb3785a63ada79c67c8a52292dc347a",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e0183b1cfe5fbc3b47f0656edb2e6120a99647aa8c256967f0a1efbc9961255e",
+          "archiveSha256": "9fcd339342fe5c3869c4c3e2655b1b2d782cdbb2b3088249150bf9920ff5cc98",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "d47d61f9915f7348c207a72af11d73806feced63fa046cb1bbac6cabb0fcf824",
+          "sha256": "623acf5dc415216dd49e5fda2613d4178ac5894828532e3a84335e1feaed7e55",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-wasm32-wasi=1.1.5",
+      "id": "npm:@rolldown/binding-wasm32-wasi=1.1.8",
       "name": "@rolldown/binding-wasm32-wasi",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "85bab0bfa490f0bde20f8d2a60838285add911abf12ceef866e26322141bcd15",
+      "archiveSha256": "113921a0b9057793aaafa8bb4bc01aa57cf5c0b9711b6516fb2efba9ca925f57",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "85bab0bfa490f0bde20f8d2a60838285add911abf12ceef866e26322141bcd15",
+          "archiveSha256": "113921a0b9057793aaafa8bb4bc01aa57cf5c0b9711b6516fb2efba9ca925f57",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "9a5ecc3b46921e54292aa37c54add0bbd56bc60c78af6bb3e113bd39160a1077",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "85bab0bfa490f0bde20f8d2a60838285add911abf12ceef866e26322141bcd15",
+          "archiveSha256": "113921a0b9057793aaafa8bb4bc01aa57cf5c0b9711b6516fb2efba9ca925f57",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "5d1071ff1352b97e8d6737893e977ce4e18735f02d10ede163fb4c110e2a2f6c",
+          "sha256": "c4e6b0058bf9770c7dc9beb4b4eac6d24da053aa1457790e491146ea8a359e94",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "85bab0bfa490f0bde20f8d2a60838285add911abf12ceef866e26322141bcd15",
+          "archiveSha256": "113921a0b9057793aaafa8bb4bc01aa57cf5c0b9711b6516fb2efba9ca925f57",
           "source": "package/rolldown-binding.wasi-browser.js",
           "encoding": "utf-8",
           "sha256": "1cffefe32070b5693a2bbc3c6f17c8554745ba2be92276d8e8dda7a376c790c5",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-win32-arm64-msvc=1.1.5",
+      "id": "npm:@rolldown/binding-win32-arm64-msvc=1.1.8",
       "name": "@rolldown/binding-win32-arm64-msvc",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "1f7e0fe39f6e84b0b8bf481edc58b13253f63cfe5646e14f33e17b68bd5ac965",
+      "archiveSha256": "024a5d2e42b1ec45134d8017099ab58d41dc4253217ca51f4b22eb07c87badbc",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "1f7e0fe39f6e84b0b8bf481edc58b13253f63cfe5646e14f33e17b68bd5ac965",
+          "archiveSha256": "024a5d2e42b1ec45134d8017099ab58d41dc4253217ca51f4b22eb07c87badbc",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "d51cf866b508b4e79c848f6ba572c586480671bf417185d8ecd06e1a51cb2d76",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "1f7e0fe39f6e84b0b8bf481edc58b13253f63cfe5646e14f33e17b68bd5ac965",
+          "archiveSha256": "024a5d2e42b1ec45134d8017099ab58d41dc4253217ca51f4b22eb07c87badbc",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "4e222ba9d4c2b3cbef6850c81002d122d1808f6ec8f35952d318df770c191bf2",
+          "sha256": "0581854bf9e7e3979b819c3be891d706ff4a0f81e47e32305884fc0e30738907",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
     },
     {
-      "id": "npm:@rolldown/binding-win32-x64-msvc=1.1.5",
+      "id": "npm:@rolldown/binding-win32-x64-msvc=1.1.8",
       "name": "@rolldown/binding-win32-x64-msvc",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "5c28be2c40599918af90d78b6f765b7bafa08abe6c311ae9c0befd04afe06827",
+      "archiveSha256": "e126c8d63f1bc2ae5a1db5e9e16dd6190336a84d4571663f7782bfb811667b82",
       "upstreamArchives": [
         {
-          "identity": "github:/rolldown/rolldown=f09947ab017d6df74299f691853dcfc4f4f0f86e",
-          "sha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f"
+          "identity": "github:/rolldown/rolldown=7b3948a52a23d193513b81cf535a8d8c409827aa",
+          "sha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2"
         }
       ],
       "encodings": [
         {
-          "archiveSha256": "5c28be2c40599918af90d78b6f765b7bafa08abe6c311ae9c0befd04afe06827",
+          "archiveSha256": "e126c8d63f1bc2ae5a1db5e9e16dd6190336a84d4571663f7782bfb811667b82",
           "source": "package/README.md",
           "encoding": "utf-8",
           "sha256": "327b514303b86e589a6d6bb831928bb9720678fb72648f81c8c2cdcb2f7a856f",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "5c28be2c40599918af90d78b6f765b7bafa08abe6c311ae9c0befd04afe06827",
+          "archiveSha256": "e126c8d63f1bc2ae5a1db5e9e16dd6190336a84d4571663f7782bfb811667b82",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "c279ef0d0a09cfb3accca9b7c07612890f113ac4815e97fd99756e8008380c73",
+          "sha256": "a262bd2ac7a837904f91cbbd9d4ff08b2421d58ca0b97eec5f119cac5f37c39d",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "e955b3a745dadbfdeec536a7abdfca7d36a3298a64333495163d4f8a46cb639f",
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "archiveSha256": "2bd5511a4b46266766811e5531bed515e8d70ed0d3d0b2525dc7d55495718de2",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "encoding": "utf-8",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
           "replacementCharacters": 0
         }
       ],
-      "textSha256": "14a6f1088510907f00ecbff57b560d9320a8d27a92cff9df8ea208996c617e2c",
+      "textSha256": "954affcd4e7168cf0bce0a2ba891ce699577884e73565007f2e892cef9f43adf",
       "parts": [
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         },
         {
-          "source": "rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
+          "source": "rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license",
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
       ]
@@ -72632,28 +72632,28 @@
       ]
     },
     {
-      "id": "npm:rolldown=1.1.5",
+      "id": "npm:rolldown=1.1.8",
       "name": "rolldown",
-      "version": "1.1.5",
+      "version": "1.1.8",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "1c5ed26d1c8d29fb9b35050679c411f3eaf8357e857873003a691df1e66dfdc9",
+      "archiveSha256": "fd00a71fa1116c350800448d6d630266282e19d003cfc7bff894ef7c09fcdcc6",
       "upstreamArchives": [],
       "encodings": [
         {
-          "archiveSha256": "1c5ed26d1c8d29fb9b35050679c411f3eaf8357e857873003a691df1e66dfdc9",
+          "archiveSha256": "fd00a71fa1116c350800448d6d630266282e19d003cfc7bff894ef7c09fcdcc6",
           "source": "package/LICENSE",
           "encoding": "utf-8",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "1c5ed26d1c8d29fb9b35050679c411f3eaf8357e857873003a691df1e66dfdc9",
+          "archiveSha256": "fd00a71fa1116c350800448d6d630266282e19d003cfc7bff894ef7c09fcdcc6",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "01de4c2d7ebcc0f36c92f41e4ecab383ae7f5dd2e26f8f4b640fc58ca9c8f8e7",
+          "sha256": "77b5e9c0e2036727b9d9647c959632cbf4815213bd93df88732018a99eada1ce",
           "replacementCharacters": 0
         }
       ],
@@ -75739,28 +75739,28 @@
       ]
     },
     {
-      "id": "npm:vite=8.1.6",
+      "id": "npm:vite=8.1.7",
       "name": "vite",
-      "version": "8.1.6",
+      "version": "8.1.7",
       "ecosystem": "npm",
       "arch": "all",
       "coverage": "source/build/runtime-superset",
       "spdx": "MIT",
-      "archiveSha256": "4e512df2b82176a9b7462d72188e984bda6d55629a46d506f43cff7848957ee1",
+      "archiveSha256": "5102ed320612b9cb5c771b7ac8535d5e7aa91453390f939250dfcc1889686db0",
       "upstreamArchives": [],
       "encodings": [
         {
-          "archiveSha256": "4e512df2b82176a9b7462d72188e984bda6d55629a46d506f43cff7848957ee1",
+          "archiveSha256": "5102ed320612b9cb5c771b7ac8535d5e7aa91453390f939250dfcc1889686db0",
           "source": "package/LICENSE.md",
           "encoding": "utf-8",
           "sha256": "b1d741c26b53de1bbc0d4d7d3365b79888f9fe511527544a8a7b8e24dec43147",
           "replacementCharacters": 0
         },
         {
-          "archiveSha256": "4e512df2b82176a9b7462d72188e984bda6d55629a46d506f43cff7848957ee1",
+          "archiveSha256": "5102ed320612b9cb5c771b7ac8535d5e7aa91453390f939250dfcc1889686db0",
           "source": "package/package.json",
           "encoding": "utf-8",
-          "sha256": "a9a79d7a1bd9a20ca0dbfb596b6f5218992ea4ce223ad96e7c52eb4f5ebeded2",
+          "sha256": "f75f85cee9646d7b04b239991b0a62aa0268349b80d5509041fc9db26758e445",
           "replacementCharacters": 0
         }
       ],

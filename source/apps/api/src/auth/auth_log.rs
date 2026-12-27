@@ -19,6 +19,9 @@ pub enum FailureReason {
     AccountPending,
     /// Refused before any password work: this address is over its cap.
     IpThrottled,
+    /// Refused before the code was looked at: codes of the authenticator app are closed for this
+    /// account. The address may be the owner's own, so fail2ban should not act on it.
+    AccountThrottled,
 }
 
 impl FailureReason {
@@ -28,6 +31,7 @@ impl FailureReason {
             FailureReason::AccountDisabled => "account_disabled",
             FailureReason::AccountPending => "account_pending",
             FailureReason::IpThrottled => "ip_throttled",
+            FailureReason::AccountThrottled => "account_throttled",
         }
     }
 }
@@ -94,6 +98,33 @@ mod tests {
             assert!(line(Some(forged), FailureReason::AccountPending, at).contains(" ip=- reason=account_pending"), "{forged:?}");
         }
         assert!(line(None, FailureReason::AccountDisabled, at).contains(" ip=- reason=account_disabled"));
+    }
+
+    /// `ip_throttled` stays out: a whole IPv6 /64 shares that lock, so counting it would ban an
+    /// address that never failed. The failed sign-ins behind a lock have lines of their own.
+    #[test]
+    fn shipped_fail2ban_filter_counts_only_failures_of_the_address_itself() {
+        let filter = include_str!("../../../../docker/fail2ban/filter.d/nginx-web-ui-auth.conf");
+        assert_eq!(filter.matches("reason=(?:").count(), 1);
+        let rule = filter.lines().find(|line| line.starts_with("failregex =")).unwrap();
+        let (_, rest) = rule.split_once("reason=(?:").unwrap();
+        let (reasons, end) = rest.split_once(')').unwrap();
+        let counted = [FailureReason::BadCredentials, FailureReason::AccountDisabled].map(FailureReason::as_str);
+        assert_eq!(reasons, counted.join("|"));
+        assert_eq!(end, r"\s*$");
+    }
+
+    /// The address of such a refusal may be the owner's own, or a neighbour's behind it.
+    #[test]
+    fn account_throttled_does_not_match_the_shipped_filter() {
+        let filter = include_str!("../../../../docker/fail2ban/filter.d/nginx-web-ui-auth.conf");
+        let rule = filter.lines().find(|line| line.starts_with("failregex =")).unwrap();
+        let counted = rule.split_once("reason=(?:").unwrap().1.split_once(')').unwrap().0;
+        let reason = FailureReason::AccountThrottled.as_str();
+        assert_eq!(reason, "account_throttled");
+        // The rule ends right after the reason, so only a whole word of the list can match.
+        assert!(counted.split('|').all(|word| word != reason), "{counted}");
+        assert!(line(Some("203.0.113.5"), FailureReason::AccountThrottled, 0).ends_with(" ip=203.0.113.5 reason=account_throttled\n"));
     }
 
     #[test]

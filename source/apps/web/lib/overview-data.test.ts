@@ -52,9 +52,9 @@ const CERTS = {
   canWrite: true,
   data: {
     items: [
-      { id: "c-soon", domains: ["tls.example.test"], alias: null, status: "issued", source: "acme", staging: false, expiresAt: iso(10), linkedCount: 1 },
-      { id: "c-later", domains: ["x.example.test"], alias: null, status: "issued", source: "acme", staging: false, expiresAt: iso(90), linkedCount: 0 },
-      { id: "c-fail", domains: ["y.example.test"], alias: null, status: "failed", source: "acme", staging: false, expiresAt: null, linkedCount: 0 },
+      { id: "c-soon", domains: ["tls.example.test"], alias: null, status: "issued", source: "acme", staging: false, issuedAt: iso(-80), expiresAt: iso(10), linkedCount: 1 },
+      { id: "c-later", domains: ["x.example.test"], alias: null, status: "issued", source: "acme", staging: false, issuedAt: iso(0), expiresAt: iso(90), linkedCount: 0 },
+      { id: "c-fail", domains: ["y.example.test"], alias: null, status: "failed", source: "acme", staging: false, issuedAt: null, expiresAt: null, linkedCount: 0 },
     ],
   },
 } as unknown as CertificateListView;
@@ -81,9 +81,51 @@ describe("toOverviewVM", () => {
     expect(vm.servers.data).toMatchObject({ total: 3, attention: 1, pendingCount: 1, certificatesUnknown: false });
   });
 
+  it("lists every pending item the number counts, the ones an apply left out too", () => {
+    const item = (key: string, status: string, reason?: string) => ({ key, label: `${key}.example.test:80`, status, reason, changes: [] });
+    const pending = { count: 5, hasBaseline: true, diff: {
+      servers: [item("new", "added"), item("out", "skipped", "대상 없음")],
+      upstreams: [item("pool", "changed")],
+      streams: [item("kept", "changed", "포트 충돌"), item("gone", "removed", "포트 충돌")],
+      hasChanges: true,
+    } };
+    const vm = toOverviewVM(sources({ servers: { ok: true, data: { ...SERVERS, pending } as unknown as ServerListView } }));
+    if (!vm.servers.ok) throw new Error("servers should be ok");
+    expect(vm.servers.data.pendingItems).toHaveLength(vm.servers.data.pendingCount);
+    expect(vm.servers.data.pendingItems.map((i) => [i.key, i.status])).toEqual([
+      ["out", "skipped"], ["kept", "skipped"], ["new", "added"], ["pool", "changed"], ["gone", "removed"],
+    ]);
+    // «out» never ran; «kept» is an edit nginx refused, so its earlier settings still run.
+    const byKey = new Map(vm.servers.data.pendingItems.map((i) => [i.key, i]));
+    expect(byKey.get("out")).toMatchObject({ reason: "대상 없음", keepsPrevious: false });
+    expect(byKey.get("kept")).toMatchObject({ reason: "포트 충돌", keepsPrevious: true });
+  });
+
+  it("puts a left-out Stream before the changed servers that would hide it", () => {
+    const item = (key: string, status: string, reason?: string) => ({ key, label: key, status, reason, changes: [] });
+    const changed = Array.from({ length: 8 }, (_, i) => `srv-${i}`);
+    const pending = { count: 9, hasBaseline: true, diff: {
+      servers: changed.map((key) => item(key, "changed")), upstreams: [], streams: [item("15432/tcp", "skipped", "포트 충돌")], hasChanges: true,
+    } };
+    const vm = toOverviewVM(sources({ servers: { ok: true, data: { ...SERVERS, pending } as unknown as ServerListView } }));
+    if (!vm.servers.ok) throw new Error("servers should be ok");
+    expect(vm.servers.data.pendingItems.map((i) => i.key)).toEqual(["15432/tcp", ...changed]);
+  });
+
   it("counts expiring certificates with the API's 30-day rule and failed ones apart", () => {
     const vm = toOverviewVM(sources());
     expect(vm.certificates).toEqual({ ok: true, data: { total: 3, expiring: 1, failed: 1 } });
+  });
+
+  it("tells a server with a held first issue as the server list does, and counts no failure for it", () => {
+    const [soon, ...rest] = CERTS.data.items;
+    const view = (held: "first" | null) => toOverviewVM(sources({ certificates: { ok: true, data: { ...CERTS, data: {
+      items: [{ ...soon!, status: "issuing", expiresAt: null, held }, ...rest],
+    } } } }));
+    const tls = (vm: ReturnType<typeof view>) => vm.servers.ok ? vm.servers.data.rows.find((r) => r.id === "tls") : undefined;
+    expect(tls(view("first"))).toMatchObject({ tls: { label: "발급 보류" }, health: { label: "주의", reason: "인증서 발급 보류" } });
+    expect(tls(view(null))).toMatchObject({ tls: { label: "발급 중" }, health: { label: "주의", reason: "인증서 발급 중" } });
+    expect(view("first").certificates).toEqual({ ok: true, data: { total: 3, expiring: 0, failed: 1 } });
   });
 
   it("a failed certificate read stays in its panel and TLS is not guessed", () => {

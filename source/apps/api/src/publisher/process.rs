@@ -20,7 +20,6 @@ impl NginxProcess {
             timeout: Duration::from_secs(30),
         }
     }
-    #[cfg(test)]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self

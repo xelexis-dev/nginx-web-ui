@@ -44,6 +44,20 @@ it("dashboard renders API counts and unavailable metrics without database access
   expect(html).toContain("모든 변경이 nginx에 반영되어 있습니다.");
   expect(html).toContain("기록 없음");
 });
+it("dashboard counts the jobs still held after a restore, and keeps the notice when that read fails", async () => {
+  mocks.readSession.mockResolvedValue({ user: { role: "admin" } });
+  mocks.read.mockResolvedValue({ email:"admin@example.test",serverTotal:0,serverActive:0,streamTotal:0,streamActive:0,audit24h:0,metrics:null });
+  mocks.optional.mockResolvedValue({ ok:false, reason:"error", message:"읽지 못함" });
+  const at="2026-12-24T02:45:37Z";
+  const restore={epoch:"e",restoredAt:at,archiveCreatedAt:at,sourceVersion:"2.3.3",sourceArchitecture:"arm64",heldJobCount:3,previousSchedule:null,closedNotificationCount:0,acknowledgedBy:null,acknowledgedAt:null};
+  const render=async(holds:()=>Promise<unknown>)=>{
+    mocks.apiRead.mockImplementation((path:string)=>path.endsWith("/restore/holds")?holds():Promise.resolve({restore}));
+    return renderToStaticMarkup(await Dashboard());
+  };
+  expect(await render(async()=>[{id:"h"}])).toContain("인증서 작업 1건을 멈춰 두었습니다.");
+  const none=await render(async()=>[]);expect(none).toContain("백업에서 복원했습니다");expect(none).not.toContain("인증서 작업");
+  expect(await render(async()=>{throw new Error("503");})).toContain("인증서 작업 3건을 멈춰 두었습니다.");
+});
 it("audit forwards filters and formats API timestamps and before/after detail", async () => {
   const log={id:"a",createdAt:"2026-09-23T01:02:03.000Z",action:"node:pair",target:"edge",actorEmail:null,actorLabel:"token:issued-id",ip:null,before:null,after:{role:"viewer"}};
   mocks.read.mockResolvedValueOnce({items:[log],total:51,page:2,totalPages:2,actions:["node:pair"],actionFilter:"node:pair"});

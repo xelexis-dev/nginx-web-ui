@@ -803,3 +803,22 @@ fn optional_and_unknown_members_stay_extensible() {
         assertion(&v).unwrap();
     }
 }
+#[test]
+fn refusals_the_user_can_act_on_say_what_to_do() {
+    for (error, text) in [
+        (
+            PasskeyError::Challenge,
+            "패스키 확인 요청이 일치하지 않습니다. 다시 시도하세요.",
+        ),
+        (
+            PasskeyError::UserVerification,
+            "인증기에서 본인 확인을 완료하세요.",
+        ),
+        (
+            PasskeyError::MissingPublicKey,
+            "브라우저가 패스키 공개키를 제공하지 않았습니다. 다른 브라우저나 인증기를 사용하세요.",
+        ),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
+}

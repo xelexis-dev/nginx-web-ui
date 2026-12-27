@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use auth_support::{TestDb, UserRow, audit_rows, insert_user, test_db};
+use auth_support::{TestDb, UserRow, audit_rows, ctx, insert_user, test_db};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -19,11 +19,16 @@ use base64::Engine as _;
 use josekit::jws::{JwsHeader, RS256};
 use josekit::jwt::{self, JwtPayload};
 use nwui_api::auth::oidc::{self, BoxFuture, HttpReply, OidcTransport};
+use nwui_api::admin::oauth as providers;
+use nwui_api::auth::principal::{SessionPrincipal, now_unix_ms};
 use nwui_api::auth::session;
+use nwui_api::auth::throttle::MAX_IP_FAILURES;
+use nwui_api::contracts::Role;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 const ISSUER: &str = "https://idp.test";
+const START_SIGN_IN: &str = "/api/ui/v1/forms/login.oauthSignIn";
 const START_LINK: &str = "/api/ui/v1/forms/account.startLink";
 const LINKED: &str = "/account/linked-logins?linked=1";
 const PASSWORD: &str = "FixturePassword1";
@@ -267,6 +272,10 @@ async fn the_authorization_request_carries_state_nonce_and_pkce() {
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn a_new_identity_waits_for_approval_then_signs_in() {
     let h = harness().await;
+    let throttle = &h.db.state.runtime.login_throttle;
+    for _ in 1..MAX_IP_FAILURES {
+        throttle.record_ip_failure("203.0.113.20", now_unix_ms());
+    }
     let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
     let reply = send(&h.app, "GET", &callback, &cookie, None).await;
     assert_eq!((reply.status, reply.location.as_deref()), (StatusCode::FOUND, Some("/login?pending=1")));
@@ -309,6 +318,8 @@ async fn a_new_identity_waits_for_approval_then_signs_in() {
     let reply = send(&h.app, "GET", &callback, &cookie, None).await;
     assert_eq!(reply.location.as_deref(), Some("/login?error=disabled"));
     assert!(reply.cookie(session::COOKIE_NAME_PLAIN).is_none());
+    assert!(throttle.begin_ip("203.0.113.20", now_unix_ms()).is_some());
+    assert!(audit_rows(&h.db.client, "auth:ip-locked").await.is_empty());
 }
 
 #[tokio::test]
@@ -448,6 +459,10 @@ async fn callbacks_that_do_not_match_their_request_are_refused_before_the_token_
         .execute("INSERT INTO oauth_providers (id, name, issuer, client_id, client_secret_enc) VALUES ('other', 'Other', $1, 'cid', $2)", &[&ISSUER, &secret])
         .await
         .unwrap();
+    let throttle = &h.db.state.runtime.login_throttle;
+    for _ in 1..MAX_IP_FAILURES {
+        throttle.record_ip_failure("203.0.113.20", now_unix_ms());
+    }
     let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
     for (name, path, cookie) in [
         ("no cookie", callback.clone(), String::new()),
@@ -461,13 +476,97 @@ async fn callbacks_that_do_not_match_their_request_are_refused_before_the_token_
         assert!(tx_cleared(&reply), "{name}");
     }
     assert_eq!(*h.idp.token_calls.lock().unwrap(), 0);
-    let (_, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
-    let denied = send(&h.app, "GET", "/api/auth/callback/kc?error=access_denied&state=x", &cookie, None).await;
-    assert_eq!(denied.location.as_deref(), Some(oidc::LOGIN_DENIED));
-    // A new authorization still works; the cancelled request cannot be reused.
+    for (error, destination) in [
+        ("access_denied", oidc::LOGIN_FAILED),
+        ("server_error", oidc::LOGIN_FAILED),
+        ("temporarily_unavailable", oidc::LOGIN_FAILED),
+        ("unknown_provider_error", oidc::LOGIN_FAILED),
+    ] {
+        let (_, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+        let path = format!("/api/auth/callback/kc?error={error}&state=x");
+        let reply = send(&h.app, "GET", &path, &cookie, None).await;
+        assert_eq!(reply.location.as_deref(), Some(destination), "{error}");
+        assert!(tx_cleared(&reply), "{error}");
+    }
+    assert_eq!(*h.idp.token_calls.lock().unwrap(), 0);
+    let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+    let failed_exchange = send(&h.app, "GET", &callback.replace("code=code-alice", "code=unknown"), &cookie, None).await;
+    assert_eq!(failed_exchange.location.as_deref(), Some(oidc::LOGIN_FAILED));
+    assert!(tx_cleared(&failed_exchange));
+    assert!(throttle.begin_ip("203.0.113.20", now_unix_ms()).is_some());
+    // A new authorization still works after a provider error.
     let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
     assert_eq!(send(&h.app, "GET", &callback, &cookie, None).await.location.as_deref(), Some("/login?pending=1"));
-    assert_eq!(*h.idp.token_calls.lock().unwrap(), 1);
+    assert_eq!(*h.idp.token_calls.lock().unwrap(), 2);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn callback_emits_only_fixed_or_bound_provider_reasons() {
+    const CHILD: &str = "NWUI_CALLBACK_LOG_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "callback_emits_only_fixed_or_bound_provider_reasons", "--include-ignored", "--nocapture"])
+            .env(CHILD, "1").kill_on_drop(true).output().await.unwrap();
+        assert!(output.status.success(), "callback fixture child failed");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let logs: Vec<_> = stderr.lines().filter(|line| line.starts_with("[oidc] callback failed")).collect();
+        assert_eq!(logs, [
+            "[oidc] callback failed for provider invalid: invalid_path",
+            "[oidc] callback failed for provider kc: invalid_query",
+            "[oidc] callback failed for provider kc: missing_transaction",
+            "[oidc] callback failed for provider kc: unverified_provider_error",
+            "[oidc] callback failed for provider kc: expired_transaction",
+            "[oidc] callback failed for provider kc: unverified_provider_error",
+            "[oidc] callback failed for provider kc: access_denied",
+            "[oidc] callback failed for provider kc: server_error",
+            "[oidc] callback failed for provider kc: other",
+            "[oidc] callback failed for provider kc: transaction_mismatch",
+        ]);
+        assert!(!stderr.contains("raw-log-marker"));
+        return;
+    }
+    let h = harness().await;
+    for path in [
+        "/api/auth/callback/%FF?error=raw-log-marker",
+        "/api/auth/callback/kc?state=raw-log-marker&state=duplicate",
+    ] {
+        let request = Request::builder().uri(path).header("host", "admin.example.test")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40_000))))
+            .body(Body::empty()).unwrap();
+        let rejected = h.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert!(!rejected.headers().contains_key(header::SET_COOKIE));
+    }
+    let denial = "/api/auth/callback/kc?error=access_denied";
+    let reply = send(&h.app, "GET", denial, "", None).await;
+    assert_eq!(reply.location.as_deref(), Some(oidc::LOGIN_FAILED));
+    let (_, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+    for _ in 0..2 {
+        let reply = send(&h.app, "GET", denial, &cookie, None).await;
+        assert_eq!(reply.location.as_deref(), Some(oidc::LOGIN_FAILED));
+        assert!(tx_cleared(&reply));
+    }
+    for (error, bound, location) in [
+        ("access_denied", false, oidc::LOGIN_FAILED),
+        ("access_denied", true, oidc::LOGIN_DENIED),
+        ("server_error", true, oidc::LOGIN_FAILED),
+        ("raw-log-marker%0Aignored", true, oidc::LOGIN_FAILED),
+    ] {
+        let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+        let state = if bound { callback.split_once("state=").unwrap().1 } else { "raw-log-marker" };
+        let path = format!("/api/auth/callback/kc?error={error}&state={state}");
+        let reply = send(&h.app, "GET", &path, &cookie, None).await;
+        assert_eq!(reply.location.as_deref(), Some(location));
+        assert!(tx_cleared(&reply));
+        assert!(reply.cookie(session::COOKIE_NAME_PLAIN).is_none());
+    }
+    let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+    let path = callback.replace("/kc?code=code-alice", "/raw-log-marker?error=access_denied");
+    let reply = send(&h.app, "GET", &path, &cookie, None).await;
+    assert_eq!(reply.location.as_deref(), Some(oidc::LOGIN_FAILED));
+    assert!(tx_cleared(&reply));
+    assert_eq!(*h.idp.token_calls.lock().unwrap(), 0);
 }
 
 #[tokio::test]
@@ -478,6 +577,9 @@ async fn linking_attaches_an_identity_to_the_signed_in_user_only() {
     let v = password_user(&h, UserRow { id: "v", email: "v@example.test", ..Default::default() }).await;
 
     assert_eq!(send(&h.app, "POST", "/api/ui/v1/forms/account.startLink", "", Some("providerId=kc")).await.status, StatusCode::UNAUTHORIZED);
+    for _ in 0..MAX_IP_FAILURES {
+        h.db.state.runtime.login_throttle.record_ip_failure("203.0.113.20", now_unix_ms());
+    }
     let (callback, cookie) = authorize(&h, "account.startLink", &u, "bob").await;
     let reply = send(&h.app, "GET", &callback, &cookie, None).await;
     assert_eq!(reply.location.as_deref(), Some("/account/linked-logins?linked=1"));
@@ -722,6 +824,79 @@ async fn writers_wait_for_a_link_that_already_holds_the_user_and_provider() {
     }
 }
 
+/// An admin with a password who is not linked: the one who stops or deletes the provider.
+async fn provider_admin(h: &Harness) -> SessionPrincipal {
+    insert_user(&h.db.client, UserRow { id: "boss", email: "boss@example.test", role: "admin", ..Default::default() }, Some("x")).await;
+    SessionPrincipal {
+        user_id: "boss".into(), email: None, name: None, role: Role::Admin, session_version: 3,
+        totp_enabled: true, requires_2fa: false, mfa_verified: true, signed_in_at: None, expires_at: 0,
+    }
+}
+
+/// The sign-in read the person first and holds the provider; the switch-off waits for it. The cookie
+/// it answers with carries the version from before.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn sign_in_returning_during_switch_off_is_dead() {
+    let h = harness().await;
+    let boss = provider_admin(&h).await;
+    insert_user(&h.db.client, UserRow::default(), None).await;
+    h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'existing', 'u1'), ('kc', 'late', 'u1')", &[]).await.unwrap();
+    let (callback, cookies) = authorize(&h, "login.oauthSignIn", "", "existing").await;
+    let (late_callback, late_cookies) = authorize(&h, "login.oauthSignIn", "", "late").await;
+
+    let mut locker = h.db.state.db.get().await.unwrap();
+    let tx = locker.transaction().await.unwrap();
+    tx.query_one("SELECT subject FROM oauth_accounts WHERE provider_id='kc' AND subject='existing' FOR UPDATE", &[]).await.unwrap();
+    let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let signing_in = spawn_callback(&h, callback, cookies);
+    let sign_in_pid = wait_for_blocker(&h.db, pid).await;
+    let state = h.db.state.clone();
+    let stopping = tokio::spawn(async move { providers::toggle(&state, &boss, &ctx(), "kc", Some(false)).await });
+    wait_for_blocker(&h.db, sign_in_pid).await;
+    tx.commit().await.unwrap();
+
+    let reply = tokio::time::timeout(WAIT, signing_in).await.unwrap().unwrap();
+    assert!(!tokio::time::timeout(WAIT, stopping).await.unwrap().unwrap().unwrap(), "boss is not linked");
+    assert_eq!(reply.location.as_deref(), Some("/"));
+    let cookie = format!("{0}={1}", session::COOKIE_NAME_PLAIN, reply.cookie(session::COOKIE_NAME_PLAIN).unwrap());
+    let next = send(&h.app, "POST", "/api/ui/v1/forms/account.unlink", &cookie, Some("providerId=kc")).await;
+    assert_eq!(next.status, StatusCode::UNAUTHORIZED, "the cookie is refused at its first request");
+
+    // Coming back after the switch-off gets no session at all.
+    let late = send(&h.app, "GET", &late_callback, &late_cookies, None).await;
+    assert_ne!(late.location.as_deref(), Some("/"));
+    assert_eq!(late.cookie(session::COOKIE_NAME_PLAIN), None);
+}
+
+/// The delete holds the provider and waits for the link of somebody else, which it is about to take away.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn link_returning_during_delete_fails() {
+    let h = harness().await;
+    let boss = provider_admin(&h).await;
+    let session = password_user(&h, UserRow::default()).await;
+    insert_user(&h.db.client, UserRow { id: "u2", email: "u2@example.test", ..Default::default() }, None).await;
+    h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'other', 'u2')", &[]).await.unwrap();
+    let (callback, cookies) = authorize(&h, "account.startLink", &session, "mine").await;
+
+    let mut locker = h.db.state.db.get().await.unwrap();
+    let tx = locker.transaction().await.unwrap();
+    tx.query_one("SELECT subject FROM oauth_accounts WHERE provider_id='kc' AND subject='other' FOR UPDATE", &[]).await.unwrap();
+    let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let state = h.db.state.clone();
+    let deleting = tokio::spawn(async move { providers::delete(&state, &boss, &ctx(), "kc").await });
+    wait_for_blocker(&h.db, pid).await;
+
+    let reply = tokio::time::timeout(WAIT, send(&h.app, "GET", &callback, &cookies, None)).await.expect("linking does not wait for the provider");
+    assert_eq!(reply.location.as_deref(), Some(oidc::LINK_FAILED));
+    tx.commit().await.unwrap();
+    tokio::time::timeout(WAIT, deleting).await.unwrap().unwrap().unwrap();
+    assert_no_link(&h).await;
+    let versions = h.db.client.query("SELECT session_version FROM users WHERE id IN ('u1', 'u2') ORDER BY id", &[]).await.unwrap();
+    assert_eq!(versions.iter().map(|row| row.get(0)).collect::<Vec<i32>>(), [3, 4], "only the linked person is signed out");
+}
+
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn link_and_unlink_serialize_in_both_orders() {
@@ -871,11 +1046,20 @@ async fn provider_contention_releases_link_user_lock_for_queued_deletion() {
     assert_no_link(&h).await;
 }
 
+/// `gh`, usable like `kc`: enabled, with a secret that opens.
+async fn second_provider(h: &Harness) {
+    let secret = h.db.state.secrets.seal("other").unwrap();
+    h.db.client
+        .execute("INSERT INTO oauth_providers (id, name, issuer, client_id, client_secret_enc) VALUES ('gh', 'Other', 'https://other.test', 'cid', $1)", &[&secret])
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn unlinking_never_removes_the_last_way_in() {
     let h = harness().await;
-    h.db.client.execute("INSERT INTO oauth_providers (id, name, issuer, client_id, client_secret_enc) VALUES ('gh', 'Other', 'https://other.test', 'cid', 'x')", &[]).await.unwrap();
+    second_provider(&h).await;
     insert_user(&h.db.client, UserRow { id: "pw", email: "pw@example.test", ..Default::default() }, Some("x")).await;
     insert_user(&h.db.client, UserRow { id: "only", email: "only@example.test", ..Default::default() }, None).await;
     h.db.client
@@ -885,11 +1069,13 @@ async fn unlinking_never_removes_the_last_way_in() {
     let unlink = "/api/ui/v1/forms/account.unlink";
 
     let reply = send(&h.app, "POST", unlink, &session_cookie("pw"), Some("providerId=kc")).await;
-    assert_eq!((reply.status, &reply.body), (StatusCode::OK, &json!({"redirectTo": "/account/linked-logins?unlinked=1"})));
+    assert_eq!((reply.status, &reply.body), (StatusCode::OK, &json!({"redirectTo": "/account/linked-logins?unlinked=1&provider=kc"})));
     assert_eq!(audit_rows(&h.db.client, "account:oauth-unlink").await.len(), 1);
 
     let only = session_cookie("only");
-    assert_eq!(send(&h.app, "POST", unlink, &only, Some("providerId=kc")).await.status, StatusCode::OK, "another provider remains");
+    let reply = send(&h.app, "POST", unlink, &only, Some("providerId=kc")).await;
+    assert_eq!(reply.status, StatusCode::OK, "another provider remains");
+    let only = renewed(&reply);
     let reply = send(&h.app, "POST", unlink, &only, Some("providerId=gh")).await;
     assert_eq!((reply.status, reply.body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some(oidc::LAST_LOGIN_METHOD)));
     assert_eq!(h.db.client.query_one("SELECT count(*) FROM oauth_accounts WHERE user_id = 'only'", &[]).await.unwrap().get::<_, i64>(0), 1);
@@ -898,11 +1084,125 @@ async fn unlinking_never_removes_the_last_way_in() {
     assert_eq!(audit_rows(&h.db.client, "account:oauth-unlink").await.len(), 2);
 }
 
+/// The session cookie an answer hands out, as the browser sends it back.
+fn renewed(reply: &Reply) -> String {
+    format!("{0}={1}", session::COOKIE_NAME_PLAIN, reply.cookie(session::COOKIE_NAME_PLAIN).expect("a new session cookie"))
+}
+
+const UNLINK: &str = "/api/ui/v1/forms/account.unlink";
+
+/// `u1` with a password, linked to `kc`.
+async fn linked_user(h: &Harness, totp_enabled: bool) {
+    insert_user(&h.db.client, UserRow { totp_enabled, ..Default::default() }, Some("x")).await;
+    h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'mine', 'u1')", &[]).await.unwrap();
+}
+
+/// Session version, links and unlink records of `u1`.
+async fn unlink_state(h: &Harness) -> (i32, i64, usize) {
+    let row = h.db.client.query_one("SELECT session_version, (SELECT count(*) FROM oauth_accounts WHERE user_id = 'u1') FROM users WHERE id = 'u1'", &[]).await.unwrap();
+    (row.get(0), row.get(1), audit_rows(&h.db.client, "account:oauth-unlink").await.len())
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn unlink_ends_other_sessions_and_keeps_this_one() {
+    let h = harness().await;
+    linked_user(&h, true).await;
+    let claims = json!({"sub": "u1", "id": "u1", "sv": 3, "requires2fa": true, "mfaVerified": true});
+    let (this, other) = (sign_session(claims.clone()), sign_session(claims));
+
+    let reply = send(&h.app, "POST", UNLINK, &this, Some("providerId=kc")).await;
+    assert_eq!((reply.status, &reply.body), (StatusCode::OK, &json!({"redirectTo": "/account/linked-logins?unlinked=1&provider=kc"})));
+    assert_eq!(unlink_state(&h).await, (4, 0, 1));
+
+    // Nothing is linked any more, so a second unlink only shows who still has a session.
+    assert_eq!(send(&h.app, "POST", UNLINK, &other, Some("providerId=kc")).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&h.app, "POST", UNLINK, &this, Some("providerId=kc")).await.status, StatusCode::UNAUTHORIZED, "the old cookie of this browser too");
+    let kept = send(&h.app, "POST", UNLINK, &renewed(&reply), Some("providerId=kc")).await;
+    assert_eq!(kept.status, StatusCode::OK, "the second factor stays proved: {}", kept.body);
+}
+
+/// The request passed the gate, then something ended its session while it waited for the user.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn unlink_from_an_ended_session_gets_no_cookie() {
+    let h = harness().await;
+    linked_user(&h, false).await;
+    let mut locker = h.db.state.db.get().await.unwrap();
+    let tx = locker.transaction().await.unwrap();
+    tx.execute("UPDATE users SET session_version = session_version + 1 WHERE id = 'u1'", &[]).await.unwrap();
+    let pid = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let app = h.app.clone();
+    let unlinking = tokio::spawn(async move { send(&app, "POST", UNLINK, &session_cookie("u1"), Some("providerId=kc")).await });
+    wait_for_blocker(&h.db, pid).await;
+    tx.commit().await.unwrap();
+
+    let reply = tokio::time::timeout(WAIT, unlinking).await.unwrap().unwrap();
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert!(reply.cookies.is_empty());
+    assert_eq!(unlink_state(&h).await, (4, 1, 0), "the link stays, and nothing stepped the version again");
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn unlink_of_a_missing_link_steps_nothing() {
+    let h = harness().await;
+    linked_user(&h, false).await;
+    second_provider(&h).await;
+    for provider in ["gh", "gone", ""] {
+        let reply = send(&h.app, "POST", UNLINK, &session_cookie("u1"), Some(&format!("providerId={provider}"))).await;
+        assert_eq!((reply.status, &reply.body), (StatusCode::OK, &json!({"redirectTo": "/account/linked-logins"})), "{provider:?}: no claim of a sign-out");
+        assert!(reply.cookies.is_empty(), "{provider:?}");
+        assert_eq!(unlink_state(&h).await, (3, 1, 0), "{provider:?}");
+    }
+}
+
+/// A password cookie from before the claim passes the gate when no policy asks for 2FA.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn unlink_without_a_proved_second_factor_asks_for_a_new_sign_in() {
+    let h = harness().await;
+    linked_user(&h, true).await;
+    let reply = send(&h.app, "POST", UNLINK, &session_cookie("u1"), Some("providerId=kc")).await;
+    assert_eq!(
+        (reply.status, reply.body["error"]["message"].as_str()),
+        (StatusCode::CONFLICT, Some("본인 확인을 위해 로그아웃 후 다시 로그인하고 10분 안에 진행하세요."))
+    );
+    assert!(reply.cookies.is_empty());
+    assert_eq!(unlink_state(&h).await, (3, 1, 0));
+}
+
+/// Two links are left, but only `kc` can be used: `gh` is off, or its secret does not open.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn unlink_refuses_when_the_other_provider_is_off() {
+    for broken in ["UPDATE oauth_providers SET enabled = false WHERE id = 'gh'", "UPDATE oauth_providers SET client_secret_enc = 'enc:v1:x' WHERE id = 'gh'"] {
+        let h = harness().await;
+        second_provider(&h).await;
+        insert_user(&h.db.client, UserRow { id: "only", email: "only@example.test", ..Default::default() }, None).await;
+        insert_user(&h.db.client, UserRow { id: "pw", email: "pw@example.test", ..Default::default() }, Some("x")).await;
+        h.db.client
+            .batch_execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 'a', 'only'), ('gh', 'b', 'only'), ('kc', 'c', 'pw'), ('gh', 'd', 'pw')")
+            .await
+            .unwrap();
+        h.db.client.execute(broken, &[]).await.unwrap();
+        let unlink = "/api/ui/v1/forms/account.unlink";
+
+        let reply = send(&h.app, "POST", unlink, &session_cookie("only"), Some("providerId=kc")).await;
+        assert_eq!((reply.status, reply.body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some(oidc::LAST_LOGIN_METHOD)), "{broken}");
+        assert_eq!(h.db.client.query_one("SELECT count(*) FROM oauth_accounts WHERE user_id = 'only'", &[]).await.unwrap().get::<_, i64>(0), 2, "{broken}");
+        assert!(audit_rows(&h.db.client, "account:oauth-unlink").await.is_empty(), "{broken}");
+
+        assert_eq!(send(&h.app, "POST", unlink, &session_cookie("only"), Some("providerId=gh")).await.status, StatusCode::OK, "the unusable link may go: {broken}");
+        assert_eq!(send(&h.app, "POST", unlink, &session_cookie("pw"), Some("providerId=kc")).await.status, StatusCode::OK, "a password remains: {broken}");
+    }
+}
+
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn concurrent_unlinks_cannot_strand_an_account() {
     let h = harness().await;
-    h.db.client.execute("INSERT INTO oauth_providers (id, name, issuer, client_id, client_secret_enc) VALUES ('gh', 'Other', 'https://other.test', 'cid', 'x')", &[]).await.unwrap();
+    second_provider(&h).await;
     for round in 0..5 {
         let user = format!("only{round}");
         insert_user(&h.db.client, UserRow { id: &user, email: &format!("{user}@example.test"), ..Default::default() }, None).await;
@@ -1035,10 +1335,62 @@ async fn anonymous_oidc_discovery_is_bounded_per_ip() {
     assert!(h.db.state.runtime.login_throttle.begin_ip("203.0.113.20",nwui_api::auth::principal::now_unix_ms()).is_some(),"OIDC must not consume password attempts");
     h.idp.discovery.lock().unwrap()["issuer"] = json!("https://wrong.test");
     for _ in 0..30 {
-        assert_eq!(send_at(&h.app,"POST","/api/ui/v1/forms/login.oauthSignIn","",Some("providerId=kc"),"203.0.113.22").await.status,StatusCode::BAD_GATEWAY);
+        assert_eq!(send_at(&h.app,"POST","/api/ui/v1/forms/login.oauthSignIn","",Some("providerId=kc"),"2001:db8::22").await.status,StatusCode::BAD_GATEWAY);
     }
-    assert_eq!(send_at(&h.app,"POST","/api/ui/v1/forms/login.oauthSignIn","",Some("providerId=kc"),"203.0.113.22").await.status,StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(*h.idp.discovery_calls.lock().unwrap(),61);
+    assert_eq!(send_at(&h.app,"POST","/api/ui/v1/forms/login.oauthSignIn","",Some("providerId=kc"),"2001:db8::22").await.status,StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(send_at(&h.app, "POST", START_SIGN_IN, "", Some("providerId=kc"), "2001:db8::23").await.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(*h.idp.discovery_calls.lock().unwrap(), 62);
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn shared_ipv6_lock_blocks_oidc_before_discovery_and_callback_exchange() {
+    let h = harness().await;
+    let address = "2001:db8:1::2";
+    let (path, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+    for _ in 0..MAX_IP_FAILURES {
+        h.db.state.runtime.login_throttle.record_ip_failure("2001:db8:1::1", now_unix_ms());
+    }
+    let start = send_at(&h.app, "POST", START_SIGN_IN, "", Some("providerId=kc"), address).await;
+    assert_eq!(start.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(start.body["error"]["code"], "rate_limited");
+    let callback = send_at(&h.app, "GET", &path, &cookie, None, address).await;
+    assert_eq!(callback.location.as_deref(), Some(oidc::LOGIN_FAILED));
+    assert!(tx_cleared(&callback));
+    assert_eq!(*h.idp.discovery_calls.lock().unwrap(), 1);
+    assert_eq!(*h.idp.token_calls.lock().unwrap(), 0);
+    assert_eq!(send(&h.app, "GET", &path, &cookie, None).await.location.as_deref(), Some(oidc::LOGIN_FAILED));
+    assert!(audit_rows(&h.db.client, "auth:ip-locked").await.is_empty());
+    let log = std::fs::read_to_string(&h.db.auth_log).unwrap();
+    assert_eq!(log.lines().count(), 2);
+    assert!(log.lines().all(|line| line.ends_with("ip=2001:db8:1::2 reason=ip_throttled")));
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn oidc_rechecks_capacity_after_exchange_without_reserving_during_it() {
+    let h = harness().await;
+    let throttle = &h.db.state.runtime.login_throttle;
+    for _ in 1..MAX_IP_FAILURES {
+        throttle.record_ip_failure("203.0.113.20", now_unix_ms());
+    }
+    let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "alice").await;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let resume = Arc::new(tokio::sync::Notify::new());
+    *h.idp.token_barrier.lock().unwrap() = Some((entered.clone(), resume.clone()));
+    let app = h.app.clone();
+    let request = tokio::spawn(async move { send(&app, "GET", &callback, &cookie, None).await });
+    tokio::time::timeout(WAIT, entered.notified()).await.unwrap();
+    let last_slot = throttle.begin_ip("203.0.113.20", now_unix_ms()).unwrap();
+    resume.notify_one();
+    let reply = request.await.unwrap();
+    assert_eq!(reply.location.as_deref(), Some(oidc::LOGIN_FAILED));
+    assert!(tx_cleared(&reply));
+    assert!(audit_rows(&h.db.client, "auth:ip-locked").await.is_empty());
+    assert!(audit_rows(&h.db.client, "account:oauth-signup").await.is_empty());
+    assert!(!h.db.auth_log.exists());
+    drop(last_slot);
+    assert!(throttle.begin_ip("203.0.113.20", now_unix_ms()).is_some());
 }
 
 #[tokio::test]
@@ -1068,6 +1420,7 @@ async fn q3_i2_first_callback_consumes_even_a_failed_transaction() {
     let h=harness().await;
     let (callback,cookie)=authorize(&h,"login.oauthSignIn","","replay").await;
     let cancelled=send(&h.app,"GET","/api/auth/callback/kc?error=access_denied",&cookie,None).await;
+    assert_eq!(cancelled.location.as_deref(), Some(oidc::LOGIN_FAILED));
     assert!(tx_cleared(&cancelled));
     let replay=send(&h.app,"GET",&callback,&cookie,None).await;
     assert_eq!(replay.location.as_deref(),Some(oidc::LOGIN_FAILED));
@@ -1088,4 +1441,28 @@ async fn q3_w14_secure_transaction_cookie_is_host_only() {
     let cookie=response.headers().get("set-cookie").unwrap().to_str().unwrap();
     assert!(cookie.starts_with("__Host-nwui-oauth-tx="),"{cookie}");
     assert!(cookie.contains("Path=/;") && cookie.contains("; Secure") && !cookie.contains("Domain="));
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn an_external_sign_in_passes_while_app_codes_are_closed() {
+    let h = harness().await;
+    password_user(&h, UserRow { id: "u1", email: "u1@example.test", totp_enabled: true, ..Default::default() }).await;
+    let secret = h.db.state.secrets.seal(&nwui_api::auth::totp::generate_secret()).unwrap();
+    h.db.client.execute("UPDATE users SET totp_secret = $1 WHERE id = 'u1'", &[&secret]).await.unwrap();
+    h.db.client.execute("INSERT INTO oauth_accounts (provider_id, subject, user_id) VALUES ('kc', 's1', 'u1')", &[]).await.unwrap();
+    h.db.client.execute("INSERT INTO app_settings (id, require_2fa_oauth, require_2fa_admin, require_2fa_user) VALUES ('current', false, false, false)", &[]).await.unwrap();
+    let key = auth_support::wrong_app_codes(&h.db, "u1", nwui_api::auth::throttle::MAX_FAILURES - 1).await;
+    // A callback without its request is refused and is not a wrong app code.
+    let (callback, _) = authorize(&h, "login.oauthSignIn", "", "s1").await;
+    let refused = send(&h.app, "GET", &callback, "", None).await;
+    assert_ne!(refused.location.as_deref(), Some("/"));
+    assert!(!auth_support::app_codes_closed(&h.db, &key));
+    auth_support::wrong_app_codes(&h.db, "u1", 1).await;
+    assert!(auth_support::app_codes_closed(&h.db, &key));
+    let (callback, cookie) = authorize(&h, "login.oauthSignIn", "", "s1").await;
+    let reply = send(&h.app, "GET", &callback, &cookie, None).await;
+    assert_eq!(reply.location.as_deref(), Some("/"));
+    assert!(reply.cookie(session::COOKIE_NAME_PLAIN).is_some());
+    assert!(auth_support::app_codes_closed(&h.db, &key), "signing in opens nothing");
 }

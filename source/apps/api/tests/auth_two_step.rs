@@ -37,6 +37,7 @@ const CANCEL: &str = "/api/ui/v1/forms/login.cancelTwoFactor";
 const CHALLENGE: &str = "nwui-2fa-challenge";
 const EXPIRED: &str = "/login?error=TwoFactorExpired";
 const INVALID: &str = "/login/2fa?error=invalid";
+const LOCKED: &str = "/login/2fa?error=locked";
 const BACKUP_INVALID: &str = "/login/2fa/backup?error=invalid";
 
 fn app(db: &TestDb) -> Router {
@@ -346,25 +347,104 @@ async fn restarting_with_the_password_does_not_reset_the_account_limit() {
             post(&app, VERIFY, &code_body(wrong), Some(&challenge)).await;
         }
     }
-    // The right password is now refused like any failure, and no challenge is started.
+    // The right password starts a sign-in that takes a backup code, and says that codes are closed.
     let reply = post(&app, LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await;
-    assert_eq!(reply.redirect(), "/login?error=CredentialsSignin");
-    assert!(reply.stored(CHALLENGE).is_none());
+    assert_eq!(reply.redirect(), LOCKED);
+    assert!(reply.stored(CHALLENGE).is_some());
     assert!(!reply.sets_session());
 }
 
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
-async fn a_new_password_step_replaces_the_previous_challenge() {
+async fn two_browsers_of_one_person_sign_in_side_by_side() {
     let db = test_db().await;
     let secret = totp_user(&db, "u1", "u1@example.test").await;
     let app = app(&db);
     let first = password_step(&app, "u1@example.test").await;
     let second = password_step(&app, "u1@example.test").await;
     assert_ne!(first, second);
-    assert!(!pending(&app, Some(&first)).await, "one challenge per account");
-    assert_eq!(post(&app, VERIFY, &code_body(&code_now(&secret)), Some(&first)).await.redirect(), EXPIRED);
-    assert_eq!(post(&app, VERIFY, &code_body(&code_now(&secret)), Some(&second)).await.redirect(), "/");
+    assert!(pending(&app, Some(&first)).await, "one challenge per browser");
+    assert!(pending(&app, Some(&second)).await);
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let code = code_body(&code_now(&secret));
+    assert_eq!(post(&app, VERIFY, &code, Some(&first)).await.redirect(), "/");
+    // One code signs in one browser. The other one stays where it was and takes another code.
+    assert_eq!(post(&app, VERIFY, &code, Some(&second)).await.redirect(), INVALID);
+    assert_eq!(post(&app, VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(&second)).await.redirect(), "/");
+    assert_eq!(audit_rows(&db.client, "login").await.len(), 2);
+}
+
+/// The password step from another address and without the owner's cookie.
+async fn strangers_password_step(app: &Router) -> Reply {
+    post_from(app, "192.0.2.66", LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_strangers_password_step_leaves_the_owners_pending_sign_in() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    let owner = password_step(&app, "u1@example.test").await;
+    let stranger = strangers_password_step(&app).await.stored(CHALLENGE).unwrap();
+    assert!(pending(&app, Some(&owner)).await);
+    // Neither five wrong codes nor a cancel in the stranger's browser reach the owner's.
+    for _ in 0..pending_login::MAX_ATTEMPTS {
+        post_from(&app, "192.0.2.66", VERIFY, &method_body("totp", wrong_code(&secret)), Some(&stranger)).await;
+    }
+    assert!(!pending(&app, Some(&stranger)).await);
+    let another = strangers_password_step(&app).await.stored(CHALLENGE).unwrap();
+    post_from(&app, "192.0.2.66", CANCEL, "", Some(&another)).await;
+    let last = strangers_password_step(&app).await.stored(CHALLENGE).unwrap();
+    let code = method_body("totp", &code_now(&secret));
+    let reply = post(&app, VERIFY, &code, Some(&owner)).await;
+    assert_eq!(reply.redirect(), "/");
+    assert!(reply.sets_session());
+    // The owner's sign-in completes nobody else's, and its code is spent.
+    let reply = post_from(&app, "192.0.2.66", VERIFY, &code, Some(&last)).await;
+    assert_eq!(reply.redirect(), INVALID);
+    assert!(!reply.sets_session());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_backup_code_signs_in_while_a_stranger_repeats_the_password() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let app = app(&db);
+    close_app_codes(&app, &secret).await;
+    let start = post(&app, LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await;
+    assert_eq!(start.redirect(), LOCKED);
+    let owner = start.stored(CHALLENGE).unwrap();
+    for _ in 0..3 {
+        assert_eq!(strangers_password_step(&app).await.redirect(), LOCKED);
+    }
+    let reply = post(&app, VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(&owner)).await;
+    assert_eq!(reply.redirect(), "/");
+    assert!(reply.sets_session());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn many_pending_sign_ins_share_one_factor_limit() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    let mut challenges = Vec::new();
+    for _ in 0..12 {
+        challenges.push(password_step(&app, "u1@example.test").await);
+    }
+    // One wrong code in each, from an address of its own: the tenth closes the codes for all.
+    for (i, challenge) in challenges.iter().enumerate() {
+        let ip = format!("198.51.100.{}", i + 1);
+        let reply = post_from(&app, &ip, VERIFY, &method_body("totp", wrong_code(&secret)), Some(challenge)).await;
+        assert_eq!(reply.redirect(), if i < 9 { INVALID } else { LOCKED }, "sign-in {}", i + 1);
+    }
+    let reply = post(&app, VERIFY, &method_body("totp", &code_now(&secret)), Some(&challenges[0])).await;
+    assert_eq!(reply.redirect(), LOCKED);
+    assert_eq!(totp_step(&db, "u1").await, None, "refused unread");
+    assert_eq!(audit_rows(&db.client, "auth:login-locked").await.len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -478,6 +558,7 @@ async fn finalisation_refuses_a_pending_sign_in_that_expired_while_waiting() {
     let pending = Pending {
         user_id: "u1".into(),
         throttle_key: nwui_api::auth::throttle::email_key("u1@example.test"),
+        limit_key: "factor:u1:x".into(),
         session_version: 3,
         factor: pending_login::factor_digest(stored.as_deref()),
         expires_ms: 1_000_000,
@@ -771,7 +852,7 @@ async fn audit_s3_pending_factor_lock_is_audited_in_the_email_namespace() {
 
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
-async fn failed_second_factors_do_not_lock_other_client_addresses() {
+async fn malformed_codes_keep_account_buckets_separate_within_the_ipv6_pool() {
     let db = test_db().await;
     let secret = totp_user(&db, "u1", "u1@example.test").await;
     let app = app(&db);
@@ -781,30 +862,341 @@ async fn failed_second_factors_do_not_lock_other_client_addresses() {
         if let Some(cookie) = cookie { builder = builder.header("cookie", cookie); }
         send(app, builder.body(Body::from(body)).unwrap()).await
     }
-    let attacker = "203.0.113.51";
+    let attacker = "2001:db8::51";
     let mut failures = 0;
     while failures < nwui_api::auth::throttle::MAX_FAILURES {
         // Address changes between password and factor: the factor request owns its counter.
-        let start = from(&app, "203.0.113.50", LOGIN, login_body("u1@example.test", PASSWORD, ""), None).await;
+        let start = from(&app, "2001:db8::50", LOGIN, login_body("u1@example.test", PASSWORD, ""), None).await;
         assert_eq!(start.redirect(), "/login/2fa");
         let cookie = start.stored(CHALLENGE).unwrap();
         for _ in 0..pending_login::MAX_ATTEMPTS {
-            let reply = from(&app, attacker, VERIFY, code_body(wrong_code(&secret)), Some(&cookie)).await;
+            let reply = from(&app, attacker, VERIFY, code_body("not-a-code"), Some(&cookie)).await;
             assert!(!reply.sets_session());
             failures += 1;
             if failures == nwui_api::auth::throttle::MAX_FAILURES { break; }
         }
     }
-    let start = from(&app, "203.0.113.52", LOGIN, login_body("u1@example.test", PASSWORD, ""), None).await;
+    let throttle = &db.state.runtime.login_throttle;
+    for _ in failures..nwui_api::auth::throttle::MAX_IP_FAILURES - 1 {
+        throttle.record_ip_failure("2001:db8::50", now_unix_ms());
+    }
+    let start = from(&app, "2001:db8::52", LOGIN, login_body("u1@example.test", PASSWORD, ""), None).await;
     assert_eq!(start.redirect(), "/login/2fa", "second-factor failures at another address must not block this password step");
     let cookie = start.stored(CHALLENGE).unwrap();
-    let complete = from(&app, "203.0.113.52", VERIFY, code_body(&code_now(&secret)), Some(&cookie)).await;
+    let complete = from(&app, "2001:db8::52", VERIFY, code_body(&code_now(&secret)), Some(&cookie)).await;
     assert_eq!(complete.redirect(), "/");
     assert!(complete.sets_session());
     let locked = from(&app, attacker, LOGIN, login_body("u1@example.test", PASSWORD, ""), None).await;
     assert_eq!(locked.redirect(), "/login?error=CredentialsSignin", "success elsewhere must not forgive this address");
+    assert!(throttle.is_ip_locked("2001:db8::52", now_unix_ms()), "the address ceiling still spans the prefix");
     let notices = audit_rows(&db.client, "auth:login-locked").await;
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].get::<_, Option<String>>("ip").as_deref(), Some(attacker));
     assert_eq!(notices[0].get::<_, Option<String>>("target").as_deref(), Some("u1@example.test"));
+}
+
+/// The same from another client address.
+async fn post_from(app: &Router, ip: &str, path: &str, body: &str, cookie: Option<&str>) -> Reply {
+    let mut builder = request("POST", path).header("origin", ORIGIN).header("content-type", "application/x-www-form-urlencoded");
+    builder.headers_mut().unwrap().insert("x-real-ip", ip.parse().unwrap());
+    if let Some(cookie) = cookie {
+        builder = builder.header("cookie", cookie);
+    }
+    send(app, builder.body(Body::from(body.to_owned())).unwrap()).await
+}
+
+/// Ten wrong codes from ten addresses, over two sign-ins. Returns the last answer.
+async fn close_app_codes(app: &Router, secret: &str) -> Reply {
+    let mut last = None;
+    for round in 0..2 {
+        let challenge = password_step(app, "u1@example.test").await;
+        for i in 0..5 {
+            let ip = format!("198.51.100.{}", round * 5 + i + 1);
+            last = Some(post_from(app, &ip, VERIFY, &method_body("totp", wrong_code(secret)), Some(&challenge)).await);
+        }
+    }
+    last.unwrap()
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn wrong_codes_from_many_addresses_close_the_account() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    let last = close_app_codes(&app, &secret).await;
+    assert_eq!(last.redirect(), EXPIRED, "the fifth wrong code still ends its sign-in");
+    let rows = audit_rows(&db.client, "auth:login-locked").await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get::<_, Option<String>>("target").as_deref(), Some("u1@example.test"));
+    assert_eq!(rows[0].get::<_, Option<String>>("ip").as_deref(), Some("198.51.100.10"));
+}
+
+/// The limit of an account does not stop one address that tries a few codes on each of many accounts.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn wrong_codes_from_one_address_over_several_accounts_close_the_address() {
+    use nwui_api::auth::throttle::{MAX_FAILURES, MAX_IP_FAILURES};
+    const ADDRESS: &str = "203.0.113.77";
+    let db = test_db().await;
+    let app = app(&db);
+    let throttle = &db.state.runtime.login_throttle;
+    // The password steps come from elsewhere: only codes reach the counter of the address.
+    async fn started(app: &Router, email: &str) -> String {
+        let reply = post_from(app, "198.51.100.1", LOGIN, &login_body(email, PASSWORD, ""), None).await;
+        assert_eq!(reply.redirect(), "/login/2fa", "{email}");
+        reply.stored(CHALLENGE).unwrap()
+    }
+    let mut sent = 0;
+    for account in 0..MAX_IP_FAILURES.div_ceil(MAX_FAILURES) {
+        let (id, email) = (format!("u{account}"), format!("u{account}@example.test"));
+        let secret = totp_user(&db, &id, &email).await;
+        for _ in 0..MAX_FAILURES / pending_login::MAX_ATTEMPTS as usize {
+            let challenge = started(&app, &email).await;
+            for _ in 0..pending_login::MAX_ATTEMPTS {
+                assert!(!throttle.is_ip_locked(ADDRESS, now_unix_ms()), "open after {sent} codes");
+                let reply = post_from(&app, ADDRESS, VERIFY, &method_body("totp", wrong_code(&secret)), Some(&challenge)).await;
+                assert!(!reply.sets_session());
+                sent += 1;
+            }
+        }
+    }
+    assert_eq!(sent, MAX_IP_FAILURES);
+    assert!(throttle.is_ip_locked(ADDRESS, now_unix_ms()));
+
+    // One more account, never tried before, with its right code: refused from there, not from elsewhere.
+    let secret = totp_user(&db, "other", "other@example.test").await;
+    let challenge = started(&app, "other@example.test").await;
+    let refused = post_from(&app, ADDRESS, VERIFY, &method_body("totp", &code_now(&secret)), Some(&challenge)).await;
+    assert_eq!(refused.redirect(), EXPIRED);
+    assert!(!refused.sets_session());
+    let challenge = started(&app, "other@example.test").await;
+    let accepted = post_from(&app, "198.51.100.1", VERIFY, &method_body("totp", &code_now(&secret)), Some(&challenge)).await;
+    assert!(accepted.sets_session());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_right_code_while_closed_is_refused_and_not_spent() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let app = app(&db);
+    close_app_codes(&app, &secret).await;
+    let logged = std::fs::read_to_string(&db.auth_log).unwrap().matches("reason=bad_credentials").count();
+    // The password step tells it and starts a sign-in all the same.
+    let start = post(&app, LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await;
+    assert_eq!(start.redirect(), LOCKED);
+    let challenge = start.stored(CHALLENGE).unwrap();
+    // More refusals than a sign-in has attempts or the address has slots: none of them counts.
+    for _ in 0..nwui_api::auth::throttle::MAX_IP_FAILURES + 1 {
+        let reply = post_from(&app, "203.0.113.9", VERIFY, &method_body("totp", &code_now(&secret)), Some(&challenge)).await;
+        assert_eq!(reply.redirect(), LOCKED);
+        assert!(!reply.sets_session());
+    }
+    assert_eq!(totp_step(&db, "u1").await, None);
+    let log = std::fs::read_to_string(&db.auth_log).unwrap();
+    assert_eq!(log.matches("reason=bad_credentials").count(), logged);
+    assert!(log.contains("ip=203.0.113.9 reason=account_throttled"));
+    assert_eq!(audit_rows(&db.client, "auth:login-locked").await.len(), 1);
+    // A backup code completes the same sign-in, and signing in opens nothing.
+    let reply = post_from(&app, "203.0.113.9", VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(&challenge)).await;
+    assert_eq!(reply.redirect(), "/");
+    assert!(reply.sets_session());
+    let again = post(&app, LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await;
+    assert_eq!(again.redirect(), LOCKED);
+}
+
+/// Only the right password learns that the codes are closed.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_wrong_password_does_not_learn_that_the_codes_are_closed() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    close_app_codes(&app, &secret).await;
+    let unknown = post(&app, LOGIN, &login_body("nobody@example.test", "wrong-password", ""), None).await;
+    let wrong = post(&app, LOGIN, &login_body("u1@example.test", "wrong-password", ""), None).await;
+    assert_eq!(wrong.redirect(), unknown.redirect(), "answered like an unknown account");
+    assert_ne!(wrong.redirect(), LOCKED);
+    assert!(wrong.stored(CHALLENGE).is_none());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_code_without_a_method_is_refused_while_closed() {
+    // A sign-in page from before the two screens: one field for either kind of code.
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let app = app(&db);
+    close_app_codes(&app, &secret).await;
+    let start = post(&app, LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await;
+    let challenge = start.stored(CHALLENGE).unwrap();
+    let reply = post(&app, VERIFY, &code_body(&code_now(&secret)), Some(&challenge)).await;
+    assert_eq!(reply.redirect(), LOCKED);
+    assert!(!reply.sets_session());
+    assert_eq!(totp_step(&db, "u1").await, None, "refused unread");
+    let reply = post(&app, VERIFY, &code_body("a1b2c3d4e5"), Some(&challenge)).await;
+    assert_eq!(reply.redirect(), "/", "the same field still takes a backup code");
+    assert!(reply.sets_session());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn hanging_up_after_a_wrong_code_keeps_the_count() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    let challenge = password_step(&app, "u1@example.test").await;
+    let key = auth_support::wrong_app_codes(&db, "u1", nwui_api::auth::throttle::MAX_FAILURES - 1).await;
+    let throttle = &db.state.runtime.login_throttle;
+    let body = method_body("totp", wrong_code(&secret));
+    let mut sending = Box::pin(post(&app, VERIFY, &body, Some(&challenge)));
+    // One step at a time, up to the first wait after the tenth wrong code: its audit entry.
+    while !auth_support::app_codes_closed(&db, &key) {
+        let step = std::future::poll_fn(|cx| std::task::Poll::Ready(sending.as_mut().poll(cx))).await;
+        assert!(step.is_pending(), "answered before it could be dropped");
+        // Hanging up at this wait must not give a slot back: either no code has been admitted yet
+        // or the wrong one is counted. The last slot taken by an unsettled code is neither.
+        let free = throttle.begin_factor(&key, now_unix_ms()).is_some();
+        assert!(free || auth_support::app_codes_closed(&db, &key), "a wait between the check and the count");
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    drop(sending);
+    assert!(auth_support::app_codes_closed(&db, &key));
+    let reply = post(&app, VERIFY, &method_body("totp", &code_now(&secret)), Some(&challenge)).await;
+    assert_eq!(reply.redirect(), LOCKED);
+}
+
+/// The own change of the password to `Another-pass-1`, as the account page sends it.
+async fn change_password(app: &Router, session: &str) {
+    let form = format!("currentPassword={}&newPassword=Another-pass-1&confirmPassword=Another-pass-1", enc(PASSWORD));
+    let reply = post(app, "/api/ui/v1/forms/account.changePassword", &form, Some(session)).await;
+    assert_eq!(reply.redirect(), "/login", "{:?}", reply.body);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_new_password_opens_the_codes_at_once() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let app = app(&db);
+    let challenge = password_step(&app, "u1@example.test").await;
+    let signed_in = post(&app, VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(&challenge)).await;
+    let session = signed_in.stored(session::COOKIE_NAME_PLAIN).unwrap();
+    close_app_codes(&app, &secret).await;
+    change_password(&app, &session).await;
+    let start = post(&app, LOGIN, &login_body("u1@example.test", "Another-pass-1", ""), None).await;
+    assert_eq!(start.redirect(), "/login/2fa");
+    let challenge = start.stored(CHALLENGE).unwrap();
+    assert!(post(&app, VERIFY, &method_body("totp", &code_now(&secret)), Some(&challenge)).await.sets_session());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn malformed_codes_and_wrong_passwords_do_not_count_for_the_factor() {
+    let db = test_db().await;
+    totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    for i in 0..nwui_api::auth::throttle::MAX_FAILURES + 2 {
+        let ip = format!("198.51.100.{}", i + 1);
+        post_from(&app, &ip, LOGIN, &login_body("u1@example.test", "wrong", ""), None).await;
+        let challenge = password_step(&app, "u1@example.test").await;
+        let reply = post_from(&app, &ip, VERIFY, &method_body("totp", "12345"), Some(&challenge)).await;
+        assert_eq!(reply.redirect(), INVALID);
+    }
+    password_step(&app, "u1@example.test").await;
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn signing_out_does_not_open_the_codes() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let app = app(&db);
+    close_app_codes(&app, &secret).await;
+    let challenge = strangers_password_step(&app).await.stored(CHALLENGE).unwrap();
+    let signed_in = post(&app, VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(&challenge)).await;
+    let session = signed_in.stored(session::COOKIE_NAME_PLAIN).unwrap();
+    post(&app, "/api/ui/v1/forms/session.signOut", "", Some(&session)).await;
+    assert_eq!(audit_rows(&db.client, "logout").await.len(), 1);
+    assert_eq!(post(&app, LOGIN, &login_body("u1@example.test", PASSWORD, ""), None).await.redirect(), LOCKED);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_replayed_right_code_counts_as_a_wrong_one() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    let app = app(&db);
+    let code = method_body("totp", &code_now(&secret));
+    let first = password_step(&app, "u1@example.test").await;
+    assert_eq!(post(&app, VERIFY, &code, Some(&first)).await.redirect(), "/");
+    let key = auth_support::wrong_app_codes(&db, "u1", nwui_api::auth::throttle::MAX_FAILURES - 1).await;
+    let second = password_step(&app, "u1@example.test").await;
+    assert!(!auth_support::app_codes_closed(&db, &key));
+    assert_eq!(post(&app, VERIFY, &code, Some(&second)).await.redirect(), LOCKED);
+    assert!(auth_support::app_codes_closed(&db, &key));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn two_browsers_at_once_spend_one_code_once() {
+    let db = test_db().await;
+    let secret = totp_user(&db, "u1", "u1@example.test").await;
+    set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+    let app = app(&db);
+    let first = password_step(&app, "u1@example.test").await;
+    let second = password_step(&app, "u1@example.test").await;
+    let code = method_body("totp", &code_now(&secret));
+    // Both have read the account and found the code right before either may write that it is spent.
+    let mut connection = db.state.db.get().await.unwrap();
+    let held = connection.transaction().await.unwrap();
+    held.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+    let release = async {
+        auth_support::wait_for_two_at_a_lock(&db, "UPDATE users SET totp_last_step").await;
+        held.commit().await.unwrap();
+    };
+    let (a, b, ()) = tokio::join!(post(&app, VERIFY, &code, Some(&first)), post(&app, VERIFY, &code, Some(&second)), release);
+    assert_eq!([&a, &b].iter().filter(|r| r.sets_session()).count(), 1, "{:?} / {:?}", a.body, b.body);
+    // The other browser is not thrown out: it goes on with a code of its own.
+    let (loser, challenge) = if a.sets_session() { (&b, &second) } else { (&a, &first) };
+    assert_eq!(loser.redirect(), INVALID);
+    assert!(post(&app, VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(challenge)).await.sets_session());
+    assert_eq!(audit_rows(&db.client, "login").await.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn the_end_of_the_sessions_or_a_new_password_ends_every_pending_sign_in_of_the_account() {
+    for new_password in [false, true] {
+        let db = test_db().await;
+        let secret = totp_user(&db, "u1", "u1@example.test").await;
+        set_backup_codes(&db, "u1", &["a1b2c3d4e5"]).await;
+        totp_user(&db, "u2", "u2@example.test").await;
+        let app = app(&db);
+        let challenge = password_step(&app, "u1@example.test").await;
+        let signed_in = post(&app, VERIFY, &method_body("backup", "a1b2c3d4e5"), Some(&challenge)).await;
+        let session = signed_in.stored(session::COOKIE_NAME_PLAIN).unwrap();
+        let waiting = [
+            password_step(&app, "u1@example.test").await,
+            strangers_password_step(&app).await.stored(CHALLENGE).unwrap(),
+        ];
+        let other = password_step(&app, "u2@example.test").await;
+        if new_password {
+            change_password(&app, &session).await;
+        } else {
+            post(&app, "/api/ui/v1/forms/session.signOut", "", Some(&session)).await;
+        }
+        for challenge in &waiting {
+            let reply = post(&app, VERIFY, &method_body("totp", &code_now(&secret)), Some(challenge)).await;
+            assert_eq!(reply.redirect(), EXPIRED, "new password: {new_password}");
+            assert!(!reply.sets_session());
+        }
+        assert_eq!(totp_step(&db, "u1").await, None, "no code was looked at");
+        assert!(pending(&app, Some(&other)).await, "another account's stays");
+    }
 }

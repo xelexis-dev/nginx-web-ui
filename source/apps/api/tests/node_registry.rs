@@ -45,3 +45,40 @@ fn node_history_detail_plans_only_the_list_and_encoded_snapshot() {
     }
     assert!(views::remote_plan(&["history", "s", "extra"], &query).is_none());
 }
+
+#[test]
+fn node_resource_paths_decode_one_segment_before_forwarding() {
+    let routes: &[(&[&str], &[&str], &str)] = &[
+        (&["audit"], &[], "audit"),
+        (&["reverse-proxy"], &[], "servers"),
+        (&["reverse-proxy"], &["edit"], "servers"),
+        (&["reverse-proxy", "upstreams"], &[], "upstreams"),
+        (&["reverse-proxy", "upstreams"], &["edit"], "upstreams"),
+        (&["stream"], &[], "streams"),
+        (&["stream"], &["edit"], "streams"),
+        (&["certificates"], &[], "certificates"),
+        (&["certificates"], &["edit"], "certificates"),
+        (&["certificates"], &["replace"], "certificates"),
+        (&["history"], &[], "history"),
+    ];
+    let query = BTreeMap::new();
+    for &(prefix, suffix, resource) in routes {
+        let parts = |id| [prefix, &[id], suffix].concat();
+        for (id, expected) in [
+            ("resource-1", "resource-1"),
+            ("part:1", "part%3A1"),
+            ("part%3A1", "part%3A1"),
+            ("part%2F1", "part%2F1"),
+            ("part%", "part%25"),
+            ("part%25", "part%25"),
+            ("part%252F1", "part%252F1"),
+            ("%ED%95%9C%EA%B8%80", "%ED%95%9C%EA%B8%80"),
+        ] {
+            let plan = views::remote_plan(&parts(id), &query).unwrap();
+            assert_eq!(plan.requests[0].path, format!("/api/v1/{resource}/{expected}"));
+        }
+        for invalid in ["", ".", "..", "%2e", "%2E%2E", "%00", "%0A", "%C2%85", "%FF"] {
+            assert!(views::remote_plan(&parts(invalid), &query).is_none(), "{resource}: {invalid}");
+        }
+    }
+}

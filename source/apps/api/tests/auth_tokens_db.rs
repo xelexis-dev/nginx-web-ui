@@ -294,7 +294,7 @@ async fn admin_security_changes_revoke_atomically_and_never_revive_tokens() {
             let result = match reason {
                 "password-reset" => users::reset_password(&db.state, &boss, &ctx(), "ed", "NewPassw0rd!", "NewPassw0rd!", None).await,
                 "account-disabled" => users::toggle(&db.state, &boss.clone().into(), &ctx(), "ed").await.map(|_| ()),
-                _ => users::reject(&db.state, &boss.clone().into(), &ctx(), "ed").await,
+                _ => users::reject(&db.state, &boss.clone().into(), &ctx(), "ed").await.map(|_| ()),
             };
             assert_eq!(result.is_err(), fail_audit, "{reason}");
             let row = db.client.query_one("SELECT revoked_at IS NOT NULL FROM access_tokens WHERE id=$1", &[&token.id]).await.unwrap();

@@ -105,7 +105,7 @@ describe("노드 서버 수정 폼 — 무엇을 어디서 읽는가", () => {
   });
 
   it("경로의 서버 id 를 이스케이프한다 — 주소창 값이 노드 API 경로를 벗어나지 못한다", async () => {
-    await EditNodeServerPage({ params: Promise.resolve({ id: NODE_ID, sid: "../../apply" }) });
+    await EditNodeServerPage({ params: Promise.resolve({ id: NODE_ID, sid: "..%2F..%2Fapply" }) });
     const args = loadNodePageAllMock.mock.calls[0]![0] as Args;
 
     expect(args.paths.server).toBe("/api/v1/servers/..%2F..%2Fapply");

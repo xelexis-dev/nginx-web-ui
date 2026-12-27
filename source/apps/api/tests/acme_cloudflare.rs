@@ -231,6 +231,25 @@ async fn only_the_missing_record_code_makes_deletion_idempotent() {
 }
 
 #[tokio::test]
+async fn a_domain_without_a_zone_lists_the_names_that_were_asked() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = CloudflareClient::new(
+        &format!("http://{}", listener.local_addr().unwrap()),
+        "token",
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    let app = Router::new().fallback(|| async { r#"{"success":true,"result":[]}"# });
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let error = client.find_zone("shop.example.com").await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "shop.example.com에 해당하는 Cloudflare zone을 찾지 못했습니다. 이 도메인이 Cloudflare 네임서버를 쓰는지, 토큰이 그 zone에 접근할 수 있는지 확인하세요. (조회한 이름: shop.example.com, example.com)"
+    );
+    task.abort();
+}
+
+#[tokio::test]
 async fn malformed_and_empty_zone_results_do_not_verify_a_token() {
     for body in [
         "not json",

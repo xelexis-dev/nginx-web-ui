@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { Time, ZoneLabel } from "@/components/time/time";
 import layout from "@/components/page-layout.module.css";
+import { ResultNotice } from "@/components/result-notice";
 import type { PendingUserView } from "@/lib/admin-api";
+import { userName } from "@/lib/user-name";
+import { ApiFormIconButton } from "@/components/api-form";
 
 import {
   EmptyState,
   Surface,
-  Button,
   Table,
   Th,
   Td,
@@ -15,6 +17,7 @@ import {
   StatusBadge,
 } from "@repo/ui";
 import styles from "../oauth/oauth.module.css";
+import pendingStyles from "./pending.module.css";
 
 export function PendingListView({
   pending,
@@ -33,6 +36,7 @@ export function PendingListView({
         status={pending.length > 0 ? <StatusBadge tone="neutral" dot={false} size="sm">{pending.length}명</StatusBadge> : undefined}
       />
 
+      <ResultNotice />
       <Surface as="section" flush>
         <Table label="승인 대기">
           <thead>
@@ -40,7 +44,7 @@ export function PendingListView({
               <Th>사용자</Th>
               <Th>공급자</Th>
               <Th>처음 시도<ZoneLabel values={attempts} /></Th>
-              <Th>등급</Th>
+              <Th>역할</Th>
               <Th />
             </Tr>
           </thead>
@@ -56,10 +60,11 @@ export function PendingListView({
             ) : null}
             {pending.map((u) => {
               const info = u;
+              const name = userName(u);
               return (
                 <Tr key={u.id}>
-                  <Td cell="primary">
-                    <div>{info?.displayName ?? u.email ?? "(이름 없음)"}</div>
+                  <Td cell="primary" wrap>
+                    <div>{name}</div>
                     {info?.email ? (
                       <div className={styles.rowNote}>{info.email}</div>
                     ) : null}
@@ -70,20 +75,22 @@ export function PendingListView({
                   <Td cell="meta" label="처음 시도" className={styles.mono}>
                     <Time value={u.createdAt} precision="minutes" column={attempts} />
                   </Td>
-                  <Td cell="meta" label="등급">
-                    {/* 승인 폼과 같은 form 안에 있어야 고른 등급이 함께 전송된다. */}
+                  <Td cell="meta" label="역할">
+                    {/* 승인 폼과 같은 form 안에 있어야 고른 역할이 함께 전송된다. */}
                     {approvalForm(u)}
                   </Td>
                   <Td cell="action">
-                    <div className={styles.actions}>
-                      <Button
+                    <div className={pendingStyles.decision}>
+                      <ApiFormIconButton
                         size="sm"
-                        type="submit"
                         form={`approve-${u.id}`}
+                        lockedBy={`reject-${u.id}`}
                         variant="secondary"
-                      >
-                        승인
-                      </Button>
+                        icon="check"
+                        label={`${name} 승인`}
+                        pendingLabel={`${name} 승인 중`}
+                        shownName="승인"
+                      />
                       {rejectionForm(u)}
                     </div>
                   </Td>

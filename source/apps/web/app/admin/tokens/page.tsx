@@ -5,6 +5,8 @@ import { ServerTokensView } from "@/app/(app)/account/tokens/token-list";
 // Uses the authenticated Rust API view through the server-side page client.
 export const runtime = "nodejs";
 
+export const metadata = { title: "서버 토큰" };
+
 /**
  * 서버 토큰 목록 — **이 서버가 발급한** 토큰들이다.
  *

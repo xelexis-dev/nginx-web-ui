@@ -1,0 +1,47 @@
+{
+  "reserved": {
+    "process": [3000, 3001, 5432, 5354],
+    "processUdp": [5354],
+    "http": [80, 443, 8080, 8081, 8443, 8085, 8086, 8087, 8088, 8089],
+    "streamTcp": [3000, 15432, 8443],
+    "owners": {
+      "80": { "kind": "nginx" },
+      "443": { "kind": "nginx" },
+      "3000": { "kind": "admin" },
+      "3001": { "kind": "admin" },
+      "5354": { "kind": "dns" },
+      "5432": { "kind": "database" },
+      "8080": { "kind": "admin" },
+      "8081": { "kind": "server", "name": "shop.example.com" },
+      "8443": { "kind": "server", "name": "shop.example.com" }
+    },
+    "streamOwners": {
+      "3000": { "kind": "stream", "name": "192.0.2.10:5432" },
+      "8443": { "kind": "stream", "name": "192.0.2.10:5432" },
+      "15432": { "kind": "stream", "name": "192.0.2.10:5432" }
+    }
+  },
+  "cases": [
+    { "port": 3000, "context": "http", "kind": "process", "message": "3000은 관리 화면이 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 3000, "context": "stream-tcp", "kind": "process", "message": "3000은 관리 화면이 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 3000, "context": "stream-udp", "kind": null, "message": null },
+    { "port": 3001, "context": "stream-tcp", "kind": "process", "message": "3001은 관리 화면이 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 5432, "context": "http", "kind": "process", "message": "5432는 관리 화면의 데이터베이스가 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 5354, "context": "stream-tcp", "kind": "process", "message": "5354는 「실행 중에 이름 확인」이 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 5354, "context": "stream-udp", "kind": "process", "message": "5354는 「실행 중에 이름 확인」이 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 80, "context": "stream-tcp", "kind": "http", "message": "80은 nginx가 기본으로 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 443, "context": "stream-tcp", "kind": "http", "message": "443은 nginx가 기본으로 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 443, "context": "http", "kind": null, "message": null },
+    { "port": 8080, "context": "stream-tcp", "kind": "http", "message": "8080은 관리 화면이 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8081, "context": "stream-tcp", "kind": "http", "message": "8081은 리버스 프록시 「shop.example.com」에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8443, "context": "stream-tcp", "kind": "http", "message": "8443은 리버스 프록시 「shop.example.com」에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8443, "context": "http", "kind": "stream", "message": "8443은 Stream 「192.0.2.10:5432」에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 15432, "context": "http", "kind": "stream", "message": "15432는 Stream 「192.0.2.10:5432」에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 15432, "context": "stream-tcp", "kind": null, "message": null },
+    { "port": 8085, "context": "stream-tcp", "kind": "http", "message": "8085는 리버스 프록시에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8086, "context": "stream-tcp", "kind": "http", "message": "8086은 리버스 프록시에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8087, "context": "stream-tcp", "kind": "http", "message": "8087은 리버스 프록시에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8088, "context": "stream-tcp", "kind": "http", "message": "8088은 리버스 프록시에서 쓰는 포트라 사용할 수 없습니다." },
+    { "port": 8089, "context": "stream-tcp", "kind": "http", "message": "8089는 리버스 프록시에서 쓰는 포트라 사용할 수 없습니다." }
+  ]
+}

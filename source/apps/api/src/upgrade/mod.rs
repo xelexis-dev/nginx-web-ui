@@ -36,6 +36,9 @@ mod operator;
 mod key_write;
 pub mod boot_identity;
 pub mod types;
+/// For the mails that are written to a folder to be looked at.
+#[cfg(test)]
+pub(crate) use status::{activation_failed_notification, backup_kept_notification};
 pub use journal::{Journal, JournalV1, MovePhase, MoveRecord, Step, StepState};
 pub use types::{Branch, ErrorClass, KeyBinding, KeySource, Outcome, PrivatePg, StepError, StorageLocks, StorageSelection, class_of, read_selection};
 

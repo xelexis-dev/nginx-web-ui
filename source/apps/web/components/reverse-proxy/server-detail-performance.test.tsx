@@ -18,6 +18,20 @@ it("shows optional unchecked paths without changing the existing self-proxy noti
   }
 });
 
+it("names the general settings screen as the menu does in the self-proxy notice", () => {
+  const data: ServerDetailVM = { id: "s", serverName: "app.test", listen: 80, enabled: true,
+    config: { proxyPass: "http://origin.test" }, upstreamId: null, certificateId: null,
+    upstreams: [], cert: null, selfProxyNotice: true, preview: { config: "# target preview", error: null } };
+  const view = (configOrigin: "this-instance" | "remote-node") =>
+    renderToStaticMarkup(<ServerDetail data={data} basePath="/reverse-proxy" write={null} configOrigin={configOrigin} />);
+  expect(view("this-instance")).toMatch(
+    /두 배로 잡힙니다\. 「<a[^>]*href="\/admin\/settings\/general"[^>]*>사이트 설정 › 일반<\/a>」의 「집계 제외 도메인」에 이 도메인\(<code>app\.test<\/code>\)을 넣으세요\./,
+  );
+  const node = view("remote-node");
+  expect(node).toContain("노드의 「사이트 설정 › 일반」에 있는 「집계 제외 도메인」에 이 도메인(<code>app.test</code>)을 넣으세요.");
+  expect(node).not.toContain('href="/admin/settings/general"');
+});
+
 it.each(["this-instance", "remote-node"] as const)("shows projected ID names and missing badges on %s detail", (configOrigin) => {
   const config = { locations: [
     { path: "/id", upstreamId: "u", upstreamName: "renamed_pool" },

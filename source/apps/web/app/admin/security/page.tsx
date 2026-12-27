@@ -10,6 +10,8 @@ import { ConnectedGateways } from "./connected-gateways";
 // (defense in depth alongside the sidebar hiding it and the action's own guard).
 export const runtime = "nodejs";
 
+export const metadata = { title: "보안" };
+
 export default async function SecurityPage() {
   const { policy, gateways } = await readPageApi<SecurityView>(
     "/api/ui/v1/admin/security",

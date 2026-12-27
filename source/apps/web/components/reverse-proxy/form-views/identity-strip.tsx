@@ -69,8 +69,8 @@ export function IdentityStrip({
         <div className={formStyles.pfIdentityStatus}>
           <span>
             {https
-              ? `HTTPS :${tlsPort} · ${certificate ?? "인증서 연결됨"} · HTTP :${listen}${redirectHttp ? "은 리다이렉트" : " 사용 안 함"}`
-              : `HTTP :${listen}로 수신`}
+              ? `HTTPS :${tlsPort} · ${certificate ?? "인증서 연결됨"} · HTTP :${listen}${redirectHttp ? " 리다이렉트" : " 사용 안 함"}`
+              : `HTTP :${listen} 수신`}
           </span>
 
           {uncovered ? (

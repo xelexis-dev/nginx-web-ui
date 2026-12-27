@@ -1,25 +1,75 @@
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { ToastProvider } from "@/components/notifications/toast-provider";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode, SetStateAction } from "react";
+import type { ButtonProps } from "@repo/ui";
 const renderToStaticMarkup = (node: ReactNode) =>
   renderMarkup(<ToastProvider>{node}</ToastProvider>);
 import type { NodeActionState } from "@/lib/node-action-state";
+import type { SummaryItem } from "./summary-rail";
 
 // Category cards retain one draft; submit always uses canonical per-route targets.
 const mocks = vi.hoisted(() => ({
   state: { ok: false } as NodeActionState,
   pending: false,
+  /** Set only while a test drives the summary dialog; `open` then outlives a render. */
+  sheet: undefined as { open: boolean } | undefined,
+  openSheet: undefined as ButtonProps["onClick"],
+  closeSheet: undefined as ButtonProps["onClick"],
+  /** What the form hands to the rail, and the refs of the last render: no browser fills them here. */
+  errors: [] as SummaryItem[],
+  refs: [] as { current: unknown }[],
 }));
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  useActionState: () => [mocks.state, () => undefined, mocks.pending],
-}));
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useActionState: () => [mocks.state, () => undefined, mocks.pending],
+    useRef(initial: unknown) {
+      const ref = react.useRef(initial);
+      mocks.refs.push(ref);
+      return ref;
+    },
+    useState(initial: unknown) {
+      const sheet = initial === false ? mocks.sheet : undefined;
+      const own = react.useState(sheet ? sheet.open : initial);
+      if (!sheet) return own;
+      return [own[0], (next: SetStateAction<boolean>) => {
+        sheet.open = typeof next === "function" ? next(sheet.open) : next;
+      }];
+    },
+  };
+});
+vi.mock("@repo/ui", async (importOriginal) => {
+  const ui = await importOriginal<typeof import("@repo/ui")>();
+  return {
+    ...ui,
+    Button(props: ButtonProps) {
+      if (props["aria-haspopup"] === "dialog") mocks.openSheet = props.onClick;
+      if (props["aria-label"] === "요약 닫기") mocks.closeSheet = props.onClick;
+      return <ui.Button {...props} />;
+    },
+  };
+});
+vi.mock("./summary-rail", async (importOriginal) => {
+  const rail = await importOriginal<typeof import("./summary-rail")>();
+  return {
+    ...rail,
+    SummaryRail(props: ComponentProps<typeof rail.SummaryRail>) {
+      mocks.errors = props.errors;
+      return <rail.SummaryRail {...props} />;
+    },
+  };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
+import { IdentityStrip } from "./form-views/identity-strip";
 import { ServerForm } from "./server-form";
+import { SummaryRail } from "./summary-rail";
+import { locationError, routeNumber } from "./form-views/routes-view";
+import { newLocationInput } from "./server-form-vm";
 
 const render = () =>
   renderToStaticMarkup(
@@ -50,7 +100,26 @@ it("keeps all category cards mounted inside one per-route form", () => {
   expect(html).not.toContain('name="proxyPass"');
   expect(html).toContain('name="serverName"');
   expect(html).toContain('id="ip-mode"');
-  expect(html).toContain("한눈에 보기");
+  // On a narrow screen the summary opens in a dialog: its button says so and tells whether it is open.
+  expect(html.match(/<button[^>]*>한눈에 보기<\/button>/)?.[0]).toMatch(
+    /aria-haspopup="dialog" aria-expanded="false"/,
+  );
+});
+it("tells at the button 「한눈에 보기」 when the summary is open and when it is closed again", () => {
+  mocks.sheet = { open: false };
+  try {
+    const expanded = () =>
+      renderMarkup(
+        <SummaryRail items={[]} errors={[]} pending={false} cancelHref="/reverse-proxy" submitLabel="저장" />,
+      ).match(/aria-haspopup="dialog" aria-expanded="(true|false)"/)?.[1];
+    expect(expanded()).toBe("false");
+    mocks.openSheet!({} as never);
+    expect(expanded()).toBe("true");
+    mocks.closeSheet!({} as never);
+    expect(expanded()).toBe("false");
+  } finally {
+    mocks.sheet = undefined;
+  }
 });
 it("announces all field failures in the summary and each owning view", () => {
   mocks.state = {
@@ -67,17 +136,98 @@ it("announces all field failures in the summary and each owning view", () => {
   for (const message of Object.values(mocks.state.fieldErrors!))
     expect(html).toContain(message);
 });
-it("keeps an indexed location failure verbatim on the selected card and summary", () => {
+it("leads to the section when the field of an error is gone", () => {
+  // Refused for its HTTPS port; then the certificate was taken out, and the port with it.
+  mocks.state = { ok: false, fieldErrors: { tlsPort: "포트 오류" } };
+  mocks.refs = [];
+  const html = render();
+  expect(html).not.toContain('id="server-tls-port"');
+  expect(html).toContain('id="server-form-https"');
+
+  const section = { matches: () => true, parentElement: null, scrollIntoView: vi.fn(), focus: vi.fn() };
+  const form = { querySelector: (selector: string) => (selector === "#server-form-https" ? section : null) };
+  for (const ref of mocks.refs) ref.current = form;
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
+  try {
+    mocks.errors.find((item) => item.value === "포트 오류")!.onJump();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(section.scrollIntoView).toHaveBeenCalledOnce();
+  expect(section.focus).toHaveBeenCalledOnce();
+});
+// A node that is not updated yet still answers with the old word.
+it.each(["location", "경로"])(
+  "names the path once on the selected card and in the summary for 「%s 1」",
+  (word) => {
+    mocks.state = {
+      ok: false,
+      fieldErrors: {
+        locations: `${word} 1 (/): Invalid proxy_pass target: "broken"`,
+      },
+    };
+    const html = render();
+    // Rail, sheet and the field itself.
+    expect(
+      html.match(/경로 1 \(\/\): Invalid proxy_pass target:/g)?.length,
+    ).toBe(3);
+    expect(html).not.toContain("location 1 (");
+    expect(html).not.toContain("경로 1 · / —");
+  },
+);
+it("reads a path number only at the start of a message", () => {
+  expect(routeNumber("경로 1 (/): Upstream을 선택하세요.")).toBe(1);
+  expect(routeNumber("location 12 (/b): upstream을 선택하세요.")).toBe(12);
+  expect(routeNumber("경로를 최소 1개 추가하세요.")).toBeUndefined();
+  expect(routeNumber("이 서버의 경로 1 을 확인하세요.")).toBeUndefined();
+  expect(locationError({ locations: "경로 12 (/b): 대상" }, 0)).toBeUndefined();
+  expect(locationError({ locations: "경로 12 (/b): 대상" }, 11)).toBe("경로 12 (/b): 대상");
+  expect(locationError({ locations: "location 2 (/b): 대상" }, 1)).toBe("경로 2 (/b): 대상");
+});
+it("lists wrong fields in the order of the page, routes by number and path first", () => {
+  // The API answers in alphabetical order.
+  mocks.state = {
+    ok: false,
+    fieldErrors: Object.fromEntries([
+      "cache", "certificateId", "gzip", "http2", "ipAccess", "listen",
+      "locations.10.path", "locations.2.path", "locations.2.proxyPass",
+      "realIp", "serverDirectives", "serverName", "tlsPort",
+    ].map((name) => [name, `[${name}]`])),
+  };
+  const html = renderToStaticMarkup(
+    <ServerForm
+      action={{ id: "reverse-proxy.updateServer", args: [] }}
+      upstreams={[]}
+      certificates={[]}
+      cancelHref="/reverse-proxy/s1"
+      defaultValues={{
+        id: "s1", serverName: "a.test", listen: 80, upstreamId: null, proxyPass: null,
+        locations: Array.from({ length: 11 }, (_, index) => ({ ...newLocationInput(), path: `/${index}`, mode: "direct" as const })),
+      }}
+    />,
+  );
+  const list = html.slice(html.indexOf("입력 오류 13개"));
+  const names = [...list.matchAll(/\[([\w.]+)\]/g)].map(([, name]) => name).slice(0, 13);
+  expect(names).toEqual([
+    "serverName", "listen", "certificateId", "tlsPort", "http2", "ipAccess", "realIp",
+    "locations.2.path", "locations.2.proxyPass", "locations.10.path",
+    "cache", "gzip", "serverDirectives",
+  ]);
+});
+it("leaves the label out of the summary when the message already names the field", () => {
   mocks.state = {
     ok: false,
     fieldErrors: {
-      locations: 'location 1 (/): Invalid proxy_pass target: "broken"',
+      serverName: "server_name을 입력하세요.",
+      locations: "경로를 최소 1개 추가하세요.",
+      listen: "3001은 관리 화면이 쓰는 포트라 사용할 수 없습니다.",
     },
   };
   const html = render();
-  expect(
-    html.match(/location 1 \(\/\): Invalid proxy_pass target:/g)?.length,
-  ).toBeGreaterThanOrEqual(2);
+  const summary = html.slice(html.indexOf("입력 오류 3개"));
+  expect(summary).toContain("<button type=\"button\">server_name을 입력하세요.</button>");
+  expect(summary).toContain("<button type=\"button\">경로를 최소 1개 추가하세요.</button>");
+  expect(summary).toMatch(/listen \(포트\) — (?:<!-- -->)?3001은 관리 화면이 쓰는 포트라/);
 });
 
 import { toServerFormValues } from "./server-form-vm";
@@ -257,11 +407,50 @@ it.each(["local", "node"])(
   },
 );
 
+it("names the reason beside the fields when the save never left the gateway", () => {
+  const message = "노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요.";
+  mocks.state = {
+    ok: false,
+    error: message,
+    nodeError: {
+      failure: { kind: "unreachable", message },
+      outcome: "not_sent",
+      nodeId: "node-a",
+      retryHref: "/nodes/node-a/reverse-proxy/s/edit",
+      listHref: "/nodes/node-a/reverse-proxy",
+    },
+  };
+  const html = render();
+  expect(html).toContain('aria-label="저장 오류"');
+  expect(html).toContain("저장하지 않았습니다");
+  expect(html).toContain(message);
+  expect(html).not.toContain("저장 결과를 확인할 수 없습니다");
+  expect(html.match(/저장하지 못했습니다\./g)?.length).toBe(3);
+});
+
+it.each([
+  ["a node that cannot be reached", { nodeError: { failure: { kind: "unreachable", message: "노드에 연결할 수 없습니다." } } }],
+  ["an answer of a node that cannot be used", { nodeError: { failure: { kind: "node_error", message: "노드가 예상과 다른 응답을 보냈습니다." } } }],
+  ["no answer in time", { error: "정해진 시간 안에 응답이 없어 요청을 중단했습니다.", timedOut: true }],
+] as const)("says above 「저장」 too that the result is not known: %s", (_, failed) => {
+  mocks.state = {
+    ok: false,
+    ...("nodeError" in failed
+      ? { nodeError: { ...failed.nodeError, nodeId: "node-a", retryHref: "/nodes/node-a/reverse-proxy/s/edit", listHref: "/nodes/node-a/reverse-proxy" } }
+      : failed),
+  };
+  const html = render();
+  expect(html.match(/<span>저장 결과를 확인할 수 없습니다\.<\/span>/g)?.length).toBe(3);
+  expect(html.match(/오류 확인/g)?.length).toBe(3);
+  expect(html).not.toContain("저장하지 못했습니다");
+  expect(html).not.toContain("저장하지 않았습니다");
+});
+
 it("keeps validation failures routed to fields without a competing general-error jump", () => {
   mocks.state = {
     ok: false,
     error: "입력값이 올바르지 않습니다.",
-    fieldErrors: { locations: "location 1 (/): 대상이 없습니다." },
+    fieldErrors: { locations: "경로 1 (/): 대상이 없습니다." },
   };
   const html = render();
   expect(html).toContain("입력 오류 1개");
@@ -372,8 +561,20 @@ it("uses visible field labels in the rail and puts sheet errors before summary f
   mocks.state = { ok: false, fieldErrors: { listen: "예약된 포트입니다.", certificateId: "인증서를 확인하세요." } };
   const html = render();
   expect(html).toContain("listen (포트) — 예약된 포트입니다.");
-  expect(html).toContain("인증서 — 인증서를 확인하세요.");
+  expect(html).not.toContain("인증서 — ");
+  expect(html).toContain("인증서를 확인하세요.");
   expect(html).not.toContain("certificateId —");
   const sheet = html.slice(html.indexOf("<dialog"));
   expect(sheet).toMatch(/입력 오류 2개[\s\S]*<dt>저장 위치<\/dt>/);
+});
+
+it("sums up the listeners under the server name without a particle after the port", () => {
+  const strip = (props: { https: boolean; redirectHttp: boolean }) =>
+    renderToStaticMarkup(
+      <IdentityStrip serverName="app.test" onServerNameChange={() => {}} listen="80" onListenChange={() => {}}
+        tlsPort="443" certificate="app.test" onTls={() => {}} uncovered={0} {...props} />,
+    );
+  expect(strip({ https: false, redirectHttp: false })).toContain("<span>HTTP :80 수신</span>");
+  expect(strip({ https: true, redirectHttp: true })).toContain("<span>HTTPS :443 · app.test · HTTP :80 리다이렉트</span>");
+  expect(strip({ https: true, redirectHttp: false })).toContain("<span>HTTPS :443 · app.test · HTTP :80 사용 안 함</span>");
 });

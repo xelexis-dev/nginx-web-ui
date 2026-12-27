@@ -233,7 +233,7 @@ async fn locations_tls_relationships_and_atomic_audit_failure() {
             .unwrap_err()
             .field_errors
             .unwrap()["locations"],
-        "location 2 (/api): 선택한 upstream을 찾을 수 없습니다."
+        "경로 2 (/api): 선택한 Upstream을 찾을 수 없습니다."
     );
     let mut bad = json!({"serverName":"b.example","listen":8100,"proxyPass":"http://a","certificateId":"missing"});
     assert!(
@@ -316,7 +316,10 @@ async fn reserved_writes_are_serialized_and_disabled_streams_reserve_ports() {
     )
     .await
     .unwrap_err();
-    assert!(e.field_errors.unwrap().contains_key("listen"));
+    assert_eq!(e.field_errors.unwrap()["listen"], "8300은 Stream 「a:80」에서 쓰는 포트라 사용할 수 없습니다.");
+    let second = json!({"listen":8300,"protocol":"tcp","proxyPass":"b:80"});
+    let e = write(&db, Resource::Stream, Mutation::Create, None, second).await.unwrap_err();
+    assert_eq!(e.field_errors.unwrap()["listen"], "8300/TCP는 Stream 「a:80」에서 쓰는 포트라 사용할 수 없습니다.");
     let stream = write(
         &db,
         Resource::Stream,
@@ -583,7 +586,15 @@ fn browser_directive_editor_and_node_validation_share_rules() {
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn views_expose_only_safe_certificate_fields_and_enforce_edit_roles() {
     let db = test_db().await;
-    db.client.execute("INSERT INTO certificates (id,domains,status,cert_pem,key_pem) VALUES ('cert','[\"a.test\"]','issued','CERTIFICATE_MATERIAL','PRIVATE_KEY_MATERIAL')",&[]).await.unwrap();
+    db.client
+        .execute(
+            "INSERT INTO certificates (id,domains,status,cert_pem,key_pem,expires_at) VALUES
+             ('cert','[\"a.test\"]','issued','CERTIFICATE_MATERIAL','PRIVATE_KEY_MATERIAL','2027-01-30T04:50:00+09:00'),
+             ('pending-cert','[\"b.test\"]','issued',NULL,NULL,NULL)",
+            &[],
+        )
+        .await
+        .unwrap();
     let mut raw = json!({"serverName":"a.test","listen":8400,"proxyPass":"http://localhost:8080","certificateId":"cert","tls":{"tlsPort":8443,"tlsOptions":{"sslProtocols":"modern","sslCiphers":"unrecognized","hsts":{"enabled":true,"maxAge":10,"includeSubDomains":true,"preload":true}}}});
     let error=write(&db,Resource::Server,Mutation::Create,None,raw.clone()).await.unwrap_err();
     assert_eq!(error.status,400);
@@ -615,7 +626,64 @@ async fn views_expose_only_safe_certificate_fields_and_enforce_edit_roles() {
         .unwrap();
     assert_eq!(data["canWrite"], false);
     assert_eq!(data["selfProxyNotice"], true);
-    assert_eq!(data["certificates"][0]["tlsReady"], true);
+    let option = |data: &Value, id: &str| {
+        data["certificates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let cert = option(&data, "cert");
+    assert_eq!(cert["tlsReady"], true);
+    assert_eq!(cert["expiresAt"], "2027-01-29T19:50:00.000Z");
+    let listed = nwui_api::certificates::views::list(&db.state)
+        .await
+        .unwrap();
+    let listed_cert = listed.iter().find(|row| row["id"] == "cert").unwrap();
+    assert_eq!(cert["expiresAt"], listed_cert["expiresAt"]);
+    assert_eq!(cert["issuedAt"], listed_cert["issuedAt"]);
+    assert_eq!(cert["source"], listed_cert["source"]);
+    assert_eq!(cert["applyRetry"], Value::Null);
+    db.client.batch_execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,payload_enc,actor,state,deploy_pending,error) VALUES('apply','cert','dns_auto','renew','sealed','{}','cleanup',true,'nginx')").await.unwrap();
+    let waiting = nwui_api::control::views::view(&db.state, &(s).clone().into(), &path, &query)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(option(&waiting, "cert")["applyRetry"], "renew");
+    // The same row of an uploaded certificate: a person replaced its file.
+    db.client.batch_execute("UPDATE certificates SET source='manual' WHERE id='cert'").await.unwrap();
+    let replaced = nwui_api::control::views::view(&db.state, &(s).clone().into(), &path, &query).await.unwrap().unwrap();
+    assert_eq!(option(&replaced, "cert")["applyRetry"], "replace");
+    db.client.batch_execute("UPDATE certificates SET source='acme' WHERE id='cert'").await.unwrap();
+    db.client.batch_execute("DELETE FROM certificate_jobs WHERE id='apply'").await.unwrap();
+    // A first issue held since a restore, as the certificate list marks it.
+    assert_eq!(cert["held"], Value::Null);
+    db.client.batch_execute("INSERT INTO certificates(id,domains,status) VALUES('held-cert','[\"c.test\"]','issuing');
+        INSERT INTO certificate_restore_holds(id,certificate_id,display_name,kind,step,txt_names) VALUES('0d6c6c1e-3c52-4a3e-9a55-6d1f8f0b7a31','held-cert','c.test','http','queued','[]')").await.unwrap();
+    let held = nwui_api::control::views::view(&db.state, &(s).clone().into(), &path, &query)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(option(&held, "held-cert")["held"], "first");
+    db.client.batch_execute("DELETE FROM certificate_restore_holds WHERE certificate_id='held-cert'; DELETE FROM certificates WHERE id='held-cert'").await.unwrap();
+    assert_eq!(
+        option(&data, "pending-cert").get("expiresAt"),
+        Some(&Value::Null)
+    );
+    let editor = nwui_api::auth::principal::SessionPrincipal {
+        role: nwui_api::contracts::Role::Editor,
+        ..s.clone()
+    };
+    for form_path in ["/reverse-proxy/new".to_owned(), format!("{path}/edit")] {
+        let form =
+            nwui_api::control::views::view(&db.state, &editor.clone().into(), &form_path, &query)
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(option(&form, "cert")["expiresAt"], cert["expiresAt"]);
+    }
     assert!(!data.to_string().contains("MATERIAL"));
     assert_eq!(
         nwui_api::control::views::view(&db.state, &(s).clone().into(), &format!("{path}/edit"), &query)
@@ -811,12 +879,137 @@ async fn in_the_image_saving_a_target_on_an_internal_component_port_is_refused()
     refused(write(&db, Resource::Upstream, Mutation::Create, None, json!({"name":"internal","servers":["127.0.0.1:3000"]})).await, "servers");
     let located = write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"loc.test","listen":8303,"targetMode":"locations","locations":[{"path":"/ok","mode":"direct","proxyPass":"http://10.0.0.5:80","directives":[]},{"path":"/db","mode":"direct","proxyPass":"http://127.1:5432","directives":[]}]})).await.unwrap_err();
     let message = located.field_errors.as_ref().and_then(|f| f.get("locations")).cloned().unwrap_or_default();
-    assert!(message.starts_with("location 2 (/db): "), "the location is named as the other location errors do: {message}");
+    assert!(message.starts_with("경로 2 (/db): 5432는 관리 화면의 데이터베이스가 쓰는 포트라 대상으로 사용할 수 없습니다."), "the path is named as the other path errors do: {message}");
     // The documented way to publish the management UI under a domain stays allowed.
     write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"admin.test","listen":8302,"proxyPass":"http://127.0.0.1:8080"})).await.unwrap();
 
     let outside = test_db().await;
     write(&outside, Resource::Server, Mutation::Create, None, json!({"serverName":"api.test","listen":8300,"proxyPass":"http://127.0.0.1:3001"})).await.unwrap();
+}
+
+/// Old rows can sit on the product's own ports. The reader behind the Stream list keeps the
+/// product's name there; the snapshot reader has the same case in `control_hardening.rs`.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_stored_stream_on_an_own_port_does_not_take_its_name_in_the_list() {
+    use nwui_api::control::reserved_ports::{ListenContext, find_reserved_port_conflict};
+    let db = test_db().await;
+    let (web, api) = (db.state.config.web_port, db.state.config.listen.port());
+    let database = db.state.config.database_url.parse::<tokio_postgres::Config>().unwrap().get_ports().first().copied().unwrap_or(5432);
+    for (id, port) in [("web", web), ("api", api), ("database", database), ("free", 18120)] {
+        db.client.execute("INSERT INTO nginx_streams(id,listen,protocol,proxy_pass) VALUES($1,$2,'tcp','192.0.2.10:5432')", &[&id, &i32::from(port)]).await.unwrap();
+    }
+    let ports = resources::reserved_ports(&db.client, &db.state).await.unwrap();
+    for context in [ListenContext::Http, ListenContext::StreamTcp] {
+        for (port, holder) in [(web, "관리 화면이"), (api, "관리 화면이"), (database, "관리 화면의 데이터베이스가")] {
+            let message = find_reserved_port_conflict(port, context, &ports).unwrap().message;
+            assert!(message.contains(&format!(" {holder} 쓰는 포트라")), "{message}");
+        }
+    }
+    let message = find_reserved_port_conflict(18120, ListenContext::Http, &ports).unwrap().message;
+    assert_eq!(message, "18120은 Stream 「192.0.2.10:5432」에서 쓰는 포트라 사용할 수 없습니다.");
+    assert!(find_reserved_port_conflict(18120, ListenContext::StreamTcp, &ports).is_none());
+}
+
+/// UDP ports are not reserved by TCP listeners, so only a second UDP Stream meets the first one.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_second_udp_stream_on_one_port_names_the_first() {
+    let db = test_db().await;
+    let stream = |protocol: &str, target: &str| json!({"listen":8300,"protocol":protocol,"proxyPass":target});
+    write(&db, Resource::Stream, Mutation::Create, None, stream("udp", "a:53")).await.unwrap();
+    let e = write(&db, Resource::Stream, Mutation::Create, None, stream("udp", "b:53")).await.unwrap_err();
+    assert_eq!(e.field_errors.unwrap()["listen"], "8300/UDP는 Stream 「a:53」에서 쓰는 포트라 사용할 수 없습니다.");
+    write(&db, Resource::Stream, Mutation::Create, None, stream("tcp", "b:53")).await.unwrap();
+}
+
+/// The sentence names three places in the order of the server list and counts the rest.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn deleting_an_upstream_in_use_names_the_paths() {
+    let db = test_db().await;
+    let upstream = write(&db, Resource::Upstream, Mutation::Create, None, json!({"name":"app","servers":["backend:80"]})).await.unwrap();
+    let id = upstream["id"].as_str().unwrap();
+    let server = |name: &str, paths: &[&str]| {
+        let mut locations: Vec<_> = paths.iter().map(|path| json!({"path":path,"mode":"upstream","upstreamId":id})).collect();
+        locations.push(json!({"path":"/other","mode":"direct","proxyPass":"http://10.0.0.5:80"}));
+        json!({"serverName":name,"listen":8100,"targetMode":"locations","locations":locations})
+    };
+    let refused = async || {
+        let e = write(&db, Resource::Upstream, Mutation::Delete, Some(id), Value::Null).await.unwrap_err();
+        assert_eq!((e.status.as_u16(), e.code), (409, "conflict"));
+        e.message
+    };
+    write(&db, Resource::Server, Mutation::Create, None, server("blog.example.com www.blog.example.com", &["/", "/api/"])).await.unwrap();
+    assert_eq!(refused().await, "이 Upstream을 쓰는 경로가 있습니다: blog.example.com /, blog.example.com /api/. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.");
+    write(&db, Resource::Server, Mutation::Create, None, server("shop.example.com", &["/"])).await.unwrap();
+    assert_eq!(refused().await, "이 Upstream을 쓰는 경로가 있습니다: blog.example.com /, blog.example.com /api/, shop.example.com /. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.");
+    write(&db, Resource::Server, Mutation::Create, None, server("wiki.example.com", &["/", "/a/"])).await.unwrap();
+    assert_eq!(refused().await, "이 Upstream을 쓰는 경로가 있습니다: blog.example.com /, blog.example.com /api/, shop.example.com / 외 2곳. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.");
+    // Saved references follow the ID, so a rename is free; only names typed as an address block it.
+    write(&db, Resource::Upstream, Mutation::Update, Some(id), json!({"name":"renamed","servers":["backend:80"]})).await.unwrap();
+}
+
+/// nginx takes the name of an Upstream in an `https://` address as well as in an `http://` one.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn an_upstream_typed_as_an_https_address_is_in_use() {
+    let db = test_db().await;
+    let upstream = write(&db, Resource::Upstream, Mutation::Create, None, json!({"name":"app","servers":["backend:443"]})).await.unwrap();
+    let id = upstream["id"].as_str().unwrap();
+    write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"shop.example.com","listen":8100,"proxyPass":"https://app"})).await.unwrap();
+    write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"wiki.example.com","listen":8100,"targetMode":"locations","locations":[
+        {"path":"/","mode":"direct","proxyPass":"https://application/"},
+        {"path":"/api/","mode":"direct","proxyPass":"https://App/v1/"}
+    ]})).await.unwrap();
+    let sentence = "이 Upstream을 쓰는 경로가 있습니다: shop.example.com /, wiki.example.com /api/. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.";
+    for (operation, body) in [(Mutation::Delete, Value::Null), (Mutation::Update, json!({"name":"renamed","servers":["backend:443"]}))] {
+        let e = write(&db, Resource::Upstream, operation, Some(id), body).await.unwrap_err();
+        assert_eq!((e.status.as_u16(), e.code, e.message.as_str()), (409, "conflict", sentence));
+    }
+    // A save that keeps the name stays free.
+    write(&db, Resource::Upstream, Mutation::Update, Some(id), json!({"name":"app","servers":["backend:8443"]})).await.unwrap();
+}
+
+/// A 1.x row keeps its Upstream in the column until its next save. It is named with the path 「/」.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn deleting_an_upstream_names_a_server_in_the_old_form() {
+    let db = test_db().await;
+    let upstream = write(&db, Resource::Upstream, Mutation::Create, None, json!({"name":"app","servers":["backend:80"]})).await.unwrap();
+    let id = upstream["id"].as_str().unwrap();
+    let refused = async || {
+        let e = write(&db, Resource::Upstream, Mutation::Delete, Some(id), Value::Null).await.unwrap_err();
+        assert_eq!((e.status.as_u16(), e.code), (409, "conflict"));
+        e.message
+    };
+    for (old, name, config) in [("a", "shop.example.com", None), ("b", "wiki.example.com www.wiki.example.com", Some(json!({"locations":[]})))] {
+        db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,upstream_id,config) VALUES($1,$2,80,$3,$4)", &[&old, &name, &id, &config]).await.unwrap();
+    }
+    // A neighbour in the old form with an address of its own is not a user of this Upstream.
+    db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,config) VALUES('c','direct.example.com',80,$1)", &[&json!({"proxyPass":"http://10.0.0.5:80"})]).await.unwrap();
+    assert_eq!(refused().await, "이 Upstream을 쓰는 경로가 있습니다: shop.example.com /, wiki.example.com /. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.");
+    write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"blog.example.com","listen":8100,"targetMode":"locations","locations":[{"path":"/api/","mode":"upstream","upstreamId":id}]})).await.unwrap();
+    assert_eq!(refused().await, "이 Upstream을 쓰는 경로가 있습니다: blog.example.com /api/, shop.example.com /, wiki.example.com /. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.");
+    // The column follows the ID too, so a rename stays free.
+    write(&db, Resource::Upstream, Mutation::Update, Some(id), json!({"name":"renamed","servers":["backend:80"]})).await.unwrap();
+    db.client.execute("UPDATE nginx_servers SET upstream_id=NULL,config=$1", &[&json!({"locations":[{"path":"/","proxyPass":"http://10.0.0.5:80"}]})]).await.unwrap();
+    write(&db, Resource::Upstream, Mutation::Delete, Some(id), Value::Null).await.unwrap();
+}
+
+/// Two servers of one name cannot share a port. The sentence names the other server and the port.
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_repeated_server_name_on_one_port_names_the_other_server() {
+    let db = test_db().await;
+    let server = |port: u16| json!({"serverName":"shop.example.com","listen":port,"proxyPass":"http://app"});
+    write(&db, Resource::Server, Mutation::Create, None, server(8081)).await.unwrap();
+    let e = write(&db, Resource::Server, Mutation::Create, None, server(8081)).await.unwrap_err();
+    assert_eq!(
+        e.field_errors.unwrap()["listen"],
+        "이 서버 이름과 8081 포트를 리버스 프록시 「shop.example.com」에서 이미 씁니다. 이름이나 포트를 바꾸세요."
+    );
+    write(&db, Resource::Server, Mutation::Create, None, server(8082)).await.unwrap();
 }
 
 /// nginx routes `http://nwui_api` / `http://nwui_web` to the image's own upstream blocks, so they
@@ -829,7 +1022,7 @@ async fn in_the_image_saving_a_proxy_to_a_runtime_upstream_name_is_refused() {
         let e = r.expect_err("must be refused");
         assert_eq!((e.status.as_u16(), e.code.to_string()), (400, "validation_failed".to_string()));
         let message = e.field_errors.as_ref().and_then(|f| f.get(field)).cloned().unwrap_or_default();
-        assert!(message.contains("내부 upstream"), "{:?}", e.field_errors);
+        assert!(message.contains("관리 화면이 쓰는 이름이라 대상으로 사용할 수 없습니다."), "{:?}", e.field_errors);
     };
     refused(write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"api.test","listen":8300,"proxyPass":"http://nwui_api"})).await, "locations");
     refused(write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"web.test","listen":8301,"proxyPass":"http://NWUI_WEB:8080/app"})).await, "locations");
@@ -848,6 +1041,11 @@ async fn in_the_image_saving_a_proxy_to_a_runtime_upstream_name_is_refused() {
     // A variable port is not a URL: refused by URL validation before the authority rule.
     let port = write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"port.test","listen":8305,"targetMode":"locations","locations":[{"path":"/p","mode":"direct","proxyPass":"http://127.0.0.1:$arg_p/x","directives":[]}]})).await.unwrap_err();
     assert!(port.field_errors.as_ref().is_some_and(|f| f.contains_key("locations")), "{:?}", port.field_errors);
+    // A direct target names its scheme and host in full.
+    for target in ["http:$arg_u", "https:/$arg_u", "http:10.0.0.5:8080"] {
+        let short = write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"short.test","listen":8307,"targetMode":"locations","locations":[{"path":"/p","mode":"direct","proxyPass":target,"directives":[]}]})).await.unwrap_err();
+        assert!(short.field_errors.as_ref().and_then(|f| f.get("locations")).is_some_and(|m| m.contains("must be a URL like")), "{target}: {:?}", short.field_errors);
+    }
     write(&db, Resource::Server, Mutation::Create, None, json!({"serverName":"path.test","listen":8306,"proxyPass":"http://10.0.0.5:8080/$1?q=$arg_q"})).await.unwrap();
 
     let outside = test_db().await;
@@ -955,4 +1153,137 @@ async fn partial_server_http_requires_write_access_and_never_replaces_a_legacy_r
     assert_eq!(status,409,"{result}");
     assert_eq!(result["error"]["code"],"partial_update_unsafe");
     assert_eq!(resources::get(&db.client,Resource::Server,"legacy-partial").await.unwrap(),before);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn disk_full_reaches_the_resource_response_and_rolls_back_the_save() {
+    let db = test_db().await;
+    let app = app(&db);
+    let token = gateway(&db, "editor").await;
+    insert_user(&db.client, UserRow::default(), None).await;
+    let cookie = cookie(&db);
+    let expected = json!({"error":{"code":"insufficient_storage","message":
+        "저장 공간이 부족해 저장하지 못했습니다. 디스크 공간을 확보한 뒤 다시 시도하세요."}});
+    db.client.batch_execute(
+        "CREATE FUNCTION fixture_disk_full() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION USING ERRCODE = TG_ARGV[0], MESSAGE = 'private fixture path'; END;
+         $$;"
+    ).await.unwrap();
+    let local = |action: &str, data: &str| {
+        request("POST", &format!("/api/ui/v1/forms/{action}"))
+            .header("origin", "http://admin.example.test").header("cookie", &cookie)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(data.to_owned())).unwrap()
+    };
+    let node = |method: &str, path: &str, data: Value| {
+        request(method, path).header("x-gateway-version", &db.state.config.version)
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(data.to_string())).unwrap()
+    };
+    let create = "upstreams.createUpstream";
+    let data = "name=backend&servers=app%3A80";
+    let request_body = json!({"name":"backend","servers":["app:80"]});
+    let trigger = "FOR EACH ROW EXECUTE FUNCTION fixture_disk_full('53100')";
+    for (table, install) in [
+        ("upstreams", format!("CREATE TRIGGER fixture_full BEFORE INSERT ON upstreams {trigger}")),
+        ("audit_logs", format!("CREATE TRIGGER fixture_full BEFORE INSERT ON audit_logs {trigger}")),
+        ("upstreams", format!("CREATE CONSTRAINT TRIGGER fixture_full AFTER INSERT ON upstreams DEFERRABLE INITIALLY DEFERRED {trigger}")),
+    ] {
+        db.client.batch_execute(&install).await.unwrap();
+        assert_eq!(send(&app, local(create, data)).await, (StatusCode::INSUFFICIENT_STORAGE, expected.clone()));
+        assert_eq!(send(&app, node("POST", "/api/v1/upstreams", request_body.clone())).await, (StatusCode::CONFLICT, expected.clone()));
+        assert_eq!(db.client.query_one("SELECT count(*) FROM upstreams WHERE name='backend'", &[]).await.unwrap().get::<_, i64>(0), 0);
+        assert!(audit_rows(&db.client, "reverseproxy:upstream:create").await.is_empty());
+        db.client.batch_execute(&format!("DROP TRIGGER fixture_full ON {table}")).await.unwrap();
+    }
+
+    // The insert goes to the base table through an updatable view. Only the readback fails.
+    db.client.batch_execute(
+        "ALTER TABLE upstreams RENAME TO fixture_upstreams;
+         CREATE FUNCTION fixture_version() RETURNS bigint LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION USING ERRCODE = '53100', MESSAGE = 'private fixture path'; END;
+         $$;
+         CREATE VIEW upstreams AS SELECT id,name,servers,resolve_at_runtime,fixture_version() AS row_version
+            FROM fixture_upstreams;"
+    ).await.unwrap();
+    assert_eq!(send(&app, local(create, data)).await, (StatusCode::INSUFFICIENT_STORAGE, expected.clone()));
+    assert_eq!(db.client.query_one("SELECT count(*) FROM fixture_upstreams WHERE name='backend'", &[]).await.unwrap().get::<_, i64>(0), 0);
+    assert!(audit_rows(&db.client, "reverseproxy:upstream:create").await.is_empty());
+    db.client.batch_execute("DROP VIEW upstreams; ALTER TABLE fixture_upstreams RENAME TO upstreams").await.unwrap();
+
+    db.client.batch_execute(
+        "CREATE TRIGGER fixture_full BEFORE INSERT ON upstreams FOR EACH ROW EXECUTE FUNCTION fixture_disk_full('XX000')"
+    ).await.unwrap();
+    assert_eq!(send(&app, local(create, data)).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+    db.client.batch_execute("DROP TRIGGER fixture_full ON upstreams").await.unwrap();
+    assert_eq!(send(&app, local(create, data)).await.0, StatusCode::OK);
+    assert_eq!(audit_rows(&db.client, "reverseproxy:upstream:create").await.len(), 1);
+
+    for (table, plural, action, form_data, input) in [
+        ("nginx_servers", "servers", "reverse-proxy.createServer", "serverName=a.test&listen=8700&mode=direct&proxyPass=http%3A%2F%2Fapp",
+            json!({"serverName":"a.test","listen":8700,"proxyPass":"http://app"})),
+        ("nginx_streams", "streams", "stream.createStream", "listen=8800&protocol=tcp&proxyPass=app%3A80",
+            json!({"listen":8800,"protocol":"tcp","proxyPass":"app:80"})),
+    ] {
+        db.client.batch_execute(&format!("CREATE TRIGGER fixture_full BEFORE INSERT ON {table} {trigger}")).await.unwrap();
+        assert_eq!(send(&app, local(action, form_data)).await, (StatusCode::INSUFFICIENT_STORAGE, expected.clone()));
+        let path = format!("/api/v1/{plural}");
+        assert_eq!(send(&app, node("POST", &path, input)).await, (StatusCode::CONFLICT, expected.clone()));
+        db.client.batch_execute(&format!("DROP TRIGGER fixture_full ON {table}")).await.unwrap();
+    }
+
+    for (kind, action, audit, initial, form_data, mut update) in [
+        (Resource::Upstream, "upstreams.updateUpstream", "reverseproxy:upstream:update",
+            json!({"name":"original","servers":["app:80"]}),
+            "name=changed&servers=app%3A81", json!({"name":"changed","servers":["app:81"]})),
+        (Resource::Server, "reverse-proxy.updateServer", "reverseproxy:update",
+            json!({"serverName":"original.test","listen":8711,"proxyPass":"http://app"}),
+            "serverName=changed.test&listen=8712&mode=direct&proxyPass=http%3A%2F%2Fapp",
+            json!({"serverName":"changed.test","listen":8712,"proxyPass":"http://app"})),
+        (Resource::Stream, "stream.updateStream", "stream:update",
+            json!({"listen":8811,"protocol":"tcp","proxyPass":"app:80"}),
+            "listen=8812&protocol=tcp&proxyPass=app%3A81",
+            json!({"listen":8812,"protocol":"tcp","proxyPass":"app:81"})),
+    ] {
+        let saved = write(&db, kind, Mutation::Create, None, initial).await.unwrap();
+        let id = saved["id"].as_str().unwrap();
+        let version = saved["version"].as_str().unwrap();
+        let table = kind.table();
+        db.client.batch_execute(&format!("CREATE TRIGGER fixture_full BEFORE UPDATE ON {table} {trigger}")).await.unwrap();
+        assert_eq!(send(&app, local(action, &format!("id={id}&version={version}&{form_data}"))).await,
+            (StatusCode::INSUFFICIENT_STORAGE, expected.clone()));
+        update["version"] = json!(version);
+        assert_eq!(send(&app, node("PATCH", &format!("/api/v1/{}/{id}", kind.plural()), update)).await,
+            (StatusCode::CONFLICT, expected.clone()));
+        if kind == Resource::Server {
+            assert_eq!(send(&app, local("reverse-proxy.patchServer", &format!("id={id}&version={version}&enabled=false&gzip="))).await,
+                (StatusCode::INSUFFICIENT_STORAGE, expected.clone()));
+            assert_eq!(send(&app, node("PATCH", &format!("/api/v1/servers/{id}/fields"), json!({"version":version,"enabled":false,"gzip":null}))).await,
+                (StatusCode::CONFLICT, expected.clone()));
+        }
+        assert_eq!(resources::get(&db.client, kind, id).await.unwrap(), saved);
+        assert!(audit_rows(&db.client, audit).await.is_empty());
+        db.client.batch_execute(&format!("DROP TRIGGER fixture_full ON {table}")).await.unwrap();
+    }
+
+    db.client.batch_execute(
+        "INSERT INTO nginx_servers(id,server_name,listen) VALUES ('s','a.test',8700);
+         CREATE TRIGGER fixture_full BEFORE UPDATE OR DELETE ON nginx_servers
+           FOR EACH ROW EXECUTE FUNCTION fixture_disk_full('53100');"
+    ).await.unwrap();
+    assert_eq!(send(&app, local("reverse-proxy.patchServer", "id=s&enabled=false")).await,
+        (StatusCode::INSUFFICIENT_STORAGE, expected.clone()));
+    assert_eq!(send(&app, node("PATCH", "/api/v1/servers/s/fields", json!({"enabled":false}))).await,
+        (StatusCode::CONFLICT, expected));
+    assert_eq!(send(&app, node("POST", "/api/v1/servers/s/toggle", Value::Null)).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(send(&app, node("DELETE", "/api/v1/servers/s", Value::Null)).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+    for action in ["reverse-proxy.toggleServer", "reverse-proxy.deleteServer"] {
+        let (status, failure) = send(&app, local(action, "id=s")).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(failure["error"]["code"], "internal_error");
+    }
+    assert!(db.client.query_one("SELECT enabled FROM nginx_servers WHERE id='s'", &[]).await.unwrap().get::<_, bool>(0));
+    assert!(audit_rows(&db.client, "reverseproxy:update").await.is_empty());
 }

@@ -164,9 +164,12 @@ fn every_published_response_schema_compiles_without_external_resolution() {
 }
 #[test]
 fn public_contracts_reject_secret_fields_and_invalid_dates() {
-    let valid = json!({"id":"u","email":null,"role":"viewer","enabled":true,"approved":true,"hasPassword":false,"totpEnabled":false,"createdAt":"2026-09-23T00:00:00Z", "lastSeenAt":null});
+    let valid = json!({"id":"u","email":null,"displayName":null,"role":"viewer","enabled":true,"approved":true,"hasPassword":false,"totpEnabled":false,"createdAt":"2026-09-23T00:00:00Z", "lastSeenAt":null});
     let schema = validator("AdminUserView");
     assert!(schema.is_valid(&valid));
+    let mut missing = valid.clone();
+    missing.as_object_mut().unwrap().remove("displayName");
+    assert!(!schema.is_valid(&missing));
     for name in ["passwordHash", "totpSecret", "tokenEnc", "clientSecretEnc"] {
         let mut leaked = valid.clone(); leaked[name] = json!("must-not-leak");
         assert!(!schema.is_valid(&leaked));
@@ -238,6 +241,11 @@ async fn registered_local_page_projections_match_the_schema_with_real_rows() {
       INSERT INTO upstreams(id,name,servers) VALUES('item','backend','["127.0.0.1:9000"]');
       INSERT INTO certificates(id,domains,alias,status,source,cert_pem,key_pem,issue_log)
         VALUES('item','["example.test"]','Contract certificate','issued','manual','PRIVATE_CERT','PRIVATE_KEY','[{"at":"2026-09-23T00:00:00Z","level":"info","msg":"issued"}]');
+      INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,payload_enc,actor)
+        VALUES('PRIVATE_JOB','item','http','renew','active','PRIVATE_PAYLOAD','{}');
+      INSERT INTO certificate_restore_holds(id,certificate_id,job_id,display_name,kind,step,txt_names) VALUES
+        ('0d6c6c1e-3c52-4a3e-9a55-6d1f8f0b7a21','item','PRIVATE_JOB','PRIVATE_HOLD_A','http','active','["PRIVATE_TXT"]'),
+        ('0d6c6c1e-3c52-4a3e-9a55-6d1f8f0b7a22','item',NULL,'PRIVATE_HOLD_B','manual_dns','awaiting-dns','["PRIVATE_TXT"]');
       INSERT INTO nginx_servers(id,server_name,listen,upstream_id,certificate_id,config)
         VALUES('item','example.test',8081,'item','item','{"tlsPort":8443}');
       INSERT INTO nginx_streams(id,listen,protocol,proxy_pass) VALUES('item',9001,'tcp','127.0.0.1:9000');
@@ -251,6 +259,8 @@ async fn registered_local_page_projections_match_the_schema_with_real_rows() {
     let doc=document();
     let registry=doc["x-view-registry"].as_object().expect("published view registry");
     assert!(registry.len()>=50);
+    let mut held_seen=false;
+    let mut held_list_seen=false;
     for (pattern,entry) in registry {
         let path=pattern.replace("{nodeId}","node").replace("{id}","item");
         let uri=format!("/api/ui/v1/views?{}",url::form_urlencoded::Serializer::new(String::new()).append_pair("path",&path).finish());
@@ -263,7 +273,29 @@ async fn registered_local_page_projections_match_the_schema_with_real_rows() {
         let errors:Vec<_>=checker.iter_errors(&body).map(|e|e.to_string()).collect();
         assert!(errors.is_empty(),"{pattern}: {errors:?}; body={body}");
         assert!(!String::from_utf8_lossy(&bytes).contains("PRIVATE_"),"secret leak at {path}");
+        if pattern == "/certificates" {
+            held_list_seen = true;
+            assert_eq!(body["data"]["items"][0]["held"], "renew");
+            let mut missing = body.clone();
+            missing["data"]["items"][0].as_object_mut().unwrap().remove("held");
+            assert!(!checker.is_valid(&missing), "a forgotten mark must not read as not held");
+        }
+        if pattern == "/certificates/{id}" {
+            held_seen = true;
+            // One hold of a job and one without: both branches of `mode` meet the schema.
+            assert_eq!(body["data"]["restoreHolds"], json!([
+                {"kind":"http","mode":"renew","step":"active"},
+                {"kind":"manual_dns","mode":null,"step":"awaiting-dns"}
+            ]));
+            let mut leaked = body.clone();
+            leaked["data"]["restoreHolds"][0]["txtNames"] = json!([]);
+            assert!(!checker.is_valid(&leaked), "a hold carries no TXT name");
+            let mut missing = body.clone();
+            missing["data"].as_object_mut().unwrap().remove("restoreHolds");
+            assert!(!checker.is_valid(&missing), "a forgotten field must not read as not held");
+        }
     }
+    assert!(held_seen && held_list_seen, "the certificate pages are registered");
     nwui_api::nodes::service::ensure_instance_id(&db.state).await.unwrap();
     auth_support::gateway_issuer(&db.client).await;
     db.client.execute("INSERT INTO gateway_tokens(id,name,token_hash,role,created_by_user_id) VALUES('schema-gateway','Schema test',$1,'admin','q3-gateway-issuer')",&[&nwui_api::auth::token_digest("schema-test-token")]).await.unwrap();

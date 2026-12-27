@@ -28,6 +28,8 @@ export interface NodeActionState {
    * 가고(스펙 §5), 나머지는 카드로 간다.
    */
   nodeError?: NodeErrorCardProps;
+  /** Set by the browser's own transport (`lib/api-transport.ts`): no usable answer, so it may have been saved. */
+  timedOut?: boolean;
 }
 
 /**

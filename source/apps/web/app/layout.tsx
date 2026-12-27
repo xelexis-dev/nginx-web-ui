@@ -14,7 +14,7 @@ import { TimeZoneProvider } from "@/components/time/time";
 import { installationTimeZone } from "@/lib/time-zone";
 
 export const metadata = {
-  title: "nginx-web-ui",
+  title: { default: "nginx-web-ui", template: "%s · nginx-web-ui" },
   description: "Web control for nginx",
 };
 

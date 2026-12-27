@@ -1,9 +1,11 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { can } from "@/lib/permissions";
 import { CertificateList } from "@/components/certificates/certificate-list";
 import {
   readAlias,
+  instantOrNull,
   readInstant,
   readText,
   toDomains,
@@ -42,6 +44,7 @@ interface NodeCertificatesResponse {
     status: CertificateStatus;
     source: CertificateSource;
     staging: boolean;
+    issuedAt?: string | null;
     expiresAt: string | null;
   }[];
 }
@@ -49,6 +52,10 @@ interface NodeCertificatesResponse {
 /** `GET /api/v1/servers` 의 응답. 노드는 `nginx_servers` 행을 그대로 준다. */
 interface NodeServersResponse {
   servers: { certificateId: string | null }[];
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/certificates", "인증서", props);
 }
 
 export default async function NodeCertificatesPage({ params }: { params: Promise<{ id: string }> }) {
@@ -93,6 +100,7 @@ export default async function NodeCertificatesPage({ params }: { params: Promise
           status: readText(c.status, "status") as CertificateStatus,
           source: c.source,
           staging: c.staging,
+          issuedAt: instantOrNull(c.issuedAt),
           expiresAt: readInstant(c.expiresAt),
           linkedCount: linkedCount.get(c.id) ?? 0,
         })),

@@ -42,15 +42,22 @@ const detail: HistoryDetailView = {
         status: "changed",
         changes: [
           {
-            field: "proxy_pass",
-            before: "http://old.test",
-            after: "http://new.test",
+            field: "config",
+            before: { proxyPass: "http://old.test" },
+            after: { proxyPass: "http://new.test" },
           },
         ],
       },
     ],
   },
 };
+// Names, targets and actors as the API writes them: a server is its ID, an apply and a sign-in have no target.
+const serverId = "5b0f6a52-7c1e-4d0b-9f2a-1c2d3e4f5a6b";
+const auditRows = [
+  { action: "nginx:apply", target: null, actorEmail: "admin@example.test", actorLabel: null },
+  { action: "reverseproxy:update", target: serverId, actorEmail: null, actorLabel: "운영 게이트웨이" },
+  { action: "login", target: null, actorEmail: "admin@example.test", actorLabel: null },
+];
 type Props = {
   mode: "history" | "history-detail" | "audit" | "audit-detail";
   node: boolean;
@@ -92,11 +99,11 @@ function Pages(args: Props) {
       <AuditDetail
         basePath={basePath}
         data={{
-          action: "config.apply",
+          action: args.missing ? "login" : "reverseproxy:toggle",
           at: "2026-11-11T09:00:00Z",
           actorEmail: args.missing ? null : "admin@example.test",
-          actorLabel: args.missing ? "운영 게이트웨이" : null,
-          target: args.missing ? null : "nginx",
+          actorLabel: args.missing ? "operator@example.test" : null,
+          target: args.missing ? null : serverId,
           ip: args.missing ? null : "192.0.2.10",
           beforeJson: args.missing ? null : '{\n  "enabled": false\n}',
           afterJson: args.missing ? null : '{\n  "enabled": true\n}',
@@ -109,18 +116,16 @@ function Pages(args: Props) {
       data={{
         items: args.empty
           ? []
-          : rows.map((row, i) => ({
+          : auditRows.map((row, i) => ({
               id: `audit-${i}`,
               at: "2026-11-11T09:00:00Z",
-              actorEmail: row.actorEmail,
-              actorLabel: i === 1 ? "운영 게이트웨이" : null,
-              action: ["config.apply", "auth.login", "server.update"][i]!,
-              target: i === 2 ? null : "api.example.test",
+              // A filtered list holds that action alone.
+              ...(auditRows.find((item) => item.action === args.filter) ?? row),
             })),
         total: 123,
         page: args.page,
         totalPages: 3,
-        actions: ["config.apply", "auth.login", "server.update"],
+        actions: ["login", "nginx:apply", "reverseproxy:update"],
         actionFilter: args.filter,
       }}
     />
@@ -156,7 +161,7 @@ const meta = {
     first: false,
     unchanged: false,
     page: 2,
-    filter: "config.apply",
+    filter: "nginx:apply",
     missing: false,
   },
 } satisfies Meta<typeof Pages>;

@@ -204,6 +204,9 @@
     position: relative;
     isolation: isolate;
   }
+  .table tbody tr:has([data-floating-open]) {
+    z-index: 1;
+  }
   .table tbody tr:is(:hover, [data-state="pending"], [data-current]):not(:has(> td[colspan]))::before {
     content: "";
     position: absolute;
@@ -313,6 +316,20 @@
     line-height: var(--lh-xs);
     text-align: start;
     overflow-wrap: anywhere;
+  }
+
+  /* A tone outranks the meta colour, as above 768. */
+  .table td[data-cell="meta"][data-tone="success"] {
+    color: var(--success-text);
+  }
+  .table td[data-cell="meta"][data-tone="warning"] {
+    color: var(--warning-text);
+  }
+  .table td[data-cell="meta"][data-tone="error"] {
+    color: var(--danger-text);
+  }
+  .table td[data-cell="meta"][data-tone="info"] {
+    color: var(--info-text);
   }
 
   .table td[data-cell="meta"][data-truncate] {

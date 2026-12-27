@@ -1,7 +1,7 @@
 import { Icon, PageHeader, buttonClassName } from "@repo/ui";
 import Link from "next/link";
 import layout from "@/components/page-layout.module.css";
-import { daysLeft, type CertificateListVM } from "./certificate-vm";
+import { certificateValidity, daysLeft, type CertificateListVM } from "./certificate-vm";
 import { CertificateTable } from "./certificate-table";
 
 /**
@@ -61,6 +61,7 @@ export function CertificateList({
   basePath,
   write,
 }: CertificateListProps) {
+  const now = Date.now();
   return (
     <section className={layout.page}>
       <PageHeader
@@ -86,9 +87,10 @@ export function CertificateList({
 
       {/* Calculate expiry on the server so searching preserves the rendered day count. */}
       <CertificateTable
-        items={data.items.map(({ expiresAt, ...item }) => ({
+        items={data.items.map(({ issuedAt, expiresAt, ...item }) => ({
           ...item,
-          left: daysLeft(expiresAt),
+          left: daysLeft(expiresAt, now),
+          validity: certificateValidity({ ...item, issuedAt, expiresAt }, now),
         }))}
         basePath={basePath}
       />

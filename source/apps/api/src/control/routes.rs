@@ -169,7 +169,13 @@ async fn node(
     } else {
         Value::Null
     };
-    let value = resources::mutate(&state, kind, operation, id, raw, &gateway.actor(&ctx)).await?;
+    let value = resources::mutate(&state, kind, operation, id, raw, &gateway.actor(&ctx)).await
+        .map_err(|mut error| {
+            if error.status == StatusCode::INSUFFICIENT_STORAGE && error.code == "insufficient_storage" {
+                error.status = StatusCode::CONFLICT;
+            }
+            error
+        })?;
     let body = if matches!(operation, Mutation::Delete | Mutation::Toggle) {
         value
     } else {

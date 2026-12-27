@@ -86,11 +86,11 @@ export function FormDisclosure({
     </details>
   );
 }
-const headerNames = (rows: HeaderRow[]) =>
+const headerNames = (rows: HeaderRow[], none: string) =>
   rows
     .map((row) => row.name.trim())
     .filter(Boolean)
-    .join(", ") || "없음";
+    .join(", ") || none;
 export function DirectiveEditor({
   context,
   value,
@@ -132,7 +132,7 @@ export function DirectiveEditor({
             retryOtherInstances ? retryInfo?.summary : "추가 재시도: 끄기",
             absent
               ? "기존 기본값 (디렉티브 없음)"
-              : `HTTP ${value.httpVersion || "기본값"} · buffering ${value.buffering || "기본값"} · ${headerNames(value.headers)}`,
+              : `HTTP ${value.httpVersion || "기본값"} · buffering ${value.buffering || "기본값"} · ${headerNames(value.headers, "헤더 없음")}`,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -228,7 +228,7 @@ export function DirectiveEditor({
       <FormDisclosure
         group={group}
         title="응답 헤더"
-        summary={headerNames(value.addHeaders)}
+        summary={headerNames(value.addHeaders, "없음")}
       >
         <KeyValueSection
           title="응답 헤더 (add_header)"

@@ -1,8 +1,10 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { AuditVia } from "@repo/contracts";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { AuditDetail, formatAuditJson, type AuditDetailVM } from "@/components/audit/audit-detail";
 import { loadNodePage } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 감사 상세. `GET /api/v1/audit/:id` 하나로 그린다
 // (app/api/v1/audit/[id]/route.ts 가 정본). 화면 본문은
@@ -32,22 +34,27 @@ interface NodeAuditDetailResponse {
   log: NodeAuditLog;
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/audit/[logId]", "감사 로그", props);
+}
+
 export default async function NodeAuditDetailPage({
   params,
 }: {
   params: Promise<{ id: string; logId: string }>;
 }) {
-  const { id, logId } = await params;
+  const { id, logId: segment } = await params;
+  const logId = routeParam(segment);
   const basePath = `/nodes/${id}/audit`;
 
   const loaded = await loadNodePage<AuditDetailVM>({
     nodeId: id,
     action: "config:read",
-    path: `/api/v1/audit/${logId}`,
+    path: `/api/v1/audit/${encodeURIComponent(logId)}`,
     // 「다시 시도」는 지금 이 화면, 「목록으로 돌아가기」는 목록이다.
     // 예전에는 둘이 같은 prop 이라 사라진 행의 「목록으로」가 같은 상세로
     // 되돌아와 같은 카드를 다시 띄웠다 — `listHref` 가 그걸 고친다.
-    retryHref: `${basePath}/${logId}`,
+    retryHref: `${basePath}/${encodeURIComponent(logId)}`,
     listHref: basePath,
     toViewModel: (raw) => {
       const { log } = raw as NodeAuditDetailResponse;

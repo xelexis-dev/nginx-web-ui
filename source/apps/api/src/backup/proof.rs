@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::{
     extract::FromRequestParts,
     http::{HeaderMap, StatusCode, request::Parts},
@@ -219,24 +221,30 @@ pub async fn issue(
             if (enrolled && secret.is_none()) || (!enrolled && hash.is_none()) {
                 return Err(unavailable());
             }
+            let current = current_password.as_deref().unwrap_or("");
+            let code = crate::crypto::js_trim(code.as_deref().unwrap_or(""));
+            // Every blank is named at once, before either check can count an attempt.
+            let mut blank = BTreeMap::new();
+            if hash.is_some() && current.is_empty() {
+                blank.insert(
+                    "currentPassword".to_owned(),
+                    "현재 비밀번호를 입력하세요.".to_owned(),
+                );
+            }
+            if enrolled && code.is_empty() {
+                blank.insert(
+                    "code".to_owned(),
+                    account::REGENERATE_CODE_MISSING.to_owned(),
+                );
+            }
+            if !blank.is_empty() {
+                return Err(account::invalid(blank));
+            }
             if let Some(ref hash) = hash {
-                account::check_password_against(
-                    state,
-                    id,
-                    current_password.as_deref().unwrap_or(""),
-                    hash.clone(),
-                )
-                .await?;
+                account::check_password_against(state, id, current, hash.clone()).await?;
             }
             if enrolled {
-                account::prove_authenticator_code(
-                    state,
-                    ctx,
-                    id,
-                    secret.clone(),
-                    crate::crypto::js_trim(code.as_deref().unwrap_or("")),
-                )
-                .await?;
+                account::prove_authenticator_code(state, ctx, id, secret.clone(), code).await?;
             }
             let proved_at = Utc::now();
             let mut client = state.db.get().await.map_err(db)?;

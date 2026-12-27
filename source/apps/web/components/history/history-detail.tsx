@@ -31,7 +31,11 @@ const previousMessages: Partial<Record<NodeHistoryDetailData["comparison"], stri
   outside_recent: "이전 스냅샷은 최근 100건 밖이라 확인할 수 없습니다.",
 };
 
-export function HistoryDetail({ data, node }: HistoryDetailProps) {
+export function HistoryDetail({ data, node, names, pendingCount }: HistoryDetailProps & {
+  names?: Record<string, string>;
+  /** Pending changes of this target, read with the page; null or missing means unknown. */
+  pendingCount?: number | null;
+}) {
   const {
     snapshot: row,
     upstreams: snapUpstreams,
@@ -62,9 +66,10 @@ export function HistoryDetail({ data, node }: HistoryDetailProps) {
               iso={iso}
               retryHref={node.href}
               listHref={listHref}
+              pendingCount={pendingCount}
             />
           ) : (
-            <RollbackButton snapshotId={row.id} confirmLabel={timeLabel} />
+            <RollbackButton snapshotId={row.id} confirmLabel={timeLabel} pendingCount={pendingCount} />
           ))
         }
         eyebrow={
@@ -83,6 +88,7 @@ export function HistoryDetail({ data, node }: HistoryDetailProps) {
 
       <Surface as="div">
         <Facts
+          columns={2}
           items={[
             {
               term: <>시간</>,
@@ -102,7 +108,7 @@ export function HistoryDetail({ data, node }: HistoryDetailProps) {
         ) : !diff.hasChanges ? (
           <EmptyState description="이전 스냅샷과 같습니다." />
         ) : (
-          <ConfigDiffView diff={diff} variant="panel" />
+          <ConfigDiffView diff={diff} names={names} variant="panel" />
         )}
       </Surface>
 

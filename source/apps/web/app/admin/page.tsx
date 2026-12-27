@@ -1,7 +1,8 @@
-import { redirect } from "next/navigation";
+import { AdminDashboard } from "@/components/admin/admin-dashboard";
+import { readAdminDashboard } from "@/lib/admin-dashboard-read";
 
-// /admin has no landing of its own yet — go straight to the first (only)
-// admin menu. The admin layout already enforces admin + 2FA.
-export default function AdminIndexPage() {
-  redirect("/admin/users");
+export const metadata = { title: "대시보드" };
+
+export default async function AdminPage() {
+  return <AdminDashboard vm={await readAdminDashboard()} />;
 }

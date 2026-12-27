@@ -21,7 +21,7 @@ const RESERVED: ReservedPorts = {
   process: [3000, 5432],
   http: [80, 443, 8080, 8443],
   streamTcp: [15432],
-  owners: { 8443: "리버스 프록시 shop.example.com" },
+  owners: { 8443: { kind: "server", name: "shop.example.com" } },
 };
 
 const readPageViewMock = vi.fn(async () => ({
@@ -29,7 +29,7 @@ const readPageViewMock = vi.fn(async () => ({
   canWrite: true, canApply: true,
   pending: { count: 0, hasBaseline: true, diff: { servers: [], streams: [], upstreams: [], hasChanges: false } },
 }));
-vi.mock("@/lib/api-page", () => ({ readPageView: readPageViewMock }));
+vi.mock("@/lib/api-page", () => ({ readPageView: readPageViewMock, readRefusableView: readPageViewMock }));
 
 const streamRows = [
   { id: "s1", listen: 8443, protocol: "tcp" as const, proxyPass: "10.0.0.5:8443", enabled: true },
@@ -68,7 +68,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const { StreamList } = await import("@/components/streams/stream-list");
+const { StreamList, toStreamRows } = await import("@/components/streams/stream-list");
 const { StreamForm } = await import("@/components/streams/stream-form");
 const StreamPage = (await import("@/app/(app)/stream/page")).default;
 const NewStreamPage = (await import("@/app/(app)/stream/new/page")).default;
@@ -91,8 +91,8 @@ function findElement(node: ReactNode, component: unknown): ReactElement | null {
 
 /**
  * 트리 안의 모든 문자열을 한 덩어리로 모은다(렌더 없이 문구를 확인하려고).
- * 형제는 **공백 없이** 잇는다 — React 도 그렇게 붙이므로, `{n}건의` 같은
- * 보간이 `1 건의` 로 벌어지지 않는다.
+ * 형제는 **공백 없이** 잇는다 — React 도 그렇게 붙이므로, `{n}개의` 같은
+ * 보간이 `1 개의` 로 벌어지지 않는다.
  */
 function collectText(node: ReactNode): string {
   if (node === null || node === undefined || typeof node === "boolean") return "";
@@ -143,7 +143,7 @@ describe("표시 자리 2·3: stream 폼이 예약 포트 숫자를 받는다", 
 describe("StreamList 가 받은 집합을 실제로 쓴다", () => {
   const props = {
     data: {
-      items: streamRows,
+      items: toStreamRows(streamRows, null),
       canWrite: true,
       canApply: true,
       pendingCount: 0, pendingHasBaseline: true,
@@ -157,15 +157,16 @@ describe("StreamList 가 받은 집합을 실제로 쓴다", () => {
     // prop 을 넘기는 것만으로는 부족하다 — 컴포넌트가 그 값을 쓰지 않으면 배너 JSX 를
     // 지워도 위 세 테스트는 그대로 통과한다. 여기가 그 나머지 절반이다.
     const text = collectText(StreamList({ ...props, reservedPorts: RESERVED }));
-    expect(text).toContain("1건의 stream");
-    expect(text).toContain("리버스 프록시 shop.example.com");
+    expect(text).toContain("Stream 1개의 포트가 다른 곳에서 쓰는 포트와 겹칩니다.");
+    expect(text).toContain("표시된 Stream의 포트를 바꾸거나 그 Stream을 삭제한 뒤 다시 적용하세요.");
+    expect(text).toContain("8443은 리버스 프록시 「shop.example.com」에서 쓰는 포트라 사용할 수 없습니다.");
     // 19000 은 stream 자기 테이블에만 있으므로 경고 대상이 아니다.
-    expect(text).not.toContain("19000 은");
+    expect(text).not.toContain("19000은");
   });
 
   it("집합을 안 넘기면(노드 화면) 아무 경고도 그리지 않는다", () => {
     const text = collectText(StreamList(props));
-    expect(text).not.toContain("건의 stream");
-    expect(text).not.toContain("차지하고 있습니다");
+    expect(text).not.toContain("겹칩니다");
+    expect(text).not.toContain("쓰는 포트라");
   });
 });

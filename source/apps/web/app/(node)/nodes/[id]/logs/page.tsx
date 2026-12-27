@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { LogViewer } from "@/components/logs/log-viewer";
@@ -14,6 +15,10 @@ import { authorizeNodePage } from "@/lib/node-page";
 // 노드 토큰 등급을 min해 config:read가 안 되면 §9 카드를 보여주는 것 — 나머지
 // 노드 화면(audit·history·metrics)과 같은 진입 판정이다.
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/logs", "로그", props);
+}
 
 export default async function NodeLogsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

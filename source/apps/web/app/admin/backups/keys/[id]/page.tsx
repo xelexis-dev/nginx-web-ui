@@ -4,6 +4,13 @@ import { readPageApi } from "@/lib/api-page";
 import { API, type BackupRequest, type BackupSchema } from "../../backup-api";
 import { KeyDetail, type Key } from "../key-pages";
 
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const keys = await apiRead<Key[]>(`${API}/keys`).catch(() => []);
+  const key = keys.find((item) => item.id === id);
+  return { title: key ? `키 ${key.id}` : "백업 키" };
+}
+
 export default async function BackupKeyPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ request?: string | string[] }> }) {
   const [{ id }, { request }] = await Promise.all([params, searchParams]);
   const keys = await readPageApi<Key[]>(`${API}/keys`);

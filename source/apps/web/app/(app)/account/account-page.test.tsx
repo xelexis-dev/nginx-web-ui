@@ -93,13 +93,22 @@ describe("account composition", () => {
     expect(html).toMatch(/<a(?=[^>]*nwui-btn-primary)[^>]*href="\/account\/passkeys\/new"/);
   });
 
+  it("claims no sign-out on linked logins without a result", async () => {
+    read.mockResolvedValueOnce({
+      hasPassword: true,
+      logins: [{ providerId: "oidc", name: "Company", linkedAt: null }],
+    });
+    const html = renderToStaticMarkup(await LinkedLoginsPage({ searchParams: Promise.resolve({}) }));
+    expect(html).not.toContain("로그아웃했습니다");
+  });
+
   it("redirects the linked-logins route when the linked-login tab has no enabled providers", async () => {
     await expect(LinkedLoginsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirect:/account");
   });
 
   it.each([
-    [{ linked: "1", unlinked: "1" }, "외부 로그인을 연결했습니다."],
-    [{ unlinked: "1", error: "last-method" }, "외부 로그인 연결을 해제했습니다."],
+    [{ linked: "1", unlinked: "1", provider: "oidc" }, "외부 로그인을 연결했습니다."],
+    [{ unlinked: "0", error: "link-failed" }, "외부 로그인을 연결하지 못했습니다. 다시 시도하세요."],
     [{ error: "last-method" }, "마지막 남은 로그인 방법은 해제할 수 없습니다. 먼저 다른 방법을 추가하세요."],
     [{ error: "link-failed" }, "외부 로그인을 연결하지 못했습니다. 다시 시도하세요."],
     [{ error: "already-linked" }, "이 외부 계정은 이미 다른 계정에 연결되어 있습니다."],

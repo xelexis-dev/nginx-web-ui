@@ -3,6 +3,7 @@ import Link from "next/link";
 import { describeMismatch } from "@repo/presentation/version";
 import { APP_SEMVER } from "@/lib/version";
 import type { NodeFailure, NodeStatus } from "@/lib/node-result";
+import { AdminOnly } from "./operations/shell-role";
 import styles from "./node-error.module.css";
 
 /**
@@ -12,7 +13,7 @@ import styles from "./node-error.module.css";
  */
 
 /** Gateway permission denial and a remote node 403 share the same user-facing message. */
-export const NODE_FORBIDDEN_MESSAGE = "이 작업을 수행할 권한이 없습니다.";
+export const NODE_FORBIDDEN_MESSAGE = "이 작업을 수행할 권한이 없습니다";
 
 /**
  * 노드가 2xx 를 냈는데 몸통이 예상과 다를 때의 문구. **읽기와 쓰기가 같은 문구를
@@ -97,16 +98,36 @@ export interface NodeErrorCardProps {
    *
    * optional 인 이유는 `subject` 와 같다: 대부분의 호출부는 기본값이 맞고,
    * 틀린 자리만 자기 문구를 준다.
+   *
+   * `null`: the node's own message is the title and nothing stands below it. For a save that starts no apply, so a
+   * refusal of it is neither an apply nor output of nginx.
    */
-  domainFailureTitle?: string;
+  domainFailureTitle?: string | null;
   nodeErrorTitle?: string;
+  /**
+   * What the gateway knows about its own request. `not_sent`: it asked the node first and stopped there, so
+   * nothing was saved. Only a form reads it (`saveResult`): elsewhere the card already says what happened.
+   * `not_started`: the node ended an apply before its first live write. Only the toast of an apply reads it.
+   * `unconfirmed`: the node took the command and does not know its end either.
+   */
+  outcome?: "not_sent" | "not_started" | "unconfirmed";
+  /**
+   * What the node was asked to do, where the screen itself says what a lost answer means. Without it an unreachable
+   * node reads as such. A form uses `saveResult` instead.
+   */
+  command?: NodeCommand;
 }
+
+export type NodeCommand = "apply" | "rollback" | "certificate";
 
 /**
  * 적용·롤백 경로의 422 제목. **이 문구는 `nginx -t` 를 실제로 거친 실패에만
  * 쓴다** — 그 밖의 호출부는 `domainFailureTitle` 로 자기 동작을 이름 댄다.
  */
 export const DEFAULT_DOMAIN_FAILURE_TITLE = "설정 적용 실패 — nginx -t 실패";
+
+/** The gateway's own answer when it cannot open the token it stored (`prepare` in nodes/client.rs). It asked no node. */
+export const STORED_TOKEN_UNREADABLE = "저장된 노드 토큰을 읽을 수 없습니다. 다시 연결하세요.";
 
 /**
  * 스펙 §9 표를 그대로 옮긴 실패 카드. 캐시가 없는 노드 화면에서 호출이
@@ -128,22 +149,31 @@ export const DEFAULT_DOMAIN_FAILURE_TITLE = "설정 적용 실패 — nginx -t �
  * - 아무것도 그리지 않음: validation. 폼 필드에 붙는 종류라 카드로 띄우면
  *   안 되는데, 호출부가 실수로 넘기면 조용히 사라지는 대신 콘솔에 알린다.
  */
-/** One source for card text and apply-result toasts, including their escape links. */
+/**
+ * One source for card text and apply-result toasts, including their escape links.
+ * `admin`: whether the reader may open the node's connection settings.
+ */
 export function nodeErrorPresentation({
-  failure, nodeId, retryHref, listHref, subject, nodeErrorTitle,
+  failure, nodeId, retryHref, listHref, subject, nodeErrorTitle, outcome, command,
   domainFailureTitle = DEFAULT_DOMAIN_FAILURE_TITLE,
-}: NodeErrorCardProps): {
+}: NodeErrorCardProps, admin = true): {
   title: string; body?: string; link?: string; linkLabel?: string;
 } | null {
+  if (command && endUnknown({ failure, outcome }))
+    return { ...END_UNKNOWN[command], link: command === "certificate" ? retryHref : `/nodes/${nodeId}/history` };
   switch (failure.kind) {
     case "unreachable":
       // C-14: the title already says it; keep only the remedy (other unreachable messages stay whole).
       return { title: "노드에 연결할 수 없습니다", body: failure.message.replace(/^노드에 연결할 수 없습니다\.\s*/, ""), link: retryHref, linkLabel: "다시 시도" };
-    case "unauthorized":
-      return { title: "이 노드가 연결을 끊었습니다",  link: `/nodes/${nodeId}/edit`, linkLabel: "다시 연결하기" };
+    case "unauthorized": {
+      const title = failure.message === STORED_TOKEN_UNREADABLE ? "저장된 노드 토큰을 읽을 수 없습니다" : "이 노드가 연결을 끊었습니다";
+      // The remedy is an admin's; for anyone else the link would end in a refusal.
+      if (!admin) return { title, link: "/nodes", linkLabel: "노드 목록으로" };
+      return { title, body: "연결을 해제한 뒤 새 토큰으로 다시 연결하세요.", link: `/nodes/${nodeId}/edit`, linkLabel: "연결 설정" };
+    }
     // Only this action is forbidden; its resource list can still be opened.
     case "forbidden":
-      return { title: NODE_FORBIDDEN_MESSAGE, link: listHref, linkLabel: "목록으로 돌아가기" };
+      return { title: NODE_FORBIDDEN_MESSAGE, link: listHref, linkLabel: listHref === "/" ? "개요로 가기" : "목록으로 돌아가기" };
     // Every page on an incompatible node repeats this error; exit to /nodes.
     case "version_mismatch":
       return { title: "버전이 맞지 않습니다", body: describeMismatch(APP_SEMVER, failure.nodeVersion ?? ""), link: "/nodes", linkLabel: "노드 목록으로" };
@@ -162,15 +192,60 @@ export function nodeErrorPresentation({
       return { title: failure.message };
     // The node envelope carries nginx output in message, not a separate output field.
     case "domain_failure":
-      return { title: domainFailureTitle, body: failure.message };
+      return domainFailureTitle === null ? { title: failure.message } : { title: domainFailureTitle, body: failure.message };
     default:
       return null;
   }
 }
 
-export function NodeErrorCard(props: NodeErrorCardProps) {
-  const { failure } = props;
-  const message = nodeErrorPresentation(props);
+const TAKEN = "노드에서 이미 처리됐을 수 있습니다.";
+const CHECK_HISTORY = `${TAKEN} 적용 기록에서 결과를 먼저 확인하세요.`;
+
+/** The words after a command whose end nobody knows. The link leads to the place that knows it. */
+const END_UNKNOWN: Record<NodeCommand, { title: string; body: string; linkLabel: string }> = {
+  apply: { title: "적용 결과를 확인할 수 없습니다", body: CHECK_HISTORY, linkLabel: "적용 이력" },
+  rollback: { title: "롤백 결과를 확인할 수 없습니다", body: CHECK_HISTORY, linkLabel: "적용 이력" },
+  certificate: { title: "처리 결과를 확인할 수 없습니다", body: `${TAKEN} 인증서 상태를 먼저 확인하세요.`, linkLabel: "인증서 상세" },
+};
+
+/** Sent, and either its answer got lost or the node could not confirm its end. What provably did not happen is not. */
+function endUnknown({ failure, outcome }: Pick<NodeErrorCardProps, "failure" | "outcome">): boolean {
+  return outcome === "unconfirmed" || (outcome === undefined && failure.kind === "unreachable");
+}
+
+const noUsableAnswer = (failure: NodeFailure) => failure.kind === "unreachable" || failure.kind === "node_error";
+
+/**
+ * The save was sent and its answer got lost, so the node may have taken it. One rule for the card of a form and
+ * for the line above its 「저장」.
+ */
+export function saveResultUnknown({ failure, outcome }: Pick<NodeErrorCardProps, "failure" | "outcome">): boolean {
+  return outcome !== "not_sent" && noUsableAnswer(failure);
+}
+
+/**
+ * For a form whose own request got no usable answer (`timedOut`), on this server as well as on a node. Only together
+ * with `saveResult`, which then gives the card all of its text.
+ */
+export const NO_ANSWER: NodeErrorCardProps = {
+  failure: { kind: "unreachable", message: "" }, nodeId: "", retryHref: "", listHref: "",
+};
+
+export function NodeErrorCard({
+  saveResult,
+  ...props
+}: NodeErrorCardProps & {
+  saveResult?: { title?: string; body: string; link: string; linkLabel: string };
+}) {
+  const { failure, outcome } = props;
+  const uncertainSave = saveResult && saveResultUnknown(props);
+  // Not uncertain after all: nothing was saved, and the form below can send the same input again. No link away from it.
+  if (saveResult && outcome === "not_sent" && noUsableAnswer(failure)) {
+    return <Banner tone="error" role="alert" title="저장하지 않았습니다">{failure.message}</Banner>;
+  }
+  const message = uncertainSave
+    ? { ...saveResult, title: saveResult.title ?? "저장 결과를 확인할 수 없습니다" }
+    : nodeErrorPresentation(props);
   if (!message) {
     // Validation belongs beside form fields; it must never become a page error card.
     if (failure.kind === "validation") {
@@ -193,15 +268,27 @@ export function NodeErrorCard(props: NodeErrorCardProps) {
     : failure.kind === "version_mismatch" || failure.kind === "too_old"
       ? "warning" : "error";
   const toneClass = tone === "neutral" ? styles.cardNeutral : tone === "warning" ? styles.cardWarning : styles.cardError;
+  const details = ({ body, link, linkLabel }: { body?: string; link?: string; linkLabel?: string }) => (
+    <>
+      {body !== undefined ? (
+        <p className={styles.body}>
+          {body}
+          {uncertainSave ? <><br />이동하면 이 화면에 입력한 내용이 사라집니다.</> : null}
+        </p>
+      ) : null}
+      <div className={styles.actions}>
+        <Link href={link!} className={buttonClassName({ variant: "secondary" })}>
+          {linkLabel}
+        </Link>
+      </div>
+    </>
+  );
   return (
     <Surface className={toneClass}><div className={styles.content} role={tone === "error" ? "alert" : "status"}>
       <p className={styles.title}><span className={styles.icon}><Icon name={failure.kind === "version_mismatch" || failure.kind === "too_old" ? "alert" : "circleAlert"} size={16} /></span>{message.title}</p>
-      {message.body !== undefined ? <p className={styles.body}>{message.body}</p> : null}
-      <div className={styles.actions}>
-        <Link href={message.link!} className={buttonClassName({ variant: "secondary" })}>
-          {message.linkLabel}
-        </Link>
-      </div>
+      {failure.kind === "unauthorized"
+        ? <AdminOnly fallback={details(nodeErrorPresentation(props, false)!)}>{details(message)}</AdminOnly>
+        : details(message)}
     </div></Surface>
   );
 }

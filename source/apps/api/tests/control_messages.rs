@@ -56,12 +56,25 @@ fn server_name_and_ports_use_the_korean_prompts() {
 #[test]
 fn a_reserved_port_keeps_its_explanation() {
     let reserved = ReservedPorts { process: vec![3000], ..Default::default() };
-    let message = field(resources::parse_server(&server(json!({"listen":3000})), &reserved), "listen");
-    assert!(message.contains("3000"), "{message}");
-    assert_ne!(message, "1-65535 사이의 포트 번호를 입력하세요.");
+    let expected = "3000은 관리 화면이 쓰는 포트라 사용할 수 없습니다.";
+    assert_eq!(field(resources::parse_server(&server(json!({"listen":3000})), &reserved), "listen"), expected);
     let stream = json!({"listen":3000,"protocol":"tcp","proxyPass":"db:5432"});
-    let message = field(resources::parse_stream(&stream, &reserved), "listen");
-    assert!(message.contains("3000"), "{message}");
+    assert_eq!(field(resources::parse_stream(&stream, &reserved), "listen"), expected);
+}
+
+/// The range prompt used to hide this reason from the form.
+#[test]
+fn a_port_of_the_other_scheme_says_so() {
+    assert_eq!(
+        field(resources::parse_server(&server(json!({"listen":443})), &none()), "listen"),
+        "443은 HTTPS로 쓰는 포트라 HTTP 포트로 사용할 수 없습니다."
+    );
+    let tls = |port: u16| server(json!({"listen":8081,"certificateId":"cert","tls":{"tlsPort":port}}));
+    assert_eq!(
+        field(resources::parse_server(&tls(80), &none()), "tlsPort"),
+        "80은 HTTP로 쓰는 포트라 HTTPS 포트로 사용할 수 없습니다."
+    );
+    assert!(resources::parse_server(&tls(443), &none()).is_ok());
 }
 
 #[test]
@@ -85,6 +98,41 @@ fn stream_fields_use_the_korean_prompts() {
 }
 
 #[test]
+fn a_unix_path_with_runtime_dns_gets_the_stream_prompt_and_a_unix_port_its_reason() {
+    let stream = |target: &str| json!({"listen":15432,"protocol":"tcp","proxyPass":target,"resolveAtRuntime":true});
+    for target in ["unix:/tmp/app.sock", "unix:0"] {
+        assert_eq!(
+            field(resources::parse_stream(&stream(target), &none()), "proxyPass"),
+            "host:port 형식으로 입력하세요. (예: 10.0.0.5:5432)",
+            "target {target}"
+        );
+    }
+    let message = field(resources::parse_stream(&stream("unix:8080"), &none()), "proxyPass");
+    assert!(message.contains("unix"), "{message}");
+}
+
+#[test]
+fn upstream_servers_name_the_wrong_line_in_korean() {
+    for runtime in [false, true] {
+        let upstream = |server: &str| json!({"name":"pool","servers":["app:8080", server],"resolveAtRuntime":runtime});
+        for server in ["app-1", "app-1:80 weight=x", "http://app-1:80"] {
+            assert_eq!(
+                field(resources::parse_upstream(&upstream(server)), "servers"),
+                format!("서버는 host:port 또는 host:port weight=N 형식으로 입력하세요: \"{server}\""),
+                "runtime {runtime}"
+            );
+        }
+        for server in ["app-1:0", "app-1:65536"] {
+            assert_eq!(
+                field(resources::parse_upstream(&upstream(server)), "servers"),
+                format!("포트는 1–65535로 입력하세요: \"{server}\""),
+                "runtime {runtime}"
+            );
+        }
+    }
+}
+
+#[test]
 fn upstream_name_prompt_only_when_empty() {
     let upstream = |name: &str| json!({"name":name,"servers":["app:8080"]});
     assert_eq!(field(resources::parse_upstream(&upstream(" ")), "name"), "이름을 입력하세요.");
@@ -95,30 +143,34 @@ fn upstream_name_prompt_only_when_empty() {
 }
 
 #[test]
-fn location_errors_name_the_location_and_its_path_like_1_17_2() {
+fn location_errors_name_the_path_number_and_its_path() {
     let locations = |list: Value| server(json!({"targetMode":"locations","locations":list,"proxyPass":null}));
     // An invalid path is reported without the path it could not accept.
     assert_eq!(
         field(resources::parse_server(&locations(json!([{"path":"api","mode":"direct","proxyPass":"http://app"}])), &none()), "locations"),
-        "location 1: Invalid location path (must start with \"/\"): \"api\""
+        "경로 1: Invalid location path (must start with \"/\"): \"api\""
     );
     assert_eq!(
         field(resources::parse_server(&locations(json!([{"path":"/api","mode":"direct","proxyPass":"http://a;b"}])), &none()), "locations"),
-        "location 1 (/api): Invalid proxy_pass target: \"http://a;b\""
+        "경로 1 (/api): Invalid proxy_pass target: \"http://a;b\""
     );
     assert_eq!(
         field(resources::parse_server(&locations(json!([{"path":"/","mode":"direct","proxyPass":"http://app"},{"path":"/b","mode":"upstream"}])), &none()), "locations"),
-        "location 2 (/b): upstream을 선택하세요."
+        "경로 2 (/b): Upstream을 선택하세요."
+    );
+    assert_eq!(
+        field(resources::parse_server(&locations(json!([])), &none()), "locations"),
+        "경로를 최소 1개 추가하세요."
     );
     // 1.17.2 checked the target before the directives.
     let both = json!([{"path":"/x","mode":"direct","proxyPass":"","directives":[{"name":"include","args":["/tmp/evil"]}]}]);
     assert_eq!(
         field(resources::parse_server(&locations(both), &none()), "locations"),
-        "location 1 (/x): proxy_pass target must not be empty"
+        "경로 1 (/x): proxy_pass target must not be empty"
     );
     let directive = json!([{"path":"/x","mode":"direct","proxyPass":"http://app","directives":[{"name":"include","args":["/tmp/evil"]}]}]);
     let message = field(resources::parse_server(&locations(directive), &none()), "locations");
-    assert!(message.starts_with("location 1 (/x): "), "{message}");
+    assert!(message.starts_with("경로 1 (/x): "), "{message}");
 }
 
 #[test]
@@ -146,5 +198,42 @@ fn server_form_names_the_setting_and_location_that_failed() {
         ("locations", r#"[{"path":"/x","mode":"direct","proxyPass":"http://app","directives":{"advanced":"include /tmp/evil;"}}]"#),
     ]);
     let message = field(resources::form_body(Resource::Server, &located), "locations");
-    assert!(message.starts_with("location 1 (/x): "), "{message}");
+    assert!(message.starts_with("경로 1 (/x): "), "{message}");
+}
+
+#[test]
+fn a_cache_that_buffering_switches_off_names_the_path() {
+    let off = json!([{"name":"proxy_buffering","args":["off"]}]);
+    let several = server(json!({
+        "targetMode":"locations","proxyPass":null,"cache":{"enabled":true},
+        "locations":[{"path":"/","mode":"direct","proxyPass":"http://app"},{"path":"/api/","mode":"direct","proxyPass":"http://app","directives":off.clone()}],
+    }));
+    assert_eq!(
+        field(resources::parse_server(&several, &none()), "cache"),
+        "경로 /api/: proxy_buffering off이면 캐시가 동작하지 않습니다. 이 경로의 캐시를 끄거나 proxy_buffering을 지우세요."
+    );
+    // The path does not decide which setting is named.
+    let named = server(json!({
+        "targetMode":"locations","proxyPass":null,"cache":{"enabled":true},"gzip":{"enabled":true},
+        "locations":[{"path":"/gzip/","mode":"direct","proxyPass":"http://app","directives":off.clone()}],
+    }));
+    assert_eq!(
+        field(resources::parse_server(&named, &none()), "cache"),
+        "경로 /gzip/: proxy_buffering off이면 캐시가 동작하지 않습니다. 이 경로의 캐시를 끄거나 proxy_buffering을 지우세요."
+    );
+    let single = server(json!({"cache":{"enabled":true},"locationDirectives":off}));
+    assert_eq!(
+        field(resources::parse_server(&single, &none()), "cache"),
+        "경로 /: proxy_buffering off이면 캐시가 동작하지 않습니다. 이 경로의 캐시를 끄거나 proxy_buffering을 지우세요."
+    );
+    // nginx reads the value without regard to capitals.
+    for value in ["OFF", "Off"] {
+        let single = server(json!({"cache":{"enabled":true},"locationDirectives":[{"name":"proxy_buffering","args":[value]}]}));
+        assert_eq!(
+            field(resources::parse_server(&single, &none()), "cache"),
+            "경로 /: proxy_buffering off이면 캐시가 동작하지 않습니다. 이 경로의 캐시를 끄거나 proxy_buffering을 지우세요."
+        );
+    }
+    let on = server(json!({"cache":{"enabled":true},"locationDirectives":[{"name":"proxy_buffering","args":["ON"]}]}));
+    assert!(resources::parse_server(&on, &none()).is_ok());
 }

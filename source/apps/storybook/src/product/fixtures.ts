@@ -1,6 +1,7 @@
 // Sample values for the product stories, typed with the production view models so a change to what
 // the app renders breaks these instead of drifting. Addresses are *.example.test. These are sample
 // values for Storybook only: the app itself reads everything from the API.
+import type { RetentionSettingsView } from "@repo/contracts";
 import type { OverviewVM } from "@/lib/overview-data";
 import type { ServerOpsRowVM } from "@/components/reverse-proxy/server-status";
 import type { ServerListVM } from "@/components/reverse-proxy/server-list";
@@ -109,6 +110,53 @@ export const SERVER_LIST: ServerListVM = {
   },
 };
 
+export const OMITTED_SERVER_DIAGNOSTIC = 'nginx -t: nginx: [emerg] host not found in upstream "app.example.com" in /etc/nginx/conf.d/server-f40189bb-81e6-4eb3-b37b-8730696ba02c.conf:6';
+export const OMITTED_STREAM_REASON = 'nginx -t: nginx: [emerg] host not found in upstream "db.example.com" in /etc/nginx/stream.d/stream-5b0e7c1a-2f4d-4a83-9c61-0d8e7f3a2b19.conf:3';
+export const OMITTED_SERVER_REASON = `적용 제외: ${OMITTED_SERVER_DIAGNOSTIC}`;
+const statusStoryRow = (
+  id: string,
+  serverName: string,
+  targetLabel: string,
+  overrides: Partial<ServerOpsRowVM> = {},
+): ServerOpsRowVM => ({
+  id, serverName, targetLabel, targets: [{ path: null, label: targetLabel }],
+  listen: 80, enabled: true, certificateId: null, pending: false, health: ok,
+  tls: { label: "HTTP", tone: "neutral", problem: null, unknown: false },
+  ...overrides,
+});
+export const SERVER_LIST_OMITTED: ServerListVM = {
+  ...SERVER_LIST,
+  items: [
+    statusStoryRow("b", "shop.example.com", "proxy_pass: https://app.example.com", {
+      listen: 443, certificateId: "cert-shop",
+      tls: { label: "HTTPS · 334일", tone: "success", problem: null, unknown: false },
+      health: { tone: "error", label: "확인 필요", reason: OMITTED_SERVER_REASON },
+    }),
+    statusStoryRow("d", "docs.example.com", "proxy_pass: http://192.0.2.53:3000", {
+      listen: 443, certificateId: "cert-docs",
+      tls: { label: "만료 8일 전", tone: "warning", problem: "인증서 만료 8일 전", unknown: false },
+      health: { tone: "warning", label: "주의", reason: "인증서 만료 8일 전" },
+    }),
+    statusStoryRow("a", "api.example.com", "upstream: api_backend_pool"),
+    statusStoryRow("c", "files.example.com", "proxy_pass: http://192.0.2.51:9100"),
+    statusStoryRow("e", "mail.example.com", "proxy_pass: http://192.0.2.54:8080", {
+      listen: 443, certificateId: "cert-mail", pending: true,
+      tls: { label: "HTTPS · 61일", tone: "success", problem: null, unknown: false },
+    }),
+    statusStoryRow("f", "legacy.example.com", "proxy_pass: http://192.0.2.55:8000", {
+      enabled: false, health: { tone: "neutral", label: "비활성", reason: null },
+    }),
+  ],
+  pendingCount: 1,
+  pendingDiff: {
+    streams: [], upstreams: [], hasChanges: true,
+    servers: [
+      { key: "b", label: "shop.example.com:443", status: "skipped", reason: OMITTED_SERVER_DIAGNOSTIC, changes: [] },
+      { key: "e", label: "mail.example.com:443", status: "changed", changes: [] },
+    ],
+  },
+};
+
 /** The list with a location-based server among the single-target ones. */
 export const SERVER_LIST_LOCATIONS: ServerListVM = {
   ...SERVER_LIST,
@@ -158,9 +206,9 @@ export const OVERVIEW: OverviewVM = {
   events: {
     ok: true,
     data: [
-      { id: "e1", at: "2026-09-27T01:38:02Z", action: "server.update", target: "legacy.example.test", actor: "ops@example.test" },
-      { id: "e2", at: "2026-09-27T01:31:47Z", action: "server.update", target: "shop.example.test", actor: "ops@example.test" },
-      { id: "e3", at: "2026-09-27T01:02:10Z", action: "config.apply", target: null, actor: "ops@example.test" },
+      { id: "e1", at: "2026-09-27T01:38:02Z", action: "reverseproxy:update", target: "5b0f6a52-7c1e-4d0b-9f2a-1c2d3e4f5a6b", actor: "ops@example.test" },
+      { id: "e2", at: "2026-09-27T01:31:47Z", action: "reverseproxy:update", target: "0c6d2f1e-3a94-4b7e-8d15-6f7a8b9c0d1e", actor: "ops@example.test" },
+      { id: "e3", at: "2026-09-27T01:02:10Z", action: "nginx:apply", target: null, actor: "ops@example.test" },
     ],
   },
   lastApply: { ok: true, data: { at: "2026-09-27T01:02:10Z", label: "apply", actor: "ops@example.test" } },
@@ -184,7 +232,7 @@ export const OVERVIEW_DEGRADED: OverviewVM = {
   certificates: { ok: false, reason: "error", message: "API 서버에 연결하지 못했습니다." },
   nodes: { ok: false, reason: "error", message: "API 서버에 연결하지 못했습니다." },
   events: { ok: false, reason: "error", message: "API 서버에 연결하지 못했습니다." },
-  servers: OVERVIEW.servers.ok ? { ok: true, data: { ...OVERVIEW.servers.data, certificatesUnknown: true } } : OVERVIEW.servers,
+  servers: OVERVIEW.servers.ok ? { ok: true, data: { ...OVERVIEW.servers.data, rows: SERVER_LIST_CERTS_UNKNOWN.items, attention: 0, certificatesUnknown: true } } : OVERVIEW.servers,
 };
 
 export const SERVER_DETAIL: ServerDetailVM = {
@@ -203,11 +251,24 @@ export const SERVER_DETAIL: ServerDetailVM = {
   certificateId: "cert-api",
   upstreams: [{ id: "up-api", name: "api_pool", servers: ["10.0.1.10:3000", "10.0.1.11:3000"] }],
   cert: { id: "cert-api", domains: ["api.example.test", "www.api.example.test"], staging: false, issued: true, tlsReady: true },
+  tls: { label: "HTTPS · 334일", tone: "success", problem: null, unknown: false },
   selfProxyNotice: false,
   preview: {
     config:
       "server {\n    listen 443 ssl;\n    server_name api.example.test www.api.example.test;\n    ssl_certificate /var/lib/nginx-web-ui/certs/cert-api/fullchain.pem;\n    ssl_certificate_key /var/lib/nginx-web-ui/certs/cert-api/privkey.pem;\n    location / {\n        proxy_pass http://api_pool;\n        gzip on;\n    }\n    location /static/ {\n        proxy_pass http://10.0.5.10:8080;\n        proxy_cache nwui_cache;\n    }\n}\n",
     error: null,
+  },
+};
+
+/** The general settings page: audit waits for its first cleanup, history is kept without limit. */
+export const RETENTION: RetentionSettingsView = {
+  audit: {
+    days: 365, count: 1284, oldestAt: "2026-09-27T01:02:10Z", lastCleanup: null,
+    nextRunAt: "2026-10-02T18:00:00Z", remaining: 0, lastFailure: null, status: "waiting",
+  },
+  history: {
+    days: null, count: 42, oldestAt: "2026-09-27T01:02:10Z", lastCleanup: null,
+    nextRunAt: null, remaining: 0, lastFailure: null, status: "off",
   },
 };
 

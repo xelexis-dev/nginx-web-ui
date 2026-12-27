@@ -6,6 +6,11 @@ use axum::{
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// Another request of this API holds `apply_lock`: an apply, a rollback, the deployment of a certificate
+/// or a save.
+pub(crate) const OTHER_CONFIG_WORK: &str =
+    "다른 설정 작업을 처리 중입니다. 잠시 후 다시 시도하세요.";
+
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,
@@ -31,6 +36,10 @@ impl ApiError {
             "unauthorized",
             "인증이 필요합니다.",
         )
+    }
+
+    pub(crate) fn config_busy(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "config_busy", message)
     }
 
     pub fn internal() -> Self {

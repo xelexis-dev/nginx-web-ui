@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import Link from "next/link";
 import { PROXY_TABS } from "@/app/(app)/nav-links";
 import { PageHeader, SectionNav } from "@repo/ui";
@@ -61,6 +62,10 @@ interface NodePendingResponse {
   count: number;
   hasBaseline?: boolean;
   diff: ConfigDiff;
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy", "리버스 프록시", props);
 }
 
 export default async function NodeReverseProxyPage({

@@ -1,12 +1,15 @@
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
-import { readPageView } from "@/lib/api-page";
+import { RefusedView } from "@/components/refused-view";
+import { readRefusableView } from "@/lib/api-page";
 import type { ServerOptionsView } from "@/components/reverse-proxy/control-view";
 import { ServerForm } from "@/components/reverse-proxy/server-form";
 import { toCertificateOptions } from "@/components/reverse-proxy/server-form-vm";
 import { getServerTemplate } from "../server-templates";
 
 export const runtime = "nodejs";
+
+export const metadata = { title: "새 서버" };
 
 /**
  * Create page for a reverse-proxy server. `?template=<id>`가 있으면 해당
@@ -18,7 +21,8 @@ export default async function NewServerPage({
 }: {
   searchParams: Promise<{ template?: string }>;
 }) {
-  const view = await readPageView<ServerOptionsView>("/reverse-proxy/new");
+  const view = await readRefusableView<ServerOptionsView>("/reverse-proxy/new");
+  if (!view) return <RefusedView />;
 
   const { template: templateId } = await searchParams;
   const template = templateId ? getServerTemplate(templateId) : undefined;

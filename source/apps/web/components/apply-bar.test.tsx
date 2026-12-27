@@ -72,7 +72,7 @@ describe("ApplyResult — 노드 실패는 §9 로, 로컬 결과는 배너로",
     if (!isValidElement(rendered)) throw new Error("엘리먼트가 아닙니다");
     expect(rendered.type).toBe(NodeErrorCard);
     // 실패 한 덩어리가 **그대로** 펼쳐져야 카드가 링크를 만들 수 있다.
-    expect(rendered.props).toEqual(nodeError);
+    expect(rendered.props).toEqual({ ...nodeError, command: "apply" });
     // 로컬 배너의 표식을 달면 안 된다 — 두 갈래가 겹친 것이다.
     expect((rendered.props as { role?: string }).role).toBeUndefined();
   });
@@ -87,7 +87,7 @@ describe("ApplyResult — 노드 실패는 §9 로, 로컬 결과는 배너로",
 
     if (!isValidElement(rendered)) throw new Error("엘리먼트가 아닙니다");
     expect(rendered.type).toBe(NodeErrorCard);
-    expect(rendered.props).toEqual(nodeError);
+    expect(rendered.props).toEqual({ ...nodeError, command: "apply" });
   });
 
   /**

@@ -27,6 +27,8 @@ export function HeaderActions({
   notifications?: ReactNode;
   profile?: ReactNode;
 }) {
+  // Nothing to apply, no button: the state beside it says so (아1).
+  const applicable = canApply && (pendingCount > 0 || !pendingHasBaseline);
   return (
     <>
       {!showPending ? null : !available ? (
@@ -56,12 +58,13 @@ export function HeaderActions({
           tone={pendingHasBaseline ? "success" : "warning"}
           size="sm"
           role="status"
-          title={pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"}
         >
-          {pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"}
+          <span className={styles.stateText}>
+            {pendingHasBaseline ? "모두 적용됨" : "적용 상태 확인 필요"}
+          </span>
         </StatusBadge>
       )}
-      {canApply ? (
+      {applicable ? (
         <Button
           type="button"
           size="sm"
@@ -72,7 +75,7 @@ export function HeaderActions({
           적용
         </Button>
       ) : null}
-      {showPending || canApply ? (
+      {showPending || applicable ? (
         <span className={styles.headerDivider} aria-hidden="true" />
       ) : null}
       {notifications}

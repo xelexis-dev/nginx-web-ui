@@ -7,6 +7,8 @@ export const GROUP_TITLES = {
   streams: "Stream",
 };
 export function itemKind(item: ItemDiff) {
+  // The next apply deletes it, whatever an earlier apply said about its last change.
+  if (item.status === "removed") return "removed";
   return item.status === "skipped" || item.reason ? "skipped" : item.status;
 }
 export const DIFF_MARKERS = {

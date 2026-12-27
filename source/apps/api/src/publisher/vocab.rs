@@ -200,7 +200,7 @@ fn validate_line(config:&RuntimeConfig,context:Context,words:&[String],stored:&[
         (Context::HttpServer,"gzip_vary")=>one(args,"on")||one(args,"off"),
         (Context::HttpServer,"gzip_proxied")=>one(args,"any")||one(args,"off"),
         (Context::HttpServer|Context::Location,"allow"|"deny")=>args.len()==1&&(name=="deny"&&args[0]=="all"||validation::assert_valid_ip_or_cidr(&args[0]).is_ok()),
-        (Context::Location,"proxy_pass")=>args.len()==1&&(stored_target(&args[0],&stored[1])||crate::control::internal_targets::target_authority(&args[0]).is_some_and(|authority|!authority.contains('$')&&groups.contains_key(&authority.to_ascii_lowercase()))),
+        (Context::Location,"proxy_pass")=>args.len()==1&&crate::control::internal_targets::check_fixed_authority(config,&args[0]).is_ok()&&(stored_target(&args[0],&stored[1])||crate::control::internal_targets::target_authority(&args[0]).is_some_and(|authority|!authority.contains('$')&&groups.contains_key(&authority.to_ascii_lowercase()))),
         (Context::StreamServer,"proxy_pass")=>args.len()==1&&(validation::assert_valid_stream_proxy_pass(&args[0]).is_ok()||generated_group(&args[0],true)),
         (Context::Location,"proxy_bind")=>one(args,"127.0.0.2")&&protected(scope,groups),
         (Context::Location,"proxy_ssl_name")=>args.len()==1&&crate::control::render::OriginalProxyTarget::parse(&format!("https://{}",args[0])).is_ok_and(|original|original.hostname==args[0])&&lines(scope).any(|w|w.first().is_some_and(|v|v=="proxy_pass")&&w.get(1).is_some_and(|target|target.starts_with("https://nwui_resolve_"))),
@@ -596,6 +596,19 @@ mod tests {
         }
         let text="server { server_tokens On; gzip On; client_max_body_size 500m; location / { proxy_pass http://peer:9000; proxy_read_timeout 600s; } }";
         validate(&config(),&http(text),&BTreeMap::new()).unwrap();
+    }
+
+    #[test]
+    fn a_location_target_with_a_variable_names_its_scheme_and_host_in_full() {
+        let mut container=config();container.in_container=true;
+        let text=|target:&str|http(&format!("server {{ location / {{ proxy_pass {target}; }} }}"));
+        for target in ["http:$arg_u","https:$arg_u","http:/$arg_u","http:///$arg_u","http://$arg_u"] {
+            assert!(validate(&container,&text(target),&BTreeMap::new()).is_err(),"{target}");
+        }
+        for target in ["http://peer:9000","http://peer:9000/$1?q=$arg_q","https://192.0.2.10/$1","http://unix:/tmp/app.sock:/$1"] {
+            validate(&container,&text(target),&BTreeMap::new()).unwrap_or_else(|e|panic!("{target}: {e}"));
+        }
+        validate(&config(),&text("http://$arg_u"),&BTreeMap::new()).unwrap();
     }
 
     #[test]

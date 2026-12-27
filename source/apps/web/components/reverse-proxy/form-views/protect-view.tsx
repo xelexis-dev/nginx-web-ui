@@ -33,6 +33,8 @@ export interface TlsSectionState {
   http2: boolean;
   setHttp2: (value: boolean) => void;
   http2Supported: boolean;
+  /** The node's version, only when it could be read; names the version under a switch it does not support. */
+  nodeVersion?: string;
   redirectHttp: boolean;
   setRedirectHttp: (value: boolean) => void;
   sslProtocols: string;
@@ -94,7 +96,7 @@ function TlsFields({
               { value: "", label: "(없음 — HTTP)" },
               ...certificates.map((c) => ({
                 value: c.id,
-                label: c.staging ? `${c.label} [STAGING]` : c.label,
+                label: [c.staging ? `${c.label} [STAGING]` : c.label, c.note].filter(Boolean).join(" · "),
               })),
             ]}
             aria-label="인증서"
@@ -127,7 +129,7 @@ function TlsFields({
         {(!tls.http2Supported || !tls.certificateId) && (
           <p className={formStyles.directiveGroupNote}>
             {!tls.http2Supported
-              ? "이 노드는 HTTP/2 설정을 지원하지 않습니다. 노드를 2.1 이상으로 업데이트하세요."
+              ? `2.1 이상에서 쓸 수 있습니다.${tls.nodeVersion ? ` 이 노드는 ${tls.nodeVersion}입니다.` : ""}`
               : "HTTP/2를 사용하려면 인증서를 선택하세요."}
           </p>
         )}

@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { readPageApi } from "@/lib/api-page";
 import type { MailRecipientRow } from "../form-types";
 import { MailRecipientDetailActions } from "./detail-actions";
@@ -5,6 +6,11 @@ import { MailRecipientDetailActions } from "./detail-actions";
 import { RecipientDetailView } from "../recipient-detail";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/admin/notifications/mail/[id]", "메일", props);
+}
+
 export default async function MailRecipientDetailPage({
   params,
 }: {

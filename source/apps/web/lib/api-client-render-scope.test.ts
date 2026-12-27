@@ -9,7 +9,7 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ cookie: scope.cookie }) }));
-import { apiRead } from "./api-client";
+import { apiRead, readWebhookEdit } from "./api-client";
 beforeEach(() => { scope.map.clear(); scope.cookie = "authjs.session-token=first"; vi.unstubAllGlobals(); });
 it("reads each path once per render, then reads again with the next request's cookie", async () => {
   const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ ok: true }));
@@ -30,5 +30,17 @@ it("shares one rejected read without changing the API error", async () => {
   const both = await Promise.allSettled([apiRead("/api/ui/v1/session"), apiRead("/api/ui/v1/session")]);
   expect(both.map(r => r.status === "rejected" && (r.reason as { code: string }).code)).toEqual(["api_timeout", "api_timeout"]);
   expect(both[0].status === "rejected" && both[0].reason).toBe(both[1].status === "rejected" && both[1].reason);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the Webhook edit revision with the same authorized response as its body", async () => {
+  const fetch = vi.fn(async () => Response.json({ id: "w1", name: "Ops" }, {
+    headers: { "x-nwui-webhook-edit-revision": "w1:42" },
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const path = "/api/ui/v1/admin/notifications/webhooks/w1";
+  const [edit, ordinary] = await Promise.all([readWebhookEdit(path), apiRead(path)]);
+  expect(edit).toEqual({ target: { id: "w1", name: "Ops" }, editRevision: "w1:42" });
+  expect(ordinary).toEqual(edit.target);
   expect(fetch).toHaveBeenCalledTimes(1);
 });

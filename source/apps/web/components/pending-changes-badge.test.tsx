@@ -54,7 +54,7 @@ it("a confirmed empty configuration is applied", () => {
 it("pending banner is presentational and exposes review/dismiss actions", () => {
   const onReview = vi.fn(),
     onDismiss = vi.fn();
-  const tree = PendingBanner({ count: 3, onReview, onDismiss });
+  const tree = PendingBanner({ count: 3, hasBaseline: true, onReview, onDismiss });
   const html = renderToStaticMarkup(tree);
   expect(html).toContain('role="status"');
   expect(html).toContain("3건");
@@ -62,7 +62,14 @@ it("pending banner is presentational and exposes review/dismiss actions", () => 
   expect(html).toContain("<button>변경 내용 보기</button>");
   expect(html).toContain('aria-label="미적용 변경 알림 닫기"');
   expect(html).not.toContain("href=");
-  expect(PendingBanner({ count: 0, onReview, onDismiss })).toBeNull();
+  expect(PendingBanner({ count: 0, hasBaseline: true, onReview, onDismiss })).toBeNull();
+});
+it.each([
+  [true, "<p>미적용 변경 12건</p>"],
+  [false, "<p>적용 상태 확인 필요 · 미적용 변경 12건</p>"],
+])("pending banner says when nothing is there to compare with (baseline %s)", (hasBaseline, text) => {
+  const html = renderToStaticMarkup(PendingBanner({ count: 12, hasBaseline, onReview: vi.fn(), onDismiss: vi.fn() }));
+  expect(html).toContain(text);
 });
 
 it("confirmed applied state uses the success dot", () => {

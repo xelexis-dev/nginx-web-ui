@@ -63,8 +63,10 @@ pub(super) async fn reconcile_and_adopt(state:&AppState,store:&super::store::Pub
     {
         let _files=super::nginx_lock::acquire(&state.config).await.map_err(failed)?;
         super::recovery::after_start(&state.config,store).await.map_err(|error|super::store::step_error("restore_incomplete",error))?;
+        if let Some((skipped, budget)) = super::adoption::adopt_locked(&state.config,store).await? {
+            super::apply::reconcile_boot_exclusions(state, &skipped, &budget).await;
+        }
     }
-    super::adoption::adopt_locked(&state.config,store).await?;
     let a8_clear=!super::confirmation::uncertain(&state.config).await;
     super::journal::collect_completed(store,a8_clear);
     if let Err(error)=super::journal::sweep_unreferenced(store){eprintln!("[publisher] payload sweep deferred: {error:#}");}
@@ -92,7 +94,7 @@ fn deployment_result(result:anyhow::Result<crate::control::model::ApplyResult>,o
         Ok(apply)=>OpResult::Ok{apply:Some(apply),skipped:Vec::new(),uncertain,phase:"done".into()},
         Err(error)=>operation.result.clone().and_then(|value|serde_json::from_value(value).ok())
             .filter(|result|matches!(result,OpResult::StaleMaterial|OpResult::Failed{..}))
-            .unwrap_or_else(||OpResult::Failed{code:"publish_failed".into(),output:error.to_string()}),
+            .unwrap_or_else(||OpResult::Failed{code:"publish_failed".into(),output:super::cert_deploy::failure_output(&error,operation.never_live())}),
     }
 }
 

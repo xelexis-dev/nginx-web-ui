@@ -31,7 +31,7 @@
   font-family: var(--font);
   font-size: inherit;
   color: var(--text-1);
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .rowNote {

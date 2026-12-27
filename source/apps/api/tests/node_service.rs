@@ -233,6 +233,90 @@ async fn audit_i18_a_different_origin_cannot_receive_the_stored_node_token() {
     server.abort();
 }
 
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn a_node_that_does_not_name_itself_is_refused_and_its_new_token_revoked() {
+    use axum::{Json, Router, routing::post};
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    let revoked = Arc::new(AtomicUsize::new(0));
+    let count = revoked.clone();
+    let remote = Router::new().route("/api/v1/pair", post(|| async {
+        Json(json!({"token":"paired-token","role":"viewer","instanceId":"","semver":"2.0.0"}))
+    }).delete(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        async { Json(json!({"revoked":true})) }
+    }));
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(),0)).await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let db = auth_support::test_db().await;
+    let actor = nwui_api::contracts::Actor { via: None, id: None, label: Some("test".into()), ip: None };
+    let refused = service::pair_node(&db.state, service::NodeInput {
+        name: "node".into(), base_url, allow_insecure_tls: false,
+        pair: Some(service::PairInput { token: "pairing-token".into(), gateway_name: "gateway".into(), role: Role::Viewer }),
+    }, &actor).await.unwrap().unwrap_err();
+    server.abort();
+    assert_eq!(refused, json!({"ok":false,"error":"이 노드가 자기 ID를 알려 주지 않습니다. 노드를 다시 시작하거나 업데이트하세요."}));
+    assert_eq!(revoked.load(Ordering::SeqCst), 1);
+    assert_eq!(db.client.query_one("SELECT count(*) FROM nodes", &[]).await.unwrap().get::<_, i64>(0), 0);
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn unpair_warns_only_when_the_node_may_still_hold_a_live_token() {
+    use axum::{Router, http::StatusCode, response::IntoResponse};
+    use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+    let answer = Arc::new(Mutex::new((StatusCode::OK, "")));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (current, seen) = (answer.clone(), hits.clone());
+    let remote = Router::new().fallback(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+        let (status, body) = *current.lock().unwrap();
+        async move { (status, body).into_response() }
+    });
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(),0)).await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let db = auth_support::test_db().await;
+    let actor = nwui_api::contracts::Actor { via: None, id: None, label: Some("test".into()), ip: None };
+    let token = db.state.secrets.seal("paired-secret").unwrap();
+    let refused = r#"{"error":{"code":"unauthorized","message":"토큰이 유효하지 않거나 해지되었습니다."}}"#;
+    let confirmed = json!({"remoteRevoked": true});
+    // The token is refused, which proves no revocation: a disabled issuer gets the same answer.
+    let not_confirmed = json!({"remoteRevoked": false, "remoteError": "unauthorized"});
+    let unknown = json!({"remoteRevoked": false});
+    // (case, stored token, cached version, answer, expected warning, requests sent, audit record)
+    for (case, sealed, version, reply, warned, requests, recorded) in [
+        ("revoked now", token.as_str(), Some("2.3.3"), (StatusCode::OK, r#"{"revoked":true}"#), false, 1, &confirmed),
+        ("cut by the node", token.as_str(), Some("2.3.3"), (StatusCode::UNAUTHORIZED, refused), false, 1, &not_confirmed),
+        ("cut by the node, version unknown", token.as_str(), None, (StatusCode::UNAUTHORIZED, refused), false, 1, &not_confirmed),
+        ("refused in front of the node", token.as_str(), Some("2.3.3"), (StatusCode::UNAUTHORIZED, "<h1>401</h1>"), true, 1, &unknown),
+        ("refused in front of the node with its own code", token.as_str(), Some("2.3.3"), (StatusCode::UNAUTHORIZED, r#"{"error":{"code":"invalid_token"}}"#), true, 1, &unknown),
+        ("the same, version unknown", token.as_str(), None, (StatusCode::UNAUTHORIZED, r#"{"error":{"code":"invalid_token"}}"#), true, 1, &unknown),
+        ("page in front of the node", token.as_str(), Some("2.3.3"), (StatusCode::OK, "<h1>login</h1>"), true, 1, &unknown),
+        ("success without a revocation", token.as_str(), Some("2.3.3"), (StatusCode::OK, r#"{"revoked":false}"#), true, 1, &unknown),
+        ("success without an answer", token.as_str(), Some("2.3.3"), (StatusCode::OK, ""), true, 1, &unknown),
+        ("node error", token.as_str(), Some("2.3.3"), (StatusCode::SERVICE_UNAVAILABLE, ""), true, 1, &unknown),
+        ("stored token cannot be opened", "damaged", Some("2.3.3"), (StatusCode::OK, "{}"), true, 0, &unknown),
+    ] {
+        db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version) VALUES('n','node',$1,$2,'admin','bound',$3)", &[&base, &sealed, &version]).await.unwrap();
+        *answer.lock().unwrap() = reply;
+        hits.store(0, Ordering::SeqCst);
+        assert_eq!(service::unpair_node(&db.state, "n", &actor).await.unwrap(), warned, "{case}");
+        assert_eq!(hits.load(Ordering::SeqCst), requests, "{case}");
+        assert!(service::get(&db.state, "n").await.is_err(), "{case}");
+        let after: serde_json::Value = db.client.query_one("SELECT after FROM audit_logs WHERE action='node:unpair' ORDER BY created_at DESC LIMIT 1", &[]).await.unwrap().get(0);
+        assert_eq!(after["remoteRevoked"], recorded["remoteRevoked"], "{case}");
+        assert_eq!(after.get("remoteError"), recorded.get("remoteError"), "{case}");
+    }
+    server.abort();
+
+    let session = nwui_api::auth::principal::SessionPrincipal {user_id:"admin".into(),email:None,name:None,role:Role::Admin,session_version:0,totp_enabled:false,requires_2fa:false,mfa_verified:true,signed_in_at: None, expires_at:i64::MAX};
+    let query = std::collections::BTreeMap::from([("unpairWarning".to_owned(), "revoke_failed".to_owned())]);
+    let list = nwui_api::nodes::views::view(&db.state, &session.into(), "/nodes", &query).await.unwrap().unwrap();
+    assert_eq!(list["unpairWarningText"], "노드에 연결 해제를 알리지 못했습니다. 노드의 관리자 패널 「보안」에서 직접 연결을 끊으세요.");
+}
+
 #[test]
 fn negotiation_predicate_limits_the_legacy_read_cost_to_pages_and_writes() {
     for version in [None,Some(""),Some("bad")] {

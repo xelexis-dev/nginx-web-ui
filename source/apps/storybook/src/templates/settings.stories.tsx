@@ -1,16 +1,15 @@
 import { TemplatePreview } from "./preview";
-// Template: a settings page (Storybook only). The contract a settings screen follows, built from
-// @repo/ui alone: header, the saved notice when there is one, then one card per group. A group of
-// choices is a list of settings (name and note left, control right); a group of values is a
-// Card field grid. One save for the page.
+// Template: a settings page (Storybook only). The contract an editable settings screen follows, built
+// from @repo/ui alone: header, then one Card per group that is saved on its own. A choice is a Switch
+// that names what it turns on; the save stands in the foot of the card and its result inside it.
 import {
   Banner,
   Button,
+  Card,
+  CardFoot,
+  FormStack,
   PageHeader,
-  SegmentedControl,
-  Surface,
-  SettingRows,
-  SettingRow,
+  Switch,
 } from "@repo/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
@@ -25,68 +24,49 @@ function SettingsTemplate({ saved }: { saved: boolean }) {
     <TemplatePreview className={styles.page}>
       <PageHeader
         title="보안"
-        description="로그인과 세션에 관한 서버 전체 설정입니다."
       />
-      {saved ? (
-        <Banner
-          tone="success"
-          title="저장했습니다. 바뀐 역할의 사용자는 다음 이동에서 다시 로그인합니다."
-        />
-      ) : null}
       <form
         className={styles.stack}
         onSubmit={(event) => event.preventDefault()}
       >
-        <Surface
-          title="2단계 인증"
-          description="역할마다 2단계 인증을 강제할 수 있습니다."
-        >
-          <SettingRows>
-            {[
-              {
-                label: "관리자 계정",
-                detail: "admin 역할 계정에 2단계 인증을 강제합니다.",
-                value: admin,
-                set: setAdmin,
-              },
-              {
-                label: "일반 계정",
-                detail: "editor, viewer 역할 계정에 강제합니다.",
-                value: user,
-                set: setUser,
-              },
-              {
-                label: "OAuth 로그인",
-                detail:
-                  "OAuth로 로그인한 사용자에게도 이 앱의 2단계 인증을 요구합니다.",
-                value: oauth,
-                set: setOauth,
-              },
-            ].map((row) => (
-              <SettingRow
-                key={row.label}
-                label={row.label}
-                wideDetail
-                detail={row.detail}
-                action={
-                  <SegmentedControl
-                    size="sm"
-                    label={`${row.label} 2단계 인증 강제`}
-                    options={[
-                      { value: false, label: "해제" },
-                      { value: true, label: "강제" },
-                    ]}
-                    value={row.value}
-                    onChange={row.set}
-                  />
-                }
-              />
+        <FormStack>
+          <Card
+            id="template-settings"
+            title="2단계 인증 강제"
+            description="저장하면 정책이 바뀐 사용자는 바로 로그아웃됩니다. 내 계정도 해당하면 로그인 화면으로 이동합니다."
+            footer={
+              <CardFoot>
+                <Button type="submit" variant="secondary">
+                  정책 저장
+                </Button>
+              </CardFoot>
+            }
+          >
+            {(
+              [
+                ["관리자 계정", admin, setAdmin],
+                ["일반 계정", user, setUser],
+                ["OAuth 로그인", oauth, setOauth],
+              ] as const
+            ).map(([target, checked, set]) => (
+              <div key={target} data-span="4">
+                <Switch
+                  checked={checked}
+                  onCheckedChange={set}
+                  label={`${target} 2단계 인증 강제`}
+                  visibleLabel={target}
+                />
+              </div>
             ))}
-          </SettingRows>
-        </Surface>
-        <div className={styles.actions}>
-          <Button type="submit">저장</Button>
-        </div>
+            {saved ? (
+              <Banner
+                tone="success"
+                title="정책이 저장되었습니다."
+                role="status"
+              />
+            ) : null}
+          </Card>
+        </FormStack>
       </form>
     </TemplatePreview>
   );

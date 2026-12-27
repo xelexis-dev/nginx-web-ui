@@ -1,4 +1,6 @@
 #![cfg(unix)]
+use super::{LookupDelays, inspect_targets};
+use std::time::{Duration, Instant};
 use crate::{config::RuntimeConfig,state::AppState,publisher::{apply,files::{CertificateMaterial,RenderedConfig}}};
 use std::{collections::BTreeMap,os::unix::fs::PermissionsExt,path::Path};
 use tempfile::TempDir;
@@ -331,4 +333,171 @@ async fn multihop_reports_cross_server_cycles_without_isolating_them() {
     assert!(result.ok,"{}",result.output);
     assert!(result.output.contains("같은 요청이 순환하면 누구나 nginx 연결을 소진시킬 수 있습니다"));
     for name in input.conf.keys(){assert!(s.config.nginx_conf_dir.join(name).exists());}
+}
+
+#[test]
+fn lookup_diagnostics_include_current_name_once_and_bound_the_summary() {
+    let delays = LookupDelays::default();
+    let mut output = String::from("설정 확인 실패");
+    delays.append_to(&mut output);
+    assert_eq!(output, "설정 확인 실패");
+    {
+        let mut samples = delays.0.lock().unwrap();
+        for index in 0..10 {
+            samples.slow.insert(format!("host{index}.test"), Duration::from_secs(2));
+        }
+        samples.current = Some(("host0.test".into(), Instant::now() - Duration::from_secs(3)));
+    }
+    delays.append_to(&mut output);
+    assert_eq!(output.matches("host0.test").count(), 1);
+    assert!(output.contains("host0.test (3"));
+    assert!(output.contains("host7.test"));
+    assert!(!output.contains("host8.test"));
+    assert!(output.contains("외 2개"));
+}
+
+#[test]
+fn time_over_notice_names_only_lookups_of_a_second_or_more() {
+    let delays = LookupDelays::default();
+    {
+        // The limit cut one healthy lookup into the list and left another one running.
+        let mut samples = delays.0.lock().unwrap();
+        samples.slow.insert("a-cut.test".into(), Duration::from_millis(40));
+        samples.current = Some(("a-running.test".into(), Instant::now() - Duration::from_millis(200)));
+    }
+    let unnamed = "30초 안에 적용 준비를 마치지 못했습니다. nginx 설정은 그대로입니다.\n잠시 후 다시 시도하세요.";
+    for rollback in [false, true] {
+        assert_eq!(delays.time_over(String::new()).notice(rollback), unnamed);
+    }
+    for index in 0..10 {
+        delays.0.lock().unwrap().slow.insert(format!("host{index}.test"), Duration::from_secs(2));
+    }
+    let named = "30초 안에 적용 준비를 마치지 못했습니다. nginx 설정은 그대로입니다.\n주소 확인이 오래 걸린 이름: host0.test, host1.test, host2.test, host3.test, host4.test, host5.test, host6.test, host7.test 외 2개\n";
+    let over = delays.time_over("cause".into());
+    assert_eq!(over.notice(false), format!("{named}DNS 응답을 확인한 뒤 다시 적용하세요."));
+    assert_eq!(over.notice(true), format!("{named}DNS 응답을 확인한 뒤 다시 시도하세요."));
+    assert_eq!(over.detail, "cause");
+}
+
+#[tokio::test]
+async fn expired_target_inspection_cannot_return_a_clean_scan() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = state(temp.path(), "exit 0");
+    let result = inspect_targets(state.config.clone(), Instant::now(), &LookupDelays::default()).await;
+    assert!(result.err().unwrap().to_string().contains("재검사"));
+}
+
+#[test]
+fn containment_cutoff_keeps_the_validation_failure_and_reports_measured_delay_once() {
+    let delays = LookupDelays::default();
+    delays.0.lock().unwrap().slow.insert("slow.test".into(), Duration::from_secs(2));
+    let mut report = super::super::containment::Report {
+        validation: super::super::process::ValidationResult { ok: false, output: "previous nginx failure".into() },
+        deadline_exhausted: true,
+        actions: Vec::new(),
+        quarantine_dirs: Vec::new(),
+    };
+    let error = delays.containment_validation(&report).unwrap_err();
+    let output = delays.failure_output(&error, Instant::now());
+    assert!(output.starts_with("previous nginx failure"));
+    assert_eq!(output.matches("slow.test (2000ms)").count(), 1);
+    report.deadline_exhausted = false;
+    assert_eq!(delays.containment_validation(&report).unwrap_err().to_string(), "previous nginx failure");
+}
+
+#[tokio::test]
+async fn durable_containment_cutoff_reports_measured_delays_before_the_forward_deadline() {
+    use super::super::{adoption, confirmation::Budget, journal::{Admission, Operation, Phase}, mutation::Mutation};
+    let (_temp, state, store, _) = adoption::tests::fixture();
+    let id = uuid::Uuid::new_v4().to_string();
+    let Admission::New(operation) = Operation::admit(&store, &id, &"a".repeat(64)).unwrap() else { panic!() };
+    let mut mutation = Mutation::begin(&state.config, store, operation, Vec::new()).await.unwrap();
+    let delays = LookupDelays::default();
+    delays.0.lock().unwrap().slow.insert("slow.test".into(), Duration::from_secs(2));
+    let budget = Budget::new();
+    let result = super::stage_durable(
+        &state, &RenderedConfig::default(), &super::ConfigSnapshotData::default(), &budget,
+        &mut mutation, &delays, (Some(Instant::now() - Duration::from_secs(60)), None),
+    ).await;
+    budget.forward().unwrap();
+    let error = result.err().unwrap().to_string();
+    assert!(error.contains("nginx 오류 격리의 새 작업을 시작할 시간이 없습니다."));
+    assert_eq!(error.matches("slow.test (2000ms)").count(), 1);
+    assert_eq!(mutation.operation.phase, Phase::Intent);
+}
+
+/// Runs the main path through a real pair, after which 146 of the 280 seconds are over.
+async fn second_scan_at_146_seconds(target_changes: bool) {
+    use super::super::{
+        adoption, confirmation::{self, Budget}, files, journal::{Admission, Operation, Phase},
+        mutation::Mutation, protocol::OpResult, store::Origin,
+    };
+    let (temp, state, store, _) = adoption::tests::fixture();
+    let previous = BTreeMap::from([("conf/server-old.conf".to_owned(), b"server { listen 18080; }\n".to_vec())]);
+    let generation = uuid::Uuid::new_v4().to_string();
+    store.stage(&generation, Origin::Publisher, None, BTreeMap::new(), previous.clone()).unwrap();
+    store.select(&generation).unwrap();
+    files::restore_payload_files(&state.config, &previous).await.unwrap();
+
+    // The first reload may change a target once, so only the scan after the pair can see it.
+    let late = state.config.nginx_conf_dir.join("server-late.conf");
+    let once = temp.path().join("target-changed");
+    let mut head = format!(
+        "#!/bin/sh\nif [ \"$1\" = -T ]; then printf '# configuration file %s:\\n' '{}'; exit 0; fi\n",
+        state.config.nginx_main_conf.display(),
+    );
+    if target_changes {
+        head.push_str(&format!(
+            "if [ \"$1\" = -s ] && [ ! -e '{once}' ]; then touch '{once}'; echo 'server {{ listen 18090; location / {{ proxy_pass http://100.100.100.200:9000; }} }}' > '{late}'; fi\n",
+            once = once.display(), late = late.display(),
+        ));
+    }
+    let bin = temp.path().join("nginx");
+    let script = std::fs::read_to_string(&bin).unwrap();
+    std::fs::write(&bin, script.replacen("#!/bin/sh\n", &head, 1)).unwrap();
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let Admission::New(operation) = Operation::admit(&store, &id, &"a".repeat(64)).unwrap() else { panic!() };
+    let mut mutation = Mutation::begin(&state.config, store.clone(), operation, Vec::new()).await.unwrap();
+    let data = super::ConfigSnapshotData {
+        servers: vec![serde_json::json!({"id":"11111111-1111-4111-8111-111111111111","serverName":"late.example.test",
+            "listen":18081,"enabled":true,"config":{"proxyPass":"http://127.0.0.1:19000"}})],
+        ..Default::default()
+    };
+    let candidate = super::render_config(&state.config, &data, &[]).rendered;
+    let after_pair = Budget::with_elapsed(Duration::from_secs(280), Duration::from_secs(146));
+    assert!(after_pair.forward().is_err(), "no new isolation may start any more");
+    let result = super::stage_durable(
+        &state, &candidate, &super::ConfigSnapshotData::default(), &Budget::new(),
+        &mut mutation, &LookupDelays::default(), (None, Some(&after_pair)),
+    ).await;
+    // Both cases end on the acknowledged candidate: an isolation would have written another one.
+    assert_eq!(mutation.operation.phase, Phase::C);
+    if !target_changes {
+        let applied = result.unwrap();
+        assert!(applied.result.ok, "{}", applied.result.output);
+        assert!(applied.actions.is_empty());
+        let next = mutation.operation.next.as_deref().unwrap();
+        assert_eq!(files::capture_payload_files(&state.config).await.unwrap(), store.payload(next).unwrap().files);
+        return;
+    }
+    // Later looks at the clock refuse as well, so the message tells which one stopped the apply.
+    let error = result.err().expect("a late change must not be applied").to_string();
+    assert!(error.contains("이전 설정 복구 시간을 남기기 위해 새 적용을 중단했습니다."), "{error}");
+    assert!(late.exists(), "nothing was isolated");
+    let failed = OpResult::Failed { code: "publish_failed".into(), output: error };
+    let restored = mutation.restore(&state.config, &after_pair, "apply_validation_failed", failed).await.unwrap();
+    assert!(restored.rolled_back_to.is_some());
+    assert_eq!(files::capture_payload_files(&state.config).await.unwrap(), previous);
+    assert!(!confirmation::uncertain(&state.config).await);
+}
+
+#[tokio::test]
+async fn a_clean_second_scan_may_end_after_the_time_for_isolation() {
+    second_scan_at_146_seconds(false).await;
+}
+
+#[tokio::test]
+async fn a_target_changed_after_the_time_for_isolation_restores_the_previous_files() {
+    second_scan_at_146_seconds(true).await;
 }

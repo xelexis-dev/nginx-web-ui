@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { bindProxyFormGuard } from "./use-proxy-form-guard";
+const effects = vi.hoisted(() => [] as Array<() => unknown>);
+vi.mock("react", async (original) => ({
+  ...await original<typeof import("react")>(),
+  useRef: (value: unknown) => ({ current: value }),
+  useEffect: (effect: () => unknown) => { effects.push(effect); },
+}));
+import { bindProxyFormGuard, useProxyFormGuard } from "./use-proxy-form-guard";
 
 afterEach(() => vi.unstubAllGlobals());
 function fixture(dirty = true, confirmed = false) {
@@ -65,4 +71,29 @@ it("removes all guards when the form leaves", () => {
   f.dispatch("click"); f.dispatch("beforeunload");
   expect(f.confirm).not.toHaveBeenCalled();
   expect(f.event.preventDefault).not.toHaveBeenCalled();
+});
+
+it("reports whether the submitted form differs from the opened one, also after a refused save", () => {
+  let fields: [string, string][] = [["serverName", "app.test"], ["listen", "80"]];
+  // Node has no form elements; the guard only reads the entries.
+  class Fields {
+    form: { read(): [string, string][] };
+    constructor(source: { read(): [string, string][] }) { this.form = source; }
+    entries() { return this.form.read(); }
+  }
+  vi.stubGlobal("FormData", Fields);
+  const form = { read: () => fields } as unknown as HTMLFormElement;
+  const submitted = () => new FormData(form);
+  effects.length = 0;
+  const guard = useProxyFormGuard({ current: form }, false);
+  expect(guard.begin(submitted()), "unknown opening state counts as edited").toBe(true);
+  effects[0]!();
+  expect(guard.begin(submitted())).toBe(false);
+  fields = [["serverName", "app.test"], ["listen", "8080"]];
+  expect(guard.begin(submitted())).toBe(true);
+  guard.finish(false);
+  effects[0]!();
+  expect(guard.begin(submitted())).toBe(true);
+  fields = [["serverName", "app.test"], ["listen", "80"]];
+  expect(guard.begin(submitted())).toBe(false);
 });

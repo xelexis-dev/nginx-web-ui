@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { TargetNoticeData } from "@/components/reverse-proxy/target-notice";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
@@ -13,6 +14,9 @@ import {
 } from "@/components/reverse-proxy/server-vm";
 import type { CertificateSourceRow } from "@/components/reverse-proxy/server-form-vm";
 import { loadNodePageAll } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
+import { readOperationsShellData } from "@/lib/operations-shell-data";
+import { pendingIndex, tlsForDetail } from "@/components/reverse-proxy/server-status";
 
 // 노드의 리버스 프록시 상세. 화면 본문은
 // components/reverse-proxy/server-detail.tsx — 로컬 상세와 같은 컴포넌트다.
@@ -51,7 +55,7 @@ interface NodeUpstreamsResponse {
 /**
  * `GET /api/v1/certificates` 의 응답 — **원시 행이 아니라 허용목록**이다
  * (`api/v1/certificates/view.ts`). `certPem`/`keyPem` 은 일부러 빠져 있어
- * TLS 판정은 `status` 까지만 본다(`ServerDetailCertVM.tlsReady` 문서).
+ * TLS 상태는 `status` 와 `expiresAt` 으로 판정한다.
  *
  * 한 항목의 모양은 **`CertificateSourceRow` 하나로 선언한다** — 이 화면과
  * 생성·수정 폼 셋이 같은 응답을 읽는데 각자 적으면 계약이 바뀌는 날 한 곳만
@@ -61,15 +65,20 @@ interface NodeCertificatesResponse {
   certificates: CertificateSourceRow[];
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy/[sid]", "리버스 프록시", props);
+}
+
 export default async function NodeServerDetailPage({
   params,
 }: {
   params: Promise<{ id: string; sid: string }>;
 }) {
-  const { id, sid } = await params;
+  const { id, sid: segment } = await params;
+  const sid = routeParam(segment);
   const basePath = `/nodes/${id}/reverse-proxy`;
 
-  const loaded = await loadNodePageAll<
+  const detailView = loadNodePageAll<
     "server" | "upstreams" | "certificates",
     ServerDetailVM
   >({
@@ -90,7 +99,7 @@ export default async function NodeServerDetailPage({
     },
     // 「다시 시도」는 이 화면, 「목록으로 돌아가기」는 목록이다. 이 항목이
     // 사라져서 카드가 뜬 것이므로 되돌려 보내면 같은 카드가 다시 뜬다.
-    retryHref: `${basePath}/${sid}`,
+    retryHref: `${basePath}/${encodeURIComponent(sid)}`,
     listHref: basePath,
     toViewModel: (raw) => {
       const detail = raw.server as NodeServerDetailResponse;
@@ -122,6 +131,7 @@ export default async function NodeServerDetailPage({
           resolveAtRuntime: u.resolveAtRuntime,
           servers: Array.isArray(u.servers) ? (u.servers as string[]) : [],
         })),
+        tls: tlsForDetail(server.certificateId, cert),
         cert: cert
           ? {
               id: cert.id,
@@ -137,6 +147,7 @@ export default async function NodeServerDetailPage({
       };
     },
   });
+  const [loaded, shell] = await Promise.all([detailView, readOperationsShellData(id)]);
 
   if (!loaded.ok)
     return (
@@ -153,6 +164,7 @@ export default async function NodeServerDetailPage({
 
   return (
     <ServerDetail
+      skippedReason={shell.available ? pendingIndex(shell.pendingDiff).skipped.get(loaded.data.id) ?? null : undefined}
       runtimeDns={loaded.runtimeDns}
       data={loaded.data}
       basePath={basePath}
@@ -161,7 +173,7 @@ export default async function NodeServerDetailPage({
       write={
         canWrite
           ? {
-              editHref: `${basePath}/${sid}/edit`,
+              editHref: `${basePath}/${encodeURIComponent(sid)}/edit`,
               toggleAction: { id: "node.toggleNodeServer", args: [id] },
               deleteAction: { id: "node.deleteNodeServer", args: [id] },
             }

@@ -8,6 +8,7 @@ import {
 } from "@repo/presentation/operations-target";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
 export interface SummaryItem {
+  /** Empty for an error whose text already names its field. */
   label: string;
   value: ReactNode;
   onJump: () => void;
@@ -17,6 +18,7 @@ export function SummaryRail({
   items,
   errors,
   onSaveErrorJump,
+  saveUnknown = false,
   pending,
   cancelHref,
   submitLabel,
@@ -25,6 +27,8 @@ export function SummaryRail({
   items: SummaryItem[];
   errors: SummaryItem[];
   onSaveErrorJump?: () => void;
+  /** The error says that the answer got lost: it may have been saved. */
+  saveUnknown?: boolean;
   pending: boolean;
   cancelHref: string;
   submitLabel: string;
@@ -99,7 +103,7 @@ export function SummaryRail({
   };
   const saveError = onSaveErrorJump ? (
     <div className={formStyles.pfSaveError} role="status">
-      <span>저장하지 못했습니다.</span>
+      <span>{saveUnknown ? "저장 결과를 확인할 수 없습니다." : "저장하지 못했습니다."}</span>
       <Button
         type="button"
         variant="ghost"
@@ -136,7 +140,8 @@ export function SummaryRail({
           <strong>입력 오류 {errors.length}개</strong>
           {errors.map((item, index) => (
             <button type="button" key={index} onClick={() => jump(item)}>
-              {item.label} — {item.value}
+              {item.label ? `${item.label} — ` : null}
+              {item.value}
             </button>
           ))}
         </div>
@@ -190,7 +195,13 @@ export function SummaryRail({
       </aside>
       <div className={formStyles.pfSaveBar} ref={bar}>
         {saveError}
-        <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
+        <Button
+          type="button"
+          variant="secondary"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
           한눈에 보기{errors.length ? ` · 오류 ${errors.length}` : ""}
         </Button>
         {saveTarget}

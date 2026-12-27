@@ -627,28 +627,43 @@ async fn link_identity(state: &AppState, binding: &LinkBinding, mfa_verified: bo
 pub const LAST_LOGIN_METHOD: &str = "마지막 남은 로그인 방법은 해제할 수 없습니다.";
 
 /// `unlinkOAuthAccount` rule 3, under a lock on the user so two concurrent unlinks cannot both
-/// pass the check and strand the account. Nothing linked for that provider → nothing.
-pub async fn unlink(state: &AppState, user_id: &str, provider: &str, ctx: &RequestContext) -> Result<(), ApiError> {
+/// pass the check and strand the account. A link to a provider nobody can sign in with is no
+/// way in (`way_in`).
+///
+/// Ends every other session of the person in the same transaction; the answer holds the cookies
+/// that keep this browser signed in, and the person `last_seen::record` notes. The lock re-checks
+/// the session first: one that ended a moment ago must not come back with a fresh cookie.
+/// Nothing linked for that provider → nothing written, `None`.
+async fn unlink(state: &AppState, principal: &SessionPrincipal, provider: &str, headers: &HeaderMap, ctx: &RequestContext) -> Result<Option<(Vec<String>, Option<String>)>, ApiError> {
+    if principal.totp_enabled && !principal.mfa_verified {
+        // An old password cookie without the claim: trying again would never help.
+        return Err(super::account::sign_in_again());
+    }
+    let user_id = principal.user_id.as_str();
     let mut client = state.db.get().await.map_err(db_error)?;
     let tx = client.transaction().await.map_err(db_error)?;
-    let Some(user) = tx.query_opt("SELECT password_hash IS NOT NULL FROM users WHERE id = $1 FOR UPDATE", &[&user_id]).await.map_err(db_error)? else {
-        return Ok(());
-    };
-    let counts = tx
-        .query_one("SELECT count(*) FILTER (WHERE provider_id = $2), count(*) FROM oauth_accounts WHERE user_id = $1", &[&user_id, &provider])
+    let row = super::passkey_routes::lock_user(&tx, user_id).await?;
+    let hash: Option<String> = row.get("password_hash");
+    super::passkey_routes::same_account(&row, principal.session_version, hash.as_deref(), principal.mfa_verified)?;
+    let linked = tx
+        .query_one("SELECT EXISTS (SELECT 1 FROM oauth_accounts WHERE user_id = $1 AND provider_id = $2)", &[&user_id, &provider])
         .await
         .map_err(db_error)?;
-    let (this, total): (i64, i64) = (counts.get(0), counts.get(1));
-    if this == 0 {
-        return Ok(());
+    if !linked.get::<_, bool>(0) {
+        return Ok(None);
     }
-    if !user.get::<_, bool>(0) && total - this == 0 {
+    let mut others = way_in::usable_providers(&tx, &state.secrets).await.map_err(db_error)?;
+    others.retain(|id| id != provider);
+    if way_in::with_way_in(&tx, &[user_id.to_owned()], &others).await.map_err(db_error)?.is_empty() {
         return Err(ApiError::new(axum::http::StatusCode::CONFLICT, "conflict", LAST_LOGIN_METHOD));
     }
     tx.execute("DELETE FROM oauth_accounts WHERE user_id = $1 AND provider_id = $2", &[&user_id, &provider]).await.map_err(db_error)?;
+    let version = super::passkey_routes::bump(&tx, user_id).await?;
     let entry = AuditEntry { actor_id: Some(user_id.to_owned()), action: "account:oauth-unlink".into(), target: Some(provider.to_owned()), ip: ctx.ip.clone(), ..AuditEntry::default() };
     audit::write(&*tx, &entry).await.map_err(db_error)?;
-    tx.commit().await.map_err(db_error)
+    let renewed = super::account::reissue(state, headers, ctx, principal.totp_enabled, &[("sv", version.into())])?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Some(renewed))
 }
 
 // ───────────────────────────────── Routes ─────────────────────────────────
@@ -661,10 +676,11 @@ use axum::{Extension, Json};
 
 use super::audit::{self, AuditEntry};
 use super::login::AuthorizedUser;
-use super::principal::{TwoFactorGate, db_unavailable, now_unix_ms, require_user};
+use super::principal::{SessionPrincipal, TwoFactorGate, db_unavailable, now_unix_ms, require_user};
 use super::rbac::parse_role;
 use crate::contracts::Role;
 use super::session;
+use super::way_in;
 use crate::contracts::FormResult;
 use crate::error::ApiError;
 use crate::http_policy::read_form;
@@ -719,13 +735,23 @@ async fn begin(state: &AppState, transport: &dyn OidcTransport, ctx: &RequestCon
     Ok(append_cookies(Json(body).into_response(), &[tx_cookie(ctx.secure, &sealed, TX_TTL_SECS)]))
 }
 
+fn log_shared_ip_denial(state: &AppState, ctx: &RequestContext, now_ms: i64) {
+    super::auth_log::append(&state.config.auth_log_file, ctx.ip.as_deref(), super::auth_log::FailureReason::IpThrottled, now_ms);
+}
+
 /// `oauthSignInAction`.
 async fn sign_in_start(State(state): State<AppState>, Extension(transport): Extension<Transport>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Response, ApiError> {
     let form = read_form(request).await?;
     let provider = crate::crypto::js_trim(form.get("providerId").unwrap_or(""));
-    let key = format!("oauth-signin:{}", ctx.ip.as_deref().unwrap_or("unknown"));
-    let attempt = state.runtime.login_throttle.begin_ip(&key, now_unix_ms()).ok_or_else(|| ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "로그인 요청이 너무 많습니다. 잠시 후 다시 시도하세요."))?;
-    attempt.keep();
+    let now_ms = now_unix_ms();
+    let throttle = &state.runtime.login_throttle;
+    let locked = ctx.ip.as_deref().is_some_and(|ip| throttle.is_ip_failure_locked(ip, now_ms));
+    if locked {
+        log_shared_ip_denial(&state, &ctx, now_ms);
+    }
+    if locked || !throttle.begin_oidc_start(ctx.ip.as_deref(), now_ms) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "로그인 요청이 너무 많습니다. 잠시 후 다시 시도하세요."));
+    }
     begin(&state, &*transport, &ctx, provider, None).await
 }
 
@@ -742,14 +768,21 @@ async fn link_start(State(state): State<AppState>, Extension(transport): Extensi
     begin(&state, &*transport, &ctx, provider, Some(link)).await
 }
 
-async fn unlink_route(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Json<FormResult>, ApiError> {
+/// The page reports the sign-out of the other sessions only with `unlinked=1`, in the row of `provider`.
+async fn unlink_route(State(state): State<AppState>, Extension(ctx): Extension<RequestContext>, request: Request) -> Result<Response, ApiError> {
     let actor = require_user(&state, request.headers(), &ctx, None, TwoFactorGate::Enforce, crate::auth::principal::Use::SessionOnly).await?.into_session()?;
+    let headers = request.headers().clone();
     let form = read_form(request).await?;
     let provider = crate::crypto::js_trim(form.get("providerId").unwrap_or(""));
-    unlink(&state, &actor.user_id, provider, &ctx).await?;
-    Ok(Json(FormResult { redirect_to: Some("/account/linked-logins?unlinked=1".into()), ..FormResult::default() }))
+    let Some((cookies, seen_user)) = unlink(&state, &actor, provider, &headers, &ctx).await? else {
+        return Ok(Json(FormResult { redirect_to: Some(LINKED_LOGINS.into()), ..FormResult::default() }).into_response());
+    };
+    super::last_seen::record(&state, None, seen_user.as_deref()).await;
+    let body = FormResult { redirect_to: Some(format!("{LINKED_LOGINS}?unlinked=1&provider={}", form_encode(provider))), ..FormResult::default() };
+    Ok(append_cookies(Json(body).into_response(), &cookies))
 }
 
+const LINKED_LOGINS: &str = "/account/linked-logins";
 pub const LOGIN_FAILED: &str = "/login?error=OAuthCallbackError";
 pub const LOGIN_DENIED: &str = "/login?error=AccessDenied";
 pub const LINK_FAILED: &str = "/account/linked-logins?error=link-failed";
@@ -767,6 +800,36 @@ struct CallbackQuery {
     error: Option<String>,
 }
 
+fn oauth_callback_reason(error: &str) -> &'static str {
+    match error {
+        "invalid_request" => "invalid_request",
+        "unauthorized_client" => "unauthorized_client",
+        "access_denied" => "access_denied",
+        "unsupported_response_type" => "unsupported_response_type",
+        "invalid_scope" => "invalid_scope",
+        "server_error" => "server_error",
+        "temporarily_unavailable" => "temporarily_unavailable",
+        _ => "other",
+    }
+}
+
+fn provider_error_diagnostic(state_ok: bool, error: &str) -> &'static str {
+    if state_ok { oauth_callback_reason(error) } else { "unverified_provider_error" }
+}
+
+fn write_callback_failure(mut log: impl std::io::Write, provider: &str, reason: &'static str) {
+    let id = if crate::admin::oauth::validate_provider_id(provider).is_ok() {
+        provider
+    } else {
+        "invalid"
+    };
+    let _ = writeln!(log, "[oidc] callback failed for provider {id}: {reason}");
+}
+
+fn log_callback_failure(provider: &str, reason: &'static str) {
+    write_callback_failure(std::io::stderr().lock(), provider, reason);
+}
+
 /// The provider sends the browser back here (path registered at the provider; it must not
 /// change). Every outcome is a redirect that also expires the transaction cookie — one use only.
 async fn callback(
@@ -774,9 +837,23 @@ async fn callback(
     Extension(transport): Extension<Transport>,
     Extension(ctx): Extension<RequestContext>,
     headers: HeaderMap,
-    Path(id): Path<String>,
-    Query(query): Query<CallbackQuery>,
+    path: Result<Path<String>, axum::extract::rejection::PathRejection>,
+    query: Result<Query<CallbackQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
+    let Path(id) = match path {
+        Ok(path) => path,
+        Err(error) => {
+            log_callback_failure("", "invalid_path");
+            return error.into_response();
+        }
+    };
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(error) => {
+            log_callback_failure(&id, "invalid_query");
+            return error.into_response();
+        }
+    };
     let clear = tx_cookie(ctx.secure, "", 0);
     let now = now_unix_ms() / 1000;
     let name = tx_cookie_name(ctx.secure);
@@ -786,34 +863,67 @@ async fn callback(
         .find(|(cookie, _)| cookie == name)
         .and_then(|(_, value)| session::decode(&value, &secrets, name, now).ok())
         .and_then(|claims| Transaction::from_claims(&claims));
-    let Some(tx) = tx else { return found(LOGIN_FAILED, &[clear]) };
+    let provider_id = tx.as_ref().map_or(id.as_str(), |tx| tx.provider.as_str());
+    let failure = |location, reason| {
+        log_callback_failure(provider_id, reason);
+        found(location, &[tx_cookie(ctx.secure, "", 0)])
+    };
+    let Some(tx) = tx.as_ref() else { return failure(LOGIN_FAILED, "missing_transaction") };
     let failed = if tx.link_user_id.is_some() { LINK_FAILED } else { LOGIN_FAILED };
-    let Some(PendingTransaction { link, .. }) = state.runtime.pending_oidc.consume(&tx.state, now) else { return found(failed, &[clear]) };
+    let Some(PendingTransaction { link, .. }) = state.runtime.pending_oidc.consume(&tx.state, now) else { return failure(failed, "expired_transaction") };
     if tx.provider != id || tx.link_user_id.as_deref() != link.as_ref().map(|binding| binding.user_id.as_str()) {
-        return found(failed, &[clear]);
+        return failure(failed, "transaction_mismatch");
     }
 
-    // RFC 6749 §4.1.2.1: the provider refused (the user cancelled, usually).
-    if query.error.is_some() {
-        return found(if tx.link_user_id.is_some() { LINK_FAILED } else { LOGIN_DENIED }, &[clear]);
-    }
     // RFC 6749 §10.12 / RFC 9700 §4.7: the state binds this response to our request.
     use subtle::ConstantTimeEq as _;
     let state_ok = query.state.as_deref().is_some_and(|s| bool::from(s.as_bytes().ct_eq(tx.state.as_bytes())));
-    let Some(code) = query.code.filter(|c| !c.is_empty() && state_ok) else { return found(failed, &[clear]) };
 
-    let outcome = async {
-        let provider = load_provider(&state, &id).await.ok().flatten()?;
-        let discovery = discover(&*transport, &provider.issuer).await.ok()?;
-        let identity = exchange_and_validate(&*transport, &discovery, &provider, &tx, &code, now).await.ok()?;
-        Some((identity, provider.issuer))
+    // RFC 6749 §4.1.2.1: the provider refused (the user cancelled, usually).
+    if let Some(error) = query.error.as_deref() {
+        let reason = oauth_callback_reason(error);
+        let location = if tx.link_user_id.is_some() {
+            LINK_FAILED
+        } else if state_ok && reason == "access_denied" {
+            LOGIN_DENIED
+        } else {
+            LOGIN_FAILED
+        };
+        return failure(location, provider_error_diagnostic(state_ok, error));
     }
-    .await;
-    let Some((identity, verified_issuer)) = outcome else { return found(failed, &[clear]) };
+    if !state_ok {
+        return failure(failed, "state_mismatch");
+    }
+    let Some(code) = query.code.filter(|code| !code.is_empty()) else {
+        return failure(failed, "missing_code");
+    };
+
+    let throttle = &state.runtime.login_throttle;
+    let ip = ctx.ip.as_deref();
+    let now_ms = now_unix_ms();
+    if link.is_none() && ip.is_some_and(|ip| throttle.is_ip_failure_locked(ip, now_ms)) {
+        log_shared_ip_denial(&state, &ctx, now_ms);
+        return failure(LOGIN_FAILED, "ip_throttled");
+    }
+
+    let provider = match load_provider(&state, &id).await {
+        Ok(Some(provider)) => provider,
+        Ok(None) => return failure(failed, "provider_unavailable"),
+        Err(_) => return failure(failed, "provider_load_failed"),
+    };
+    let Ok(discovery) = discover(&*transport, &provider.issuer).await else {
+        return failure(failed, "discovery_failed");
+    };
+    let identity = match exchange_and_validate(&*transport, &discovery, &provider, tx, &code, now).await {
+        Ok(identity) => identity,
+        Err(OidcError::Unavailable(_)) => return failure(failed, "identity_exchange_unavailable"),
+        Err(OidcError::Invalid(_)) => return failure(failed, "identity_verification_failed"),
+    };
+    let verified_issuer = provider.issuer;
 
     if let Some(binding) = link {
         let Some(current) = super::principal::authenticate_session(&state, &headers, &ctx, now).await.ok().flatten() else {
-            return found(LINK_FAILED, &[clear]);
+            return failure(LINK_FAILED, "link_session_unavailable");
         };
         let claims = super::principal::session_claims(&state, &headers, &ctx, now);
         if current.user_id != binding.user_id
@@ -821,23 +931,38 @@ async fn callback(
             || claims.as_ref().and_then(session::session_id) != Some(binding.session_id.as_str())
             || (current.totp_enabled && !current.mfa_verified)
         {
-            return found(LINK_FAILED, &[clear]);
+            return failure(LINK_FAILED, "link_session_mismatch");
         }
         return match link_identity(&state, &binding, current.mfa_verified, &id, &verified_issuer, &identity, &ctx).await {
             Ok(Link::Linked) => found("/account/linked-logins?linked=1", &[clear]),
-            Ok(Link::OwnedByOther) => found(LINK_TAKEN, &[clear]),
-            Err(_) => found(LINK_FAILED, &[clear]),
+            Ok(Link::OwnedByOther) => failure(LINK_TAKEN, "already_linked"),
+            Err(_) => failure(LINK_FAILED, "link_failed"),
         };
     }
 
-    match sign_in_identity(&state, &id, &verified_issuer, &identity, &ctx).await {
+    let now_ms = now_unix_ms();
+    let attempt = match ip {
+        Some(ip) => match throttle.begin_ip(ip, now_ms) {
+            Some(attempt) => Some(attempt),
+            None => {
+                if throttle.is_ip_failure_locked(ip, now_ms) {
+                    log_shared_ip_denial(&state, &ctx, now_ms);
+                }
+                return failure(LOGIN_FAILED, "ip_throttled");
+            }
+        },
+        None => None,
+    };
+    let outcome = sign_in_identity(&state, &id, &verified_issuer, &identity, &ctx).await;
+    drop(attempt);
+    match outcome {
         Ok(SignIn::Pending) => found("/login?pending=1", &[clear]),
-        Ok(SignIn::Disabled) => found("/login?error=disabled", &[clear]),
+        Ok(SignIn::Disabled) => failure("/login?error=disabled", "account_disabled"),
         Ok(SignIn::Session(user)) => {
             let session_name = session::cookie_name(ctx.secure);
-            let Ok(client) = state.db.get().await else { return found(LOGIN_FAILED, &[clear]) };
+            let Ok(client) = state.db.get().await else { return failure(LOGIN_FAILED, "session_database_unavailable") };
             let Ok(token) = super::principal::encode_login(&state, &**client, user.session_claims(), session_name, now).await else {
-                return found(LOGIN_FAILED, &[clear]);
+                return failure(LOGIN_FAILED, "session_creation_failed");
             };
             let present = session::request_cookies(&headers);
             let mut cookies = session::issue_cookies(session_name, &token, &present, ctx.secure, now + session::SESSION_MAX_AGE_SECS);
@@ -845,13 +970,13 @@ async fn callback(
             // Auth.js `events.signIn`: the login row is part of signing in.
             let entry = AuditEntry { actor_id: Some(user.id.clone()), action: "login".into(), ip: ctx.ip.clone(), ..AuditEntry::default() };
             if audit::write(&**client, &entry).await.is_err() {
-                return found(LOGIN_FAILED, &[tx_cookie(ctx.secure, "", 0)]);
+                return failure(LOGIN_FAILED, "login_audit_failed");
             }
             let response = found("/", &cookies);
             super::last_seen::record(&state, Some(client), super::last_seen::login_user(&user)).await;
             response
         }
-        Err(_) => found(LOGIN_FAILED, &[clear]),
+        Err(_) => failure(LOGIN_FAILED, "sign_in_failed"),
     }
 }
 
@@ -861,6 +986,28 @@ mod tests {
     use josekit::jws::{JwsHeader, RS256};
     use josekit::jwt::{self, JwtPayload};
     use serde_json::{Value, json};
+
+    #[test]
+    fn callback_reasons_never_echo_provider_text() {
+        assert_eq!(oauth_callback_reason("access_denied"), "access_denied");
+        assert_eq!(oauth_callback_reason("temporarily_unavailable"), "temporarily_unavailable");
+        assert_eq!(oauth_callback_reason("access_denied\nprivate@example.test"), "other");
+        assert_eq!(oauth_callback_reason("unknown-provider-error"), "other");
+    }
+
+    #[test]
+    fn callback_emits_one_line_with_bound_reason_or_fixed_diagnostic() {
+        for (provider, bound, error, expected) in [
+            ("kept-id", false, "access_denied", "kept-id: unverified_provider_error"),
+            ("kept-id", true, "access_denied", "kept-id: access_denied"),
+            ("kept-id", true, "server_error", "kept-id: server_error"),
+            ("private@example.test\npath", true, "raw-marker", "invalid: other"),
+        ] {
+            let mut log = Vec::new();
+            write_callback_failure(&mut log, provider, provider_error_diagnostic(bound, error));
+            assert_eq!(String::from_utf8(log).unwrap(), format!("[oidc] callback failed for provider {expected}\n"));
+        }
+    }
 
     fn discovery() -> Discovery {
         Discovery {

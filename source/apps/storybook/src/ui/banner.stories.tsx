@@ -1,7 +1,7 @@
 import { Banner, Button, type Tone } from "@repo/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 const meta = {
   title: "UI/Banner",
@@ -28,7 +28,7 @@ const meta = {
         component: [
           "`Banner`는 상태 틴트 면에 전체 테두리와 톤 아이콘를 둔다. 제목은 기본 글자색, 본문은 보조 글자색. 아이콘과 면만 상태색을 쓴다.",
           "",
-          "- `output`: 도구 출력(nginx -t 등). 고정폭, 줄바꿈 유지, 길면 스크롤(키보드로도 스크롤할 수 있다).",
+          "- `output`: 도구 출력(nginx -t 등). 고정폭, 줄바꿈 유지, 길면 스크롤한다. 넘칠 때만 Tab으로 들어가 키보드로 스크롤한다.",
           "- `role`: 오류는 기본 `alert`, 그 외는 `status`. 명시한 role은 그대로 쓴다.",
           "- `onDismiss`가 있으면 닫기 버튼이 생긴다.",
         ].join("\n"),
@@ -92,6 +92,9 @@ export const Warning: Story = {
 export const Neutral: Story = {
   args: { tone: "neutral", title: "변경 사항이 없습니다." },
 };
+const koreanOutput =
+  "인증서를 갱신하지 못했습니다. 도메인 소유권을 확인할 수 없습니다. DNS 레코드를 확인한 뒤 인증서 갱신을 다시 시도하세요.";
+
 export const LongKorean: Story = {
   args: {
     tone: "info",
@@ -101,6 +104,28 @@ export const LongKorean: Story = {
       "설정 변경과 관련된 안내가 길어져도 화면 너비 안에서 자연스럽게 줄을 바꿉니다. ".repeat(
         5,
       ),
+    output: koreanOutput,
+    style: { maxWidth: 390 },
+  },
+  globals: { viewport: { value: "p390", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const document = canvasElement.ownerDocument;
+    await document.fonts.ready;
+    const output = within(canvasElement).getByText(koreanOutput, { selector: "pre" });
+    await expect(getComputedStyle(output).wordBreak).toBe("keep-all");
+    const range = document.createRange();
+    range.selectNodeContents(output);
+    await expect(range.getClientRects().length).toBeGreaterThan(1);
+
+    const splitWords = [];
+    let start = 0;
+    for (const word of koreanOutput.split(" ")) {
+      range.setStart(output.firstChild!, start);
+      range.setEnd(output.firstChild!, start + word.length);
+      if (range.getClientRects().length > 1) splitWords.push(word);
+      start += word.length + 1;
+    }
+    await expect(splitWords).toEqual([]);
   },
 };
 export const CustomIcon: Story = {

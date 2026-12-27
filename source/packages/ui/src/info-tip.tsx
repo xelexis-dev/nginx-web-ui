@@ -13,14 +13,20 @@ import { Icon } from "./icon";
 import { placeFloating, viewportSize } from "./floating";
 import styles from "./info-tip.module.css";
 
-export interface InfoTipProps {
-  /** Accessible name, e.g. 페이지 설명 or 백업 코드 설명. */
+export type InfoTipProps = ({
+  /** Accessible name for the default icon trigger. */
   label: string;
+  trigger?: never;
+} | {
+  label?: never;
+  /** Its text names the button. Do not pass an interactive element. */
+  trigger: ReactNode;
+}) & {
   /** A Field supplies its control's description id. */
   id?: string;
   /** Explanatory text or paragraphs; never links or controls. */
   children: ReactNode;
-}
+};
 
 export function infoTipReducer(
   state: { open: boolean; pinned: boolean },
@@ -38,7 +44,7 @@ export function infoTipReducer(
   }
 }
 
-export function InfoTip({ label, id, children }: InfoTipProps) {
+export function InfoTip({ label, id, trigger: content, children }: InfoTipProps) {
   const generatedId = useId();
   const tipId = id ?? generatedId;
   const root = useRef<HTMLSpanElement>(null);
@@ -105,11 +111,11 @@ export function InfoTip({ label, id, children }: InfoTipProps) {
     };
   }, [open, children]);
   return (
-    <span ref={root} className={styles.root}>
+    <span ref={root} className={styles.root} data-floating-open={open ? "" : undefined}>
       <button
         ref={trigger}
         type="button"
-        className={styles.trigger}
+        className={content === undefined ? styles.trigger : `${styles.trigger} ${styles.own}`}
         aria-label={label}
         aria-expanded={open}
         aria-describedby={tipId}
@@ -131,7 +137,7 @@ export function InfoTip({ label, id, children }: InfoTipProps) {
           dispatch("toggle");
         }}
       >
-        <Icon name="info" size={16} />
+        {content ?? <Icon name="info" size={16} />}
       </button>
       <div
         ref={bubble}

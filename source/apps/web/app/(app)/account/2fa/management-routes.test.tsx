@@ -19,7 +19,7 @@ vi.mock("./regenerate-backup-codes-form", () => ({
 }));
 import RegeneratePage from "./backup-codes/new/page";
 import DisablePage from "./disable/page";
-beforeEach(() => read.mockReset());
+beforeEach(() => { read.mockReset(); });
 
 it.each([RegeneratePage, DisablePage])(
   "gates management forms when verification is incomplete",
@@ -75,8 +75,9 @@ it("warns on the disable page that every registered passkey is removed", async (
     await vi.importActual<typeof import("./two-factor-forms")>(
       "./two-factor-forms",
     );
-  expect(renderToStaticMarkup(<TwoFactorDisable />)).toContain(
-    "해제하면 등록한 패스키가 모두 삭제되고 API 토큰도 모두 폐기됩니다.",
+  // It cannot be undone, so it is a warning, as on 「백업 코드 재발급」 and the backup pages.
+  expect(renderToStaticMarkup(<TwoFactorDisable />)).toMatch(
+    /data-tone="warning"[^]*?>해제하면 등록한 패스키가 모두 삭제되고 액세스 토큰도 모두 해지됩니다\.</,
   );
   expect(html).toContain("data-disable");
 });

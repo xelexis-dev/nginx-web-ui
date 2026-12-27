@@ -4,6 +4,7 @@ use super::{
     CertificateError,
     cloudflare::CloudflareClient,
     protocol::{AcmeClient, DnsTxtStatus, DnsVerifier, HttpChallengeStore, IssuanceTrace},
+    service::Applied,
     store::{self, JobPayload},
 };
 use crate::{contracts::Actor, state::AppState};
@@ -94,6 +95,11 @@ pub async fn start(state: AppState) -> anyhow::Result<JobWorker> {
                 .query_one("SELECT pg_advisory_unlock(718234921)", &[])
                 .await;
             return Err(error);
+        }
+        // nginx may have started with the certificate it refused before. The publisher may still be
+        // starting, so not at once.
+        if let Err(error) = retry_refused(&state, false).await {
+            eprintln!("[certificates] refused deployments keep their time after the start: {error:#}");
         }
         let (stop, rx) = tokio::sync::watch::channel(false);
         let (failed, failed_rx) = tokio::sync::watch::channel(false);
@@ -193,6 +199,10 @@ async fn recover(state: &AppState) -> anyhow::Result<()> {
             tx.execute("UPDATE certificates SET dns_order=dns_order-'submittedAt',status=CASE WHEN status='issuing' THEN 'awaiting-dns'::cert_status ELSE status END,last_error=$2,issue_log=issue_log||$3::jsonb WHERE id=$1",&[&id,&message,&json!([{"at":now,"level":"info","msg":if status=="issued"{"갱신 검증이 재시작으로 중단됨 — 기존 인증서는 그대로 유지됩니다"}else{message}}])]).await?;
         }
     }
+    // A stop that the worker had not settled when the API ended gets the outcome `finish` gives it.
+    // The jobs must still be `active` here, and the order query above must have run already.
+    let cancelled_log = issue_entry("error", "인증서 발급이 중단되었거나 실패했습니다.");
+    tx.execute("UPDATE certificates c SET dns_order=NULL,status=CASE WHEN c.status='issued' THEN c.status ELSE 'failed'::cert_status END,last_error=CASE WHEN c.status='issued' THEN c.last_error ELSE $1 END,last_attempt_at=now(),issue_log=issue_log||$2::jsonb WHERE c.dns_order IS NOT NULL AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.released_at IS NULL) AND EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state='active' AND j.kind='dns_complete' AND j.cancel_requested)",&[&CANCELLED,&cancelled_log]).await?;
     let stopped_log = json!([{"at":now,"level":"error","msg":"API 재시작으로 발급이 중단되었습니다. 다시 시도하세요."}]);
     tx.execute("UPDATE certificates c SET status=CASE WHEN c.status='issued' THEN c.status ELSE 'failed'::cert_status END,last_error='API 재시작으로 발급이 중단되었습니다.',last_attempt_at=now(),issue_log=issue_log||$1::jsonb WHERE NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.released_at IS NULL) AND EXISTS(SELECT 1 FROM certificate_jobs j WHERE j.certificate_id=c.id AND j.state='active' AND j.kind<>'dns_complete')",&[&stopped_log]).await?;
     tx.execute("UPDATE certificate_jobs j SET state='cleanup',error=COALESCE(error,'API 재시작으로 발급이 중단되었습니다.'),updated_at=now()-interval '1 minute' WHERE state='active' AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.job_id=j.id AND h.released_at IS NULL)",&[]).await?;
@@ -293,7 +303,9 @@ async fn run_loop(
         }
         let attempt:anyhow::Result<()> = async {
         let db = state.db.get().await?;
-        let row=db.query_opt("SELECT id,certificate_id,kind,mode,state,payload_enc,actor FROM certificate_jobs j WHERE (state='queued' OR (state='cleanup' AND updated_at<now()-interval '30 seconds')) AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=j.certificate_id AND h.released_at IS NULL) ORDER BY created_at LIMIT 1",&[]).await?;
+        // Nothing waits longer than 15 minutes: a time further ahead comes from a clock that was
+        // set back since, and would hold the job until that time.
+        let row=db.query_opt("SELECT id,certificate_id,kind,mode,state,payload_enc,actor FROM certificate_jobs j WHERE (state='queued' OR (state='cleanup' AND (updated_at<now()-interval '30 seconds' OR updated_at>now()+interval '20 minutes'))) AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=j.certificate_id AND h.released_at IS NULL) ORDER BY created_at LIMIT 1",&[]).await?;
         drop(db);
         if let Some(row) = row {
             let id: String = row.get(0);
@@ -550,6 +562,14 @@ fn permanent(error: &anyhow::Error) -> bool {
 }
 const CLEANUP_INCOMPLETE: &str = "발급 후 정리가 완료되지 않았습니다: ";
 const CLEANUP_RETRY: &str = "발급 후 정리를 재시도합니다: ";
+/// Start of the job's `error`, and of `last_error`, once nginx has not taken the issued certificate.
+pub(super) const NOT_APPLIED: &str = "인증서 적용 대기: ";
+/// `last_error` of a certificate whose job succeeded but left TXT records at Cloudflare.
+pub(super) const TXT_LEFT: &str = "Cloudflare TXT 레코드를 지우지 못해 정리를 멈췄습니다.";
+/// Whether a certificate's `last_error` is the progress of a cleanup that has failed at least once.
+pub(super) fn cleanup_message(text: &str) -> bool {
+    text.starts_with(CLEANUP_INCOMPLETE) || text.starts_with(CLEANUP_RETRY)
+}
 enum Outcome {
     DnsStopped(String),
     Pending(Value),
@@ -563,7 +583,7 @@ const CANCELLED: &str = "요청이 중단되었습니다.";
 const RESTARTED: &str = "API 재시작으로 발급이 중단되었습니다.";
 const DNS_RESTARTED: &str = "서버 재시작으로 검증이 중단되었습니다. TXT 레코드를 그대로 두고 다시 확인하세요.";
 const OWNERSHIP_LOST: &str = "데이터베이스 연결이 끊겨 발급이 중단되었습니다. 다시 시도하세요.";
-fn issue_entry(level: &str, message: &str) -> Value {
+pub(super) fn issue_entry(level: &str, message: &str) -> Value {
     json!([{"at":chrono::Utc::now(),"level":level,"msg":message}])
 }
 
@@ -582,6 +602,29 @@ fn saved_order_url(order: Option<&Value>) -> Option<&str> {
 fn single_line(text: &str) -> String {
     text.replace(char::is_control, " ")
         .split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The start of a failure for the text of a notification: its first line, at most 120 characters.
+/// Our own hint stands before the text of the CA, so that the cut does not take it away.
+/// 「…」 says that there is more; the certificate's own page shows all of it.
+fn notice_reason(error: &str) -> String {
+    let line = error.lines().next().unwrap_or("");
+    let mut said = line.to_owned();
+    let mut hints = String::new();
+    for (_, hint) in super::protocol::PROBLEM_HINTS {
+        let after = format!(" {hint}");
+        if said.contains(&after) {
+            said = said.replace(&after, "");
+            hints.push_str(hint);
+            hints.push(' ');
+        }
+    }
+    let said = hints + &said;
+    let mut reason: String = said.chars().take(120).collect();
+    if said[reason.len()..].chars().chain(error[line.len()..].chars()).any(|c| !c.is_whitespace()) {
+        reason.push('…');
+    }
+    reason
 }
 
 fn issuance_reason(payload: &JobPayload, trace: &IssuanceTrace, reason: &str) -> String {
@@ -922,7 +965,7 @@ async fn finish(
     }
     tx.execute("UPDATE certificate_jobs SET state='cleanup',error=$2,cancel_requested=CASE WHEN $4 THEN false ELSE cancel_requested OR $3 END,deploy_pending=$4,updated_at=now()-interval '1 minute' WHERE id=$1",&[&job.id,&error,&cancelled,&issued]).await?;
     let message = if pending {
-        "DNS TXT 레코드를 등록한 뒤 검증을 제출하세요."
+        DNS_AWAITING_TITLE
     } else if issued {
         "인증서 발급이 완료되었습니다."
     } else {
@@ -952,7 +995,9 @@ async fn finish(
         } else {
             "cert.failed"
         };
-        let mut data:Value=tx.query_one("SELECT jsonb_build_object('certificateId',id,'domains',domains,'expiresAt',expires_at,'staging',staging) FROM certificates WHERE id=$1",&[&job.certificate_id]).await?.get(0);
+        let row=tx.query_one("SELECT jsonb_build_object('certificateId',id,'domains',domains,'expiresAt',expires_at,'staging',staging),COALESCE(expires_at<=now(),false) FROM certificates WHERE id=$1",&[&job.certificate_id]).await?;
+        let mut data: Value = row.get(0);
+        let ended: bool = row.get(1);
         if let Some(error) = &error {
             data["error"] = json!(error);
         }
@@ -960,13 +1005,7 @@ async fn finish(
             format!(
                 "{} — {}",
                 job.payload.domains.join(", "),
-                error
-                    .lines()
-                    .next()
-                    .unwrap_or("")
-                    .chars()
-                    .take(120)
-                    .collect::<String>()
+                notice_reason(error)
             )
         } else {
             job.payload.domains.join(", ")
@@ -980,7 +1019,8 @@ async fn finish(
         } else {
             "error"
         };
-        tx.execute("INSERT INTO notifications(id,type,severity,title,body,link,data) VALUES($1,$2,$3::text::notification_severity,$4,$5,$6,$7)",&[&uuid::Uuid::new_v4().to_string(),&kind,&severity,&message,&body,&format!("/certificates/{}",job.certificate_id),&data]).await?;
+        let title = if pending { message } else { result_title(job.mode == "renew", issued, ended) };
+        tx.execute("INSERT INTO notifications(id,type,severity,title,body,link,data) VALUES($1,$2,$3::text::notification_severity,$4,$5,$6,$7)",&[&uuid::Uuid::new_v4().to_string(),&kind,&severity,&title,&body,&format!("/certificates/{}",job.certificate_id),&data]).await?;
     }
     tx.commit().await?;
     let event = if let Some(error) = error.as_deref() {
@@ -1041,13 +1081,29 @@ async fn retry_deployment(
         Some(crate::control::model::certificate_content_digest(&cert?, &key?))
     });
     drop(db);
-    let error = match digest {
-        Some(digest) => super::service::apply(state, certificate_id, &digest, None).await,
-        None => Some("인증서 자료를 확인할 수 없습니다.".into()),
+    let refused = |error| Applied { error: Some(error), used: false };
+    let applied = match digest {
+        Some(digest) => super::service::apply(state, certificate_id, &digest, None)
+            .await.unwrap_or_else(|error| refused(super::service::deployment_failure(error, false))),
+        None => refused("인증서 자료를 확인할 수 없습니다.".into()),
     };
     let mut db = state.db.get().await?;
     let tx = db.transaction().await?;
-    let data=tx.query_opt("SELECT jsonb_build_object('certificateId',id,'domains',domains,'expiresAt',expires_at,'staging',staging) FROM certificates WHERE id=$1 FOR UPDATE",&[&certificate_id]).await?;
+    settle(&tx, job_id, certificate_id, &applied).await?;
+    tx.commit().await?;
+    Ok(())
+}
+/// Writes the answer of the publisher into the job and its certificate, and tells people.
+/// A deployment that was ended meanwhile stays as it is.
+pub(super) async fn settle(
+    tx: &tokio_postgres::Transaction<'_>,
+    job_id: &str,
+    certificate_id: &str,
+    applied: &Applied,
+) -> anyhow::Result<()> {
+    let error = &applied.error;
+    // Not `FOR UPDATE`, see `store::get_to_change`: a rollback may be about to write its servers.
+    let data=tx.query_opt("SELECT jsonb_build_object('certificateId',id,'domains',domains,'expiresAt',expires_at,'staging',staging),source::text FROM certificates WHERE id=$1 FOR NO KEY UPDATE",&[&certificate_id]).await?;
     let row=tx.query_one("SELECT deploy_pending,mode,cancel_requested,error FROM certificate_jobs WHERE id=$1 FOR UPDATE",&[&job_id]).await?;
     if !row.get::<_, bool>(0) {
         return Ok(());
@@ -1058,22 +1114,41 @@ async fn retry_deployment(
             &[&job_id],
         )
         .await?;
-        tx.commit().await?;
         return Ok(());
     };
+    let manual = data.get::<_, String>(1) == "manual";
     let cancelled = row.get::<_, bool>(2);
     let retry = error.is_some() && !cancelled;
+    let waiting = row
+        .get::<_, Option<String>>(3)
+        .is_some_and(|e| e.starts_with(NOT_APPLIED));
+    // The job of a replaced certificate can start with the failure of the file before. Only its
+    // own failure has a notice under its id.
     let repeated = retry
-        && row
-            .get::<_, Option<String>>(3)
-            .is_some_and(|e| e.starts_with("인증서 적용 대기: "));
-    let shown = error.as_ref().map(|e| format!("인증서 적용 대기: {e}"));
-    tx.execute("UPDATE certificate_jobs SET deploy_pending=$2,error=CASE WHEN $3::text IS NOT NULL THEN $3 WHEN starts_with(error,'인증서 적용 대기: ') THEN NULL ELSE error END,cancel_requested=CASE WHEN $3::text IS NULL THEN false ELSE cancel_requested END,updated_at=CASE WHEN $4 THEN now()+interval '15 minutes' ELSE now() END WHERE id=$1",&[&job_id,&retry,&shown,&repeated]).await?;
+        && waiting
+        && (!manual
+            || tx
+                .query_opt(
+                    "SELECT id FROM notifications WHERE dedupe_key=$1",
+                    &[&format!("cert.renew_failed:deploy:{job_id}")],
+                )
+                .await?
+                .is_some());
+    let shown = error.as_ref().map(|e| format!("{NOT_APPLIED}{e}"));
+    tx.execute("UPDATE certificate_jobs SET deploy_pending=$2,error=CASE WHEN $3::text IS NOT NULL THEN $3 WHEN starts_with(error,$5) THEN NULL ELSE error END,cancel_requested=CASE WHEN $3::text IS NULL THEN false ELSE cancel_requested END,updated_at=CASE WHEN $4 THEN now()+interval '15 minutes' ELSE now() END WHERE id=$1",&[&job_id,&retry,&shown,&repeated,&NOT_APPLIED]).await?;
     tx.execute(
         "UPDATE certificates SET last_error=$2 WHERE id=$1",
         &[&certificate_id, &shown],
     )
     .await?;
+    if manual && error.is_none() {
+        tx.execute("UPDATE certificate_jobs SET state='succeeded',error=NULL,payload_enc='' WHERE id=$1", &[&job_id]).await?;
+        // The person who replaced it has the answer of the save. Others hear of the success only
+        // after a failure, and only if nginx really took it.
+        if !waiting || !applied.used {
+            return Ok(());
+        }
+    }
     let renew = row.get::<_, String>(1) == "renew";
     let kind = match (renew, error.is_some()) {
         (true, true) => "cert.renew_failed",
@@ -1081,12 +1156,12 @@ async fn retry_deployment(
         (true, false) => "cert.renewed",
         (false, false) => "cert.issued",
     };
-    let title = if retry {
-        "인증서를 발급했지만 nginx 적용에 실패했습니다. 다시 적용합니다."
+    let title = if manual {
+        replaced_title(error.is_none())
     } else if error.is_some() {
-        "인증서를 발급했지만 nginx 적용에 실패했습니다."
+        apply_failed_title(renew, retry)
     } else {
-        "인증서 발급이 완료되었습니다."
+        result_title(renew, true, false)
     };
     let severity = if error.is_some() {
         "warning"
@@ -1094,7 +1169,7 @@ async fn retry_deployment(
         "success"
     };
     let mut data: Value = data.get(0);
-    if let Some(e) = &error {
+    if let Some(e) = error {
         data["error"] = json!(e);
     }
     let names = data["domains"]
@@ -1104,25 +1179,39 @@ async fn retry_deployment(
         .filter_map(Value::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    let body = if let Some(error) = &error {
-        format!(
-            "{names} — {}",
-            error
-                .lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(120)
-                .collect::<String>()
-        )
+    let body = if let Some(error) = error {
+        format!("{names} — {}", notice_reason(error))
     } else {
         names
     };
     let key = format!("{kind}:deploy:{job_id}");
     tx.execute("INSERT INTO notifications(id,type,severity,title,body,link,data,dedupe_key) VALUES($1,$2,$3::text::notification_severity,$4,$5,$6,$7,$8) ON CONFLICT(dedupe_key) DO NOTHING",&[&uuid::Uuid::new_v4().to_string(),&kind,&severity,&title,&body,&format!("/certificates/{certificate_id}"),&data,&key]).await?;
-    tx.commit().await?;
     Ok(())
 }
+/// nginx took the saved configuration, and with it every certificate that a live server uses. The
+/// deployments it refused before do not wait for their 15 minutes: the worker asks once more and
+/// closes them. `at_once`: now, else after the 30 seconds of a first failure. Never later than set.
+///
+/// Locks jobs only, after the apply has ended, so nobody who holds a certificate waits for it. A
+/// running `settle` or replacement can hold one of the jobs: that one is at work and keeps its time,
+/// the others become due. The time limit is for a lock on the whole table. A row without an error
+/// belongs to a running request; one that a request has just written with the error of the file before
+/// is taken twice, which does no harm. Times beyond the longest wait come from a clock that was set
+/// back; `run_loop` judges them.
+pub(crate) async fn retry_refused(state: &AppState, at_once: bool) -> anyhow::Result<u64> {
+    let mut client = state.db.get().await?;
+    let tx = client.transaction().await?;
+    tx.batch_execute("SET LOCAL lock_timeout='1s'").await?;
+    let due = tx.execute("UPDATE certificate_jobs SET updated_at=LEAST(updated_at,CASE WHEN $1 THEN now()-interval '1 minute' ELSE now() END) WHERE id IN (SELECT id FROM certificate_jobs WHERE state='cleanup' AND deploy_pending AND error IS NOT NULL AND updated_at<=now()+interval '15 minutes 30 seconds' FOR UPDATE SKIP LOCKED)", &[&at_once]).await?;
+    tx.commit().await?;
+    if due > 0 {
+        state.runtime.certificate_jobs.wake.notify_one();
+    }
+    Ok(due)
+}
+/// Keeps a longer wait that is already set, but none beyond the 15 minutes `run_loop` believes: a
+/// time further ahead would be taken again at once, without a pause.
+const TRY_LATER: &str = "UPDATE certificate_jobs SET updated_at=LEAST(GREATEST(updated_at,now()),now()+interval '15 minutes') WHERE id=$1";
 const REPLACE_INTENT: &str = "UPDATE certificate_jobs SET cf_records=(SELECT jsonb_agg(CASE WHEN item->>'owner'=$2 THEN $3::jsonb ELSE item END) FROM jsonb_array_elements(cf_records) item) WHERE id=$1";
 /// `token` is the job's Cloudflare token, or `None` when the sealed snapshot cannot be opened.
 async fn cleanup(
@@ -1225,11 +1314,7 @@ async fn cleanup(
     }
     if !failures.is_empty() {
         let db = state.db.get().await?;
-        db.execute(
-            "UPDATE certificate_jobs SET updated_at=GREATEST(updated_at,now()) WHERE id=$1",
-            &[&job_id],
-        )
-        .await?;
+        db.execute(TRY_LATER, &[&job_id]).await?;
         db.execute(
             "UPDATE certificates SET last_error=$2 WHERE id=$1",
             &[
@@ -1244,6 +1329,14 @@ async fn cleanup(
     // only reference for removing them by hand. The sealed snapshot (token, account key) goes.
     let mut db = state.db.get().await?;
     let tx = db.transaction().await?;
+    // Certificate before job, like every other path: a stop or a deletion at this moment waits
+    // instead of ending in a deadlock. The certificate may already be deleted. Not `FOR UPDATE`: a
+    // rollback keeps this table locked and writes servers that refer to the certificate.
+    tx.query_opt(
+        "SELECT id FROM certificates WHERE id=$1 FOR NO KEY UPDATE",
+        &[&certificate_id],
+    )
+    .await?;
     let done = tx.query_opt("UPDATE certificate_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN error IS NOT NULL THEN 'failed' ELSE 'succeeded' END,payload_enc='',http_tokens='[]',updated_at=now() WHERE id=$1 AND state='cleanup' AND NOT deploy_pending AND http_tokens='[]'::jsonb AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(cf_records) item WHERE item->>'abandoned_at' IS NULL) RETURNING error,cf_records",&[&job_id]).await?;
     if let Some(done) = done {
         let error: Option<String> = done.get(0);
@@ -1296,7 +1389,7 @@ async fn announce_abandoned(
 ) -> anyhow::Result<String> {
     let (records, details) = abandoned_details(left);
     let message = format!(
-        "Cloudflare TXT 레코드를 지우지 못해 정리를 멈췄습니다. 레코드가 Cloudflare 에 남아 있을 수 있으니 직접 지우세요: {records}"
+        "{TXT_LEFT} 레코드가 Cloudflare 에 남아 있을 수 있으니 직접 지우세요: {records}"
     );
     let reasons: Vec<_> = left.iter().filter_map(|record| record.last_error.as_deref()).map(single_line).collect();
     let log_message = if reasons.is_empty() {
@@ -1350,12 +1443,9 @@ async fn cleanup_attempt(
 ) -> anyhow::Result<()> {
     if let Err(error) = cleanup(state, job_id, certificate_id, token).await {
         let db = state.db.get().await?;
-        db.execute(
-            "UPDATE certificate_jobs SET updated_at=GREATEST(updated_at,now()) WHERE id=$1",
-            &[&job_id],
-        )
-        .await?;
-        db.execute("UPDATE certificates SET last_error=$2 WHERE id=$1 AND EXISTS(SELECT 1 FROM certificate_jobs WHERE id=$3 AND state='cleanup')",&[&certificate_id,&format!("{CLEANUP_RETRY}{error}"),&job_id]).await?;
+        db.execute(TRY_LATER, &[&job_id]).await?;
+        // The job of an uploaded certificate issued nothing; its own reason stays.
+        db.execute("UPDATE certificates SET last_error=$2 WHERE id=$1 AND source IS DISTINCT FROM 'manual' AND EXISTS(SELECT 1 FROM certificate_jobs WHERE id=$3 AND state='cleanup')",&[&certificate_id,&format!("{CLEANUP_RETRY}{error}"),&job_id]).await?;
     }
     Ok(())
 }
@@ -1429,7 +1519,7 @@ async fn record_renewal_error(
 ) -> anyhow::Result<bool> {
     use sha2::Digest as _;
     let error = single_line(error);
-    let message = "인증서 자동 갱신을 시작하지 못했습니다.";
+    let message = RENEWAL_NOT_STARTED_TITLE;
     let mut db = state.db.get().await?;
     let tx = db.transaction().await?;
     let due = tx
@@ -1445,7 +1535,7 @@ async fn record_renewal_error(
             expires.map(|e| e.to_rfc3339()).unwrap_or_default(),
             hex::encode(&sha2::Sha256::digest(error.as_bytes())[..8])
         );
-        let body = format!("{names} — {}", error.chars().take(120).collect::<String>());
+        let body = format!("{names} — {}", notice_reason(&error));
         tx.execute("INSERT INTO notifications(id,type,severity,title,body,link,data,dedupe_key) VALUES($1,'cert.renew_failed','warning',$2,$3,$4,$5,$6) ON CONFLICT(dedupe_key) DO NOTHING",&[&uuid::Uuid::new_v4().to_string(),&message,&body,&format!("/certificates/{id}"),&data,&key]).await?;
     }
     tx.commit().await?;
@@ -1455,6 +1545,25 @@ async fn record_renewal_error(
 #[cfg(test)]
 mod retry_tests {
     use super::*;
+    #[test]
+    fn a_notification_marks_a_reason_that_goes_on() {
+        let long = "가".repeat(121);
+        assert_eq!(notice_reason(&long), format!("{}…", "가".repeat(120)));
+        assert_eq!(notice_reason(&long[..360]), "가".repeat(120));
+        assert_eq!(notice_reason("짧은 이유입니다."), "짧은 이유입니다.");
+        let output = "서버 blog.example.com의 대상 이름 blog-app의 주소를 찾지 못했습니다. 대상이 켜져 있는지 확인하세요.";
+        assert_eq!(notice_reason(&format!("{NOT_APPLIED}{output}")), format!("{NOT_APPLIED}{output}"));
+        // Only the first line is shown: a second one is cut as well, an empty rest is not.
+        assert_eq!(notice_reason("nginx: [emerg] a\r\nnginx: b"), "nginx: [emerg] a…");
+        assert_eq!(notice_reason("nginx: [emerg] a\n \n"), "nginx: [emerg] a");
+        assert_eq!(notice_reason(""), "");
+        let hint = "인증기관이 이 도메인의 DNS 레코드를 찾지 못했습니다.";
+        let start = "ACME 주문 상태가 유효하지 않습니다: Invalid. 인증기관이 알려 준 이유 — a.test: dns — NXDOMAIN";
+        assert_eq!(notice_reason(&format!("{start} {hint}")), format!("{hint} {start}"));
+        assert_eq!(notice_reason(&format!("a.test: dns — NX {hint}; b.test: dns — NX {hint}")), format!("{hint} a.test: dns — NX; b.test: dns — NX"));
+        let long = notice_reason(&format!("{start} {} {hint}", "looking up A for a.test ".repeat(9).trim_end()));
+        assert!(long.starts_with(&format!("{hint} ACME ")) && long.ends_with('…') && long.chars().count() == 121);
+    }
     #[test]
     fn retry_classification_keeps_deterministic_errors_fatal() {
         let actor = serde_json::from_value::<Actor>(json!("not-an-actor")).unwrap_err();
@@ -1474,8 +1583,316 @@ mod retry_tests {
 }
 
 #[cfg(test)]
+#[path = "../../tests/auth_support/mod.rs"]
+mod fixtures;
+
+#[cfg(test)]
+mod renewal_notice_tests {
+    use super::*;
+    use crate::certificates::service;
+
+    // The queue itself has only short refusals today, so the long reason is handed over directly.
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn a_renewal_that_could_not_start_announces_the_start_of_its_reason() {
+        let t = fixtures::test_db().await;
+        let input = service::parse_input(&json!({"domains":["example.com"],"email":"admin@example.com"})).unwrap();
+        let actor = Actor { via: None, id: None, label: Some("test".into()), ip: None };
+        let id = service::create(&t.state, &input, &actor).await.unwrap();
+        t.client.execute("UPDATE certificate_jobs SET state='succeeded',payload_enc='' WHERE certificate_id=$1", &[&id]).await.unwrap();
+        t.client.execute("UPDATE certificates SET status='issued',expires_at=now()+interval '10 days',last_attempt_at=NULL WHERE id=$1", &[&id]).await.unwrap();
+        let reason = "가".repeat(121);
+        assert!(record_renewal_error(&t.state, &id, "example.com", None, &reason).await.unwrap());
+        let row = t.client.query_one("SELECT body,data->>'error' FROM notifications WHERE type='cert.renew_failed'", &[]).await.unwrap();
+        assert_eq!(row.get::<_, String>(0), format!("example.com — {}…", "가".repeat(120)));
+        assert_eq!(row.get::<_, String>(1), reason, "the record keeps all of it");
+    }
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+    use crate::certificates::{service, store};
+
+    fn person() -> Actor {
+        Actor { via: None, id: None, label: Some("test".into()), ip: None }
+    }
+    async fn upload(t: &fixtures::TestDb) -> String {
+        let pair = rcgen::generate_simple_self_signed(vec!["example.test".into()]).unwrap();
+        let input = service::CertificatePemInput { cert_pem: pair.cert.pem(), key_pem: pair.signing_key.serialize_pem() };
+        service::import(&t.state, &input, &person()).await.unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn a_late_answer_changes_nothing_after_a_second_replacement() {
+        let mut t = fixtures::test_db().await;
+        let id = upload(&t).await;
+        let tx = t.client.transaction().await.unwrap();
+        let cert = store::get(&tx, &id, true).await.unwrap();
+        let first = store::open_deployment(&tx, &t.state, &cert, &cert.names(), &person(), None).await.unwrap();
+        assert_eq!(store::close_deployment(&tx, &id).await.unwrap(), None);
+        let second = store::open_deployment(&tx, &t.state, &cert, &cert.names(), &person(), None).await.unwrap();
+        for applied in [Applied { error: Some("late".into()), used: false }, Applied { error: None, used: true }] {
+            settle(&tx, &first, &id, &applied).await.unwrap();
+        }
+        let states = tx.query("SELECT id,state,deploy_pending,error FROM certificate_jobs WHERE certificate_id=$1 ORDER BY deploy_pending", &[&id]).await.unwrap();
+        let states = states.iter().map(|row| (row.get::<_, String>(0), row.get::<_, String>(1), row.get::<_, bool>(2), row.get::<_, Option<String>>(3))).collect::<Vec<_>>();
+        assert_eq!(states, [(first, "cancelled".to_owned(), false, None::<String>), (second, "cleanup".to_owned(), true, None)]);
+        assert_eq!(store::get(&tx, &id, false).await.unwrap().last_error, None);
+        assert_eq!(tx.query_one("SELECT count(*) FROM notifications", &[]).await.unwrap().get::<_, i64>(0), 0);
+    }
+
+    /// A rollback holds the table of the certificates and then writes servers, whose foreign key
+    /// needs the row of the certificate. Whoever waits for the table must not keep that row.
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn whoever_waits_for_a_rollback_lets_its_servers_refer_to_the_certificate() {
+        for (who, waits_at) in [
+            ("settle", "UPDATE certificates SET last_error"),
+            ("replace", "UPDATE certificates SET domains"),
+            ("cancel", "UPDATE certificates SET status"),
+            ("stop of a TXT order", "UPDATE certificates SET status"),
+            ("remove", "LOCK TABLE certificates"),
+        ] {
+            let t = fixtures::test_db().await;
+            let id = upload(&t).await;
+            let job = {
+                let mut db = t.state.db.get().await.unwrap();
+                let tx = db.transaction().await.unwrap();
+                let cert = store::get(&*tx, &id, false).await.unwrap();
+                let job = store::open_deployment(&*tx, &t.state, &cert, &cert.names(), &person(), None).await.unwrap();
+                tx.commit().await.unwrap();
+                job
+            };
+            if who == "stop of a TXT order" {
+                // No job: the order waits for its TXT record.
+                t.client.batch_execute(r#"UPDATE certificate_jobs SET state='succeeded',deploy_pending=false;
+                    UPDATE certificates SET source='acme',challenge_type='dns-01',dns_order='{"jobId":"begin","records":[]}'"#).await.unwrap();
+            }
+            let mut connection = t.state.db.get().await.unwrap();
+            let rollback = connection.transaction().await.unwrap();
+            rollback.batch_execute("LOCK TABLE certificates IN SHARE MODE").await.unwrap();
+            let pid: i32 = rollback.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+            let (state, certificate) = (t.state.clone(), id.clone());
+            let task = tokio::spawn(async move {
+                match who {
+                    "settle" => {
+                        let mut db = state.db.get().await.unwrap();
+                        let tx = db.transaction().await.unwrap();
+                        settle(&tx, &job, &certificate, &Applied { error: Some("refused".into()), used: false }).await.unwrap();
+                        tx.commit().await.unwrap();
+                    }
+                    "replace" => {
+                        let pair = rcgen::generate_simple_self_signed(vec!["example.test".into()]).unwrap();
+                        let input = service::CertificatePemInput { cert_pem: pair.cert.pem(), key_pem: pair.signing_key.serialize_pem() };
+                        service::replace(&state, &certificate, &input, &person()).await.unwrap();
+                    }
+                    "cancel" => service::cancel(&state, &certificate, &person()).await.unwrap(),
+                    "stop of a TXT order" => {
+                        let target = service::stop_target("order", "job:begin");
+                        service::stop_observed(&state, &certificate, &person(), &target).await.unwrap();
+                    }
+                    _ => {
+                        let error = service::remove(&state, &certificate, &person()).await.unwrap_err();
+                        assert_eq!(error.message, "서버에 연결된 인증서는 삭제할 수 없습니다.");
+                    }
+                }
+            });
+            assert!(waits_behind(&t, pid, waits_at).await, "{who} waits for the table");
+            // The lock of the foreign key. NOWAIT: a deadlock could also end the other side.
+            rollback.query_one("SELECT id FROM certificates WHERE id=$1 FOR KEY SHARE NOWAIT", &[&id]).await
+                .unwrap_or_else(|error| panic!("{who} keeps the certificate: {error}"));
+            rollback.execute("INSERT INTO nginx_servers(id,server_name,certificate_id) VALUES('s','example.test',$1)", &[&id]).await.unwrap();
+            rollback.commit().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(30), task).await.expect(who).expect(who);
+        }
+    }
+
+    /// Whether a statement with this text comes to wait for the connection `pid`.
+    async fn waits_behind(t: &fixtures::TestDb, pid: i32, statement: &str) -> bool {
+        for _ in 0..500 {
+            let waiting: bool = t.client.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND strpos(query,$2)>0)", &[&pid, &statement]).await.unwrap().get(0);
+            if waiting {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    /// The worker leaves the row of a save to its request for 6 minutes. A save that had to wait for a
+    /// running apply first still has all of them.
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn a_save_that_waited_for_an_apply_keeps_its_six_minutes() {
+        let t = fixtures::test_db().await;
+        let id = upload(&t).await;
+        // The answer of the deployment moves the time again, so it is kept as the row is written.
+        // `now()` is the begin of the transaction that waited.
+        t.client.batch_execute("CREATE TABLE opened(ahead float8);
+            CREATE FUNCTION keep_opened() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO opened VALUES(extract(epoch FROM NEW.updated_at-now())); RETURN NULL; END $$;
+            CREATE TRIGGER keep_opened AFTER INSERT ON certificate_jobs FOR EACH ROW EXECUTE FUNCTION keep_opened()").await.unwrap();
+        let mut connection = t.state.db.get().await.unwrap();
+        let apply = connection.transaction().await.unwrap();
+        apply.batch_execute("LOCK TABLE certificates IN SHARE MODE").await.unwrap();
+        let pid: i32 = apply.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        let state = t.state.clone();
+        let save = tokio::spawn(async move {
+            let pair = rcgen::generate_simple_self_signed(vec!["example.test".into()]).unwrap();
+            let input = service::CertificatePemInput { cert_pem: pair.cert.pem(), key_pem: pair.signing_key.serialize_pem() };
+            service::replace(&state, &id, &input, &person()).await.unwrap();
+        });
+        assert!(waits_behind(&t, pid, "UPDATE certificates SET domains").await, "the save waits for the table");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        apply.commit().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(30), save).await.expect("the save ends").unwrap();
+        let ahead: f64 = t.client.query_one("SELECT ahead FROM opened", &[]).await.unwrap().get(0);
+        assert!(ahead >= 6.0 * 60.0 + 2.0 && ahead < 7.0 * 60.0, "{ahead}");
+    }
+
+    /// Seconds from now until `updated_at`, by the id of the job.
+    async fn times(t: &fixtures::TestDb) -> std::collections::BTreeMap<String, f64> {
+        t.client.query("SELECT id,extract(epoch FROM updated_at-now())::float8 FROM certificate_jobs", &[]).await.unwrap()
+            .into_iter().map(|row| (row.get(0), row.get(1))).collect()
+    }
+    /// One job per case: id, state, deploy_pending, error, minutes until `updated_at`.
+    async fn waiting_jobs(t: &fixtures::TestDb) {
+        for (id, state, pending, error, minutes) in [
+            ("refused-again", "cleanup", true, Some("refused"), 15.0),
+            ("refused-once", "cleanup", true, Some("refused"), 0.0),
+            ("due", "cleanup", true, Some("refused"), -5.0),
+            ("running", "cleanup", true, None, 6.0),
+            ("clock-set-back", "cleanup", true, Some("refused"), 18.0),
+            ("cleanup-only", "cleanup", false, Some("cloudflare"), 15.0),
+            ("closed", "failed", false, Some("refused"), 15.0),
+        ] {
+            t.client.execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,deploy_pending,payload_enc,actor,error,updated_at) VALUES($1,$1,'http','renew',$2,$3,'','{}',$4,now()+$5::float8*interval '1 minute')", &[&id, &state, &pending, &error, &minutes]).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn an_apply_makes_a_refused_deployment_due_and_leaves_the_others() {
+        let t = fixtures::test_db().await;
+        waiting_jobs(&t).await;
+        assert_eq!(retry_refused(&t.state, true).await.unwrap(), 3);
+        let times = times(&t).await;
+        // The worker takes what is older than 30 seconds.
+        for id in ["refused-again", "refused-once"] {
+            assert!(times[id] < -30.0 && times[id] > -120.0, "{id}: {times:?}");
+        }
+        for (id, minutes) in [("due", -5.0), ("running", 6.0), ("clock-set-back", 18.0), ("cleanup-only", 15.0), ("closed", 15.0)] {
+            assert!((times[id] - minutes * 60.0).abs() < 60.0 && (id != "due" || times[id] < -299.0), "{id}: {times:?}");
+        }
+        // The worker need not reach the end of its idle wait.
+        tokio::time::timeout(Duration::from_secs(1), t.state.runtime.certificate_jobs.wake.notified()).await.expect("the worker is woken");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn a_start_tries_a_refused_deployment_after_the_pause_of_a_first_failure() {
+        let t = fixtures::test_db().await;
+        waiting_jobs(&t).await;
+        // This one is due already and would be taken while the test looks.
+        t.client.execute("DELETE FROM certificate_jobs WHERE id='due'", &[]).await.unwrap();
+        let worker = start(t.state.clone()).await.unwrap();
+        let times = times(&t).await;
+        worker.shutdown().await.unwrap();
+        for id in ["refused-again", "refused-once"] {
+            assert!(times[id] <= 0.0 && times[id] > -25.0, "{id}: {times:?}");
+        }
+        assert!(times["running"] > 5.0 * 60.0 && times["clock-set-back"] > 17.0 * 60.0, "{times:?}");
+    }
+
+    /// Someone who settles or replaces keeps the job for a moment. The apply has its answer, and the
+    /// other certificate that waits does not wait for that one.
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn a_locked_deployment_does_not_hold_the_apply() {
+        let mut t = fixtures::test_db().await;
+        waiting_jobs(&t).await;
+        t.client.execute("UPDATE certificate_jobs SET updated_at=now()+interval '14 minutes' WHERE id='refused-once'", &[]).await.unwrap();
+        let held = t.client.transaction().await.unwrap();
+        held.query_one("SELECT id FROM certificate_jobs WHERE id='refused-again' FOR UPDATE", &[]).await.unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(10), retry_refused(&t.state, true)).await.expect("no wait for the job");
+        // `refused-once` and `due`.
+        assert_eq!(result.unwrap(), 2);
+        held.rollback().await.unwrap();
+        let times = times(&t).await;
+        assert!(times["refused-again"] > 14.0 * 60.0, "{times:?}");
+        assert!(times["refused-once"] < -30.0 && times["refused-once"] > -120.0, "{times:?}");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+    async fn an_uploaded_certificate_never_starts_an_order() {
+        let mut t = fixtures::test_db().await;
+        let id = upload(&t).await;
+        let tx = t.client.transaction().await.unwrap();
+        let cert = store::get(&tx, &id, true).await.unwrap();
+        let error = service::queue_locked(&tx, &t.state, &cert, &person(), "renew", Default::default()).await.unwrap_err();
+        assert_eq!(error.message, "현재 상태에서는 발급을 시작할 수 없습니다.");
+    }
+}
+
+// Titles of the certificate notices. The render test of the mails (`notifications/mail.rs`) draws these.
+pub(crate) const DNS_AWAITING_TITLE: &str = "DNS TXT 레코드를 등록한 뒤 검증을 제출하세요.";
+pub(crate) const RENEWAL_NOT_STARTED_TITLE: &str = "인증서 자동 갱신을 시작하지 못했습니다.";
+/// Issued or renewed, but nginx refused it; a cancelled job is not applied again. The page of the
+/// certificate has the same sentences (`afterIssueTitles`, `certificate-vm.ts`).
+pub(crate) fn apply_failed_title(renew: bool, retry: bool) -> &'static str {
+    match (renew, retry) {
+        (true, true) => "인증서를 갱신했지만 nginx 적용에 실패했습니다. 다시 적용합니다.",
+        (true, false) => "인증서를 갱신했지만 nginx 적용에 실패했습니다.",
+        (false, true) => "인증서를 발급했지만 nginx 적용에 실패했습니다. 다시 적용합니다.",
+        (false, false) => "인증서를 발급했지만 nginx 적용에 실패했습니다.",
+    }
+}
+/// An uploaded certificate that was replaced. Its deployment is never cancelled, so a failure is
+/// always tried again.
+fn replaced_title(applied: bool) -> &'static str {
+    if applied {
+        "교체한 인증서를 nginx에 적용했습니다."
+    } else {
+        "교체한 인증서를 nginx에 적용하지 못했습니다. 다시 적용합니다."
+    }
+}
+/// The title of the notice at the end of an issue or a renewal. A cancelled one sends no notice.
+/// `ended`: the certificate had expired when the renewal failed, so nothing goes on being used.
+pub(crate) fn result_title(renew: bool, issued: bool, ended: bool) -> &'static str {
+    match (renew, issued) {
+        (true, true) => "인증서 갱신이 완료되었습니다.",
+        (false, true) => "인증서 발급이 완료되었습니다.",
+        (true, false) if ended => "인증서 갱신에 실패했습니다. 인증서가 만료됐습니다.",
+        (true, false) => "인증서 갱신에 실패했습니다. 지금 인증서는 그대로 쓰입니다.",
+        (false, false) => "인증서 발급에 실패했습니다.",
+    }
+}
+
+#[cfg(test)]
 mod issuance_feedback_tests {
     use super::*;
+
+    #[test]
+    fn the_notice_names_the_issue_or_the_renewal() {
+        // Only a failed renewal speaks of the certificate in use, so only it changes after the end.
+        for ended in [false, true] {
+            assert_eq!(result_title(false, false, ended), "인증서 발급에 실패했습니다.");
+            assert_eq!(result_title(false, true, ended), "인증서 발급이 완료되었습니다.");
+            assert_eq!(result_title(true, true, ended), "인증서 갱신이 완료되었습니다.");
+        }
+        assert_eq!(result_title(true, false, false), "인증서 갱신에 실패했습니다. 지금 인증서는 그대로 쓰입니다.");
+        assert_eq!(result_title(true, false, true), "인증서 갱신에 실패했습니다. 인증서가 만료됐습니다.");
+    }
+
+    #[test]
+    fn the_notice_of_a_refused_apply_names_the_issue_or_the_renewal() {
+        assert_eq!(apply_failed_title(false, true), "인증서를 발급했지만 nginx 적용에 실패했습니다. 다시 적용합니다.");
+        assert_eq!(apply_failed_title(false, false), "인증서를 발급했지만 nginx 적용에 실패했습니다.");
+        assert_eq!(apply_failed_title(true, true), "인증서를 갱신했지만 nginx 적용에 실패했습니다. 다시 적용합니다.");
+        assert_eq!(apply_failed_title(true, false), "인증서를 갱신했지만 nginx 적용에 실패했습니다.");
+    }
 
     #[test]
     fn failed_issue_entry_has_the_same_reason_and_keys() {

@@ -237,3 +237,40 @@ async fn provider_switch_from_awaiting_dns_allows_retry() {
     assert!(queued);
     server.abort();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn replacing_same_expiry_retires_old_material_but_identical_pem_keeps_generation() {
+    use chrono::{Datelike, Duration, Utc};
+    use nwui_api::notifications::queue::{dispatch_once, plan};
+    let db = auth_support::test_db().await;
+    let expiry = (Utc::now() + Duration::days(3)).date_naive();
+    let end = rcgen::date_time_ymd(expiry.year(), expiry.month() as u8, expiry.day() as u8);
+    let material = || {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(vec!["example.com".into()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(1999, 1, 1);
+        params.not_after = end;
+        service::CertificatePemInput {
+            cert_pem: params.self_signed(&key).unwrap().pem(),
+            key_pem: key.serialize_pem(),
+        }
+    };
+    let initial = material();
+    let id = service::import(&db.state, &initial, &actor()).await.unwrap();
+    let active = "SELECT id FROM notifications WHERE type='cert.replacement_due' AND dedupe_key IS NOT NULL";
+    let first: String = db.client.query_one(active,&[]).await.unwrap().get(0);
+    let expiry = store::get(&db.client, &id, false).await.unwrap().expires_at.unwrap();
+    db.client.execute("INSERT INTO mail_recipients(id,address,events) VALUES ('m','fixture@example.test','[\"cert.replacement_due\"]')",&[]).await.unwrap();
+    assert_eq!(plan(&db.state, Utc::now()).await.unwrap(),1);
+    service::replace(&db.state, &id, &initial, &actor()).await.unwrap();
+    assert_eq!(db.client.query_one(active,&[]).await.unwrap().get::<_,String>(0),first);
+    service::replace(&db.state, &id, &material(), &actor()).await.unwrap();
+    assert_ne!(db.client.query_one(active,&[]).await.unwrap().get::<_,String>(0),first);
+    let row = db.client.query_one("SELECT dedupe_key,delivery_planned_at IS NOT NULL FROM notifications WHERE id=$1",&[&first]).await.unwrap();
+    assert_eq!(row.get::<_,Option<String>>(0),None);
+    assert!(row.get::<_,bool>(1));
+    assert_eq!(dispatch_once(&db.state,Utc::now()).await.unwrap(),1);
+    assert_eq!(db.client.query_one("SELECT status FROM notification_deliveries WHERE notification_id=$1",&[&first]).await.unwrap().get::<_,String>(0),"cancelled");
+    assert_eq!(store::get(&db.client, &id, false).await.unwrap().expires_at,Some(expiry));
+}

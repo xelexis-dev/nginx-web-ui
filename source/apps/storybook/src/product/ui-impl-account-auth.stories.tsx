@@ -15,6 +15,7 @@ import AdminNotFound from "@/app/admin/not-found";
 import GlobalError from "@/app/global-error";
 import { ApiUnavailableScreen } from "@/components/api-unavailable-screen";
 import { RoleBadge } from "@/components/role-badge";
+import { StoryPathContext } from "./adapters/next-navigation";
 import { productFrame, productViewports } from "./frame";
 import accountStyles from "@/app/(app)/account/account-pages.module.css";
 import layout from "@/components/page-layout.module.css";
@@ -29,7 +30,7 @@ const token: TokenRowView = {
   status: "active",
   createdAt: "2026-10-01T00:00:00Z",
   lastUsedAt: "2026-10-02T00:00:00Z",
-  expiresAt: "2026-12-30T00:00:00Z",
+  expiresAt: "2030-01-01T00:00:00Z",
   revokedAt: null,
   revoked: false,
 };
@@ -47,6 +48,17 @@ type Kind =
   | "global"
   | "api"
   | "roles";
+// Frame address and last breadcrumb of the page each kind stands for; the rest is /account.
+const paths: Partial<Record<Kind, { path: string; label: string }>> = {
+  tokens: { path: "/account/tokens", label: "액세스 토큰" },
+  "token-new": { path: "/account/tokens/new", label: "새로 만들기" },
+  "token-new-off": { path: "/account/tokens/new", label: "새로 만들기" },
+  "token-detail": { path: "/account/tokens/preview-token", label: token.name },
+  enroll: { path: "/account/2fa", label: "2단계 인증" },
+  verify: { path: "/account/2fa", label: "2단계 인증" },
+  app404: { path: "/certificates/missing", label: "인증서" },
+  admin404: { path: "/admin/users/missing", label: "사용자" },
+};
 function AccountPreview({ kind, hasPassword = true }: { kind: Kind; hasPassword?: boolean }) {
   if (kind === "account")
     return (
@@ -76,8 +88,8 @@ function AccountPreview({ kind, hasPassword = true }: { kind: Kind; hasPassword?
     );
   if (kind === "tokens") return <AccountTokensView rows={[token]} />;
   if (kind === "root404") return <RootNotFound />;
-  if (kind === "app404") return <AppNotFound />;
-  if (kind === "admin404") return <AdminNotFound />;
+  if (kind === "app404") return <StoryPathContext.Provider value="/certificates/missing"><AppNotFound /></StoryPathContext.Provider>;
+  if (kind === "admin404") return <StoryPathContext.Provider value="/admin/users/missing"><AdminNotFound /></StoryPathContext.Provider>;
   if (kind === "global") {
     // Render the actual fallback body without nesting a second html/body in Storybook's document.
     const document = GlobalError({
@@ -90,7 +102,7 @@ function AccountPreview({ kind, hasPassword = true }: { kind: Kind; hasPassword?
   if (kind === "roles")
     return (
       <section className={layout.page}>
-        <PageHeader title="계정 등급" />
+        <PageHeader title="역할" />
         <div className={accountStyles.accountMeta}>
           {(["admin", "editor", "viewer"] as const).map((role) => (
             <RoleBadge key={role} role={role} />
@@ -112,7 +124,7 @@ function AccountPreview({ kind, hasPassword = true }: { kind: Kind; hasPassword?
           hasPassword={hasPassword}
           kind="user"
           twoFactorEnabled={kind !== "token-new-off"}
-          scopes={["config:read", "config:write", "nginx:reload"]}
+          scopes={["config:read", "config:write", "nginx:reload", "user:manage"]}
           action={{ id: "account.tokens.issue", args: [] }}
           basePath="/account/tokens"
         />
@@ -141,12 +153,7 @@ const meta = {
         <Story />
       ) : (
         productFrame(() => ({
-          path: context.args.kind.startsWith("token")
-            ? "/account/tokens"
-            : context.args.kind === "admin404"
-              ? "/admin/users"
-              : "/account",
-          label: "계정",
+          ...(paths[context.args.kind] ?? { path: "/account", label: "계정" }),
           role: "admin",
         }))(Story, context)
       ),
@@ -182,7 +189,7 @@ function tokenFailure(hasPassword: boolean, message: string, fieldError = false)
       try {
         await userEvent.type(name, "내 토큰");
         await userEvent.click(expiry);
-        within(canvas.getByRole("option", { name: "30일" })).getByRole("button").click();
+        await userEvent.click(canvas.getByRole("option", { name: "30일" }));
         await waitFor(() => expect(expiry).toHaveTextContent("30일"));
         await userEvent.click(scope);
         if (password) await userEvent.type(password, "fixture");

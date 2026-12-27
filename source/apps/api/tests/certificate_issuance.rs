@@ -410,15 +410,30 @@ async fn linked_issuance(
     let store=test_support::open_store_fixture(t.state.config.data_key_file.parent().unwrap()).unwrap();
     // No actor/history/audit baseline: publish while stopped, then start the witness and adopt.
     let payload=boot::prepare_payload(&t.state.config,&t.state.secrets,boot::PgSource::Pool(&t.state.db),&store,nwui_api::publisher::boot::BootMode::Conversion).await.unwrap();
-    boot::publish_live(&t.state.config,&store,&payload.id).await.unwrap();
+    boot::publish_live(&t.state.config,&store,&payload).await.unwrap();
     auth_support::nginx::witness(&mut t.state);
     test_support::adopt_current(&t.state,&store).await.unwrap();
     let (server,ca)=start_ca(&t,socket,base,false);
     t.client.execute("UPDATE certificates SET status='issuing' WHERE id=$1", &[&id]).await.unwrap();
     let current=t.state.config.certs_dir.join(&id).join("fullchain.pem");let previous_file=tmp.path().join("previous-cert.pem");
     std::fs::copy(&current,&previous_file).unwrap();
-    // Reject only the new material so the durable previous-payload restore can validate.
-    std::fs::write(&bin,format!("#!/bin/sh\n{version}if [ -f '{}' ] && {{ grep -qx persistent '{}' || ! cmp -s '{}' '{}'; }}; then echo 'injected apply failure' >&2; exit 1; fi\nif [ \"$1\" = -T ]; then printf '# configuration file %s:\\n' '{}'; fi\nexit 0\n",fault.display(),fault.display(),current.display(),previous_file.display(),t.state.config.nginx_main_conf.display())).unwrap();
+    // Let the precheck see the old material before arming the persistent fault.
+    std::fs::write(&bin, format!(
+        "#!/bin/sh\n{version}\
+         if [ -f '{fault}' ] && {{ ! cmp -s '{current}' '{previous}' || \
+             {{ grep -qx persistent '{fault}' && [ -f '{fault}.started' ]; }}; }}; then\n\
+             if grep -qx persistent '{fault}'; then : > '{fault}.started'; fi\n\
+             echo 'injected apply failure' >&2\n\
+             echo 'nginx: configuration file test failed' >&2\n\
+             exit 1\n\
+         fi\n\
+         if [ \"$1\" = -T ]; then printf '# configuration file %s:\\n' '{main}'; fi\n\
+         exit 0\n",
+        fault = fault.display(),
+        current = current.display(),
+        previous = previous_file.display(),
+        main = t.state.config.nginx_main_conf.display(),
+    )).unwrap();
     if fail_apply {
         std::fs::write(&fault, "fail").unwrap();
     }
@@ -472,6 +487,11 @@ async fn issued_leaf_apply_failure_is_pending_not_success_and_retries_without_an
         "issuance must not announce deployment success before apply succeeds"
     );
     assert_eq!(failures, 1);
+    // The notice shows the first line and marks that more follows; the data keeps both.
+    let notice = t.client.query_one("SELECT body,data->>'error',title FROM notifications WHERE type='cert.renew_failed'", &[]).await.unwrap();
+    assert_eq!(notice.get::<_, String>(2), "인증서를 갱신했지만 nginx 적용에 실패했습니다. 다시 적용합니다.");
+    assert_eq!(notice.get::<_, String>(0), "example.com — injected apply failure…");
+    assert!(notice.get::<_, String>(1).contains("configuration file test failed"));
     let state: String = t
         .client
         .query_one(
@@ -830,6 +850,192 @@ async fn cancelled_failed_deployment_does_not_promise_another_retry() {
     server.abort();
 }
 
+/// As it is today: a stop without the name of the job also ends the wait for the next try. The new certificate
+/// stays saved as issued and nginx keeps the old one.
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn a_stop_while_a_refused_deployment_waits_ends_its_retries() {
+    if !linked_child("a_stop_while_a_refused_deployment_waits_ends_its_retries").await {
+        return;
+    }
+    a_stop_ends_the_retries(false).await;
+}
+
+/// The same through 「갱신 중단」 on the page, which names the job it shows.
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn a_stop_through_the_target_of_a_refused_renewal_ends_its_retries() {
+    if !linked_child("a_stop_through_the_target_of_a_refused_renewal_ends_its_retries").await {
+        return;
+    }
+    a_stop_ends_the_retries(true).await;
+}
+
+async fn a_stop_ends_the_retries(through_the_page: bool) {
+    let (t, server, ca, tmp, id) = linked_issuance(true).await;
+    t.client
+        .execute(
+            "UPDATE certificate_jobs SET mode='renew' WHERE certificate_id=$1",
+            &[&id],
+        )
+        .await
+        .unwrap();
+    let job = || async {
+        let row = t
+            .client
+            .query_one(
+                "SELECT state,deploy_pending,cancel_requested FROM certificate_jobs WHERE certificate_id=$1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        (
+            row.get::<_, String>(0),
+            row.get::<_, bool>(1),
+            row.get::<_, bool>(2),
+        )
+    };
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        // Written with the refusal, in the same transaction.
+        while t
+            .client
+            .query_opt(
+                "SELECT 1 FROM notifications WHERE type='cert.renew_failed'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("nginx must refuse the new certificate");
+    // The next try comes 30 seconds later. Without the worker none can start before the stop.
+    worker.shutdown().await.unwrap();
+    assert_eq!(job().await, ("cleanup".to_owned(), true, false));
+
+    auth_support::insert_user(&t.client, auth_support::UserRow::default(), None).await;
+    let page = || async {
+        let editor = nwui_api::auth::principal::SessionPrincipal {
+            user_id: "u1".into(),
+            email: None,
+            name: None,
+            role: nwui_api::contracts::Role::Editor,
+            session_version: 3,
+            totp_enabled: false,
+            requires_2fa: false,
+            mfa_verified: true,
+            signed_in_at: None,
+            expires_at: i64::MAX,
+        };
+        nwui_api::certificates::views::view(
+            &t.state,
+            &editor.into(),
+            &format!("/certificates/{id}"),
+            &Default::default(),
+        )
+        .await
+        .unwrap()
+        .unwrap()["data"]
+            .clone()
+    };
+    let refused = page().await;
+    assert_eq!(refused["renewalPhase"], "retrying");
+    if through_the_page {
+        let claims = json!({"id":"u1","sv":3});
+        let name = nwui_api::auth::session::COOKIE_NAME_PLAIN;
+        let now = nwui_api::auth::principal::now_unix_ms() / 1000;
+        let session = nwui_api::auth::session::encode(
+            claims.as_object().unwrap(),
+            auth_support::SECRET,
+            name,
+            now,
+            3600,
+        )
+        .unwrap();
+        let request = axum::http::Request::builder()
+            .method("POST")
+            .uri(format!("/api/certificates/{id}/cancel"))
+            .header("host", "admin.example.test")
+            .header("origin", "http://admin.example.test")
+            .header("cookie", format!("{name}={session}"))
+            .header(
+                "x-certificate-stop-target",
+                refused["stopTarget"].as_str().unwrap(),
+            )
+            .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                1234,
+            ))))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let answer = tower::ServiceExt::oneshot(nwui_api::server::router(t.state.clone()), request)
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+    } else {
+        service::cancel(&t.state, &id, &actor()).await.unwrap();
+    }
+    assert_eq!(job().await, ("cleanup".to_owned(), true, true));
+    // nginx would take it now.
+    std::fs::remove_file(tmp.path().join("apply-fault")).unwrap();
+    t.client.execute("UPDATE certificate_jobs SET updated_at=now()-interval '1 minute' WHERE certificate_id=$1",&[&id]).await.unwrap();
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    assert_eq!(terminal(&t, &id).await, "cancelled");
+    worker.shutdown().await.unwrap();
+    assert_eq!(job().await, ("cancelled".to_owned(), false, true));
+
+    let applies: i64 = t
+        .client
+        .query_one(
+            "SELECT count(*) FROM audit_logs WHERE action='nginx:apply'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(applies, 1, "no further try after the stop");
+    assert_eq!(ca.lock().await.orders, 1);
+    let cert = store::get(&t.client, &id, false).await.unwrap();
+    assert_eq!(cert.status, "issued");
+    assert!(
+        cert.last_error
+            .is_some_and(|error| error.starts_with("인증서 적용 대기: "))
+    );
+    let live =
+        std::fs::read_to_string(t.state.config.certs_dir.join(&id).join("fullchain.pem")).unwrap();
+    let previous = std::fs::read_to_string(tmp.path().join("previous-cert.pem")).unwrap();
+    assert_eq!(live, previous);
+    assert_ne!(cert.cert_pem.as_deref(), Some(previous.as_str()));
+    let renewed = t
+        .client
+        .query_opt("SELECT 1 FROM notifications WHERE type='cert.renewed'", &[])
+        .await
+        .unwrap();
+    assert!(renewed.is_none());
+    let stops: i64 = t
+        .client
+        .query_one(
+            "SELECT count(*) FROM audit_logs WHERE action='cert:cancel'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stops, 1);
+    // Nothing holds back 「지금 갱신」 any more, and the page still says why nginx has the old one.
+    let ended = page().await;
+    for field in ["renewalPhase", "stopTarget", "dnsOrder"] {
+        assert!(ended[field].is_null(), "{field}");
+    }
+    assert_eq!(ended["afterIssue"], "not-applied");
+    assert_eq!(ended["afterIssueMode"], "renew");
+    server.abort();
+}
+
 #[tokio::test]
 #[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
 async fn shutdown_stops_finish_retries_after_a_final_attempt() {
@@ -978,6 +1184,15 @@ async fn invalid_authorization_appends_redacted_captured_ca_view() {
     let detail = nwui_api::certificates::views::detail(&t.state, &id).await.unwrap();
     let error = detail["lastError"].as_str().unwrap();
     assert!(error.contains("Timeout during connect"));
+    // The notice begins with our own hint, shows 120 characters and marks that more follows; the data keeps
+    // the reason as the certificate's page shows it.
+    let hint = "인증기관이 이 서버의 80 포트에 연결하지 못했습니다. 해외에서도 80 포트로 접속되는지 확인하세요.";
+    let (said, rest) = error.split_once(&format!(" {hint}")).unwrap();
+    let told = format!("{hint} {said}{rest}");
+    let notice = t.client.query_one("SELECT body,data->>'error' FROM notifications WHERE type='cert.failed'", &[]).await.unwrap();
+    assert!(error.chars().count() > 120, "{error}");
+    assert_eq!(notice.get::<_, String>(0), format!("example.com — {}…", told.chars().take(120).collect::<String>()));
+    assert_eq!(notice.get::<_, String>(1), error);
     let log = detail["issueLog"].as_array().unwrap();
     let last = log.last().unwrap();
     assert!(last["msg"].as_str().unwrap().contains("인증기관이 접속한 곳"));

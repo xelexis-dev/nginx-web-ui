@@ -9,14 +9,14 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 
-function Policy({ disabled = false }: { disabled?: boolean }) {
+function Issuer({ disabled = false }: { disabled?: boolean }) {
   const [value, setValue] = useState(false);
   return (
     <SegmentedControl
-      label="관리자 계정 2FA 강제"
+      label="발급 대상"
       options={[
-        { value: false, label: "해제" },
-        { value: true, label: "강제" },
+        { value: false, label: "운영 (Let's Encrypt)" },
+        { value: true, label: "스테이징 (테스트)" },
       ]}
       value={value}
       onChange={setValue}
@@ -25,15 +25,15 @@ function Policy({ disabled = false }: { disabled?: boolean }) {
   );
 }
 
-function Theme() {
-  const [value, setValue] = useState<"system" | "light" | "dark">("system");
+function ServerGzip() {
+  const [value, setValue] = useState<"legacy" | "off" | "on">("legacy");
   return (
     <SegmentedControl
-      label="테마"
+      label="서버 기본 gzip"
       options={[
-        { value: "system", label: "시스템" },
-        { value: "light", label: "라이트" },
-        { value: "dark", label: "다크" },
+        { value: "legacy", label: "고급 설정 사용" },
+        { value: "off", label: "끄기" },
+        { value: "on", label: "켜기" },
       ]}
       value={value}
       onChange={setValue}
@@ -59,7 +59,7 @@ const meta = {
       subtitle: "몇 개 중 하나를 고르는 버튼 묶음",
       description: {
         component: [
-          '이름 있는 묶음(`role="group"`) 안의 버튼들이고, 고른 것이 눌린 상태(`aria-pressed`)다. 폼 안의 설정값(「해제 / 강제」, 「시스템 / 라이트 / 다크」)에 쓴다.',
+          '이름 있는 묶음(`role="group"`) 안의 버튼들이고, 고른 것이 눌린 상태(`aria-pressed`)다. 폼 안의 설정값(「HTTP-01 (자동) / DNS-01 (TXT)」, 「고급 설정 사용 / 끄기 / 켜기」)에 쓴다.',
           "",
           "- 개수가 붙은 상태 거르기는 `FilterChips`, 따로 문구가 없는 켜기/끄기는 `Switch`.",
           "- 문구는 쓰는 쪽이 정한다. 제어형이라 부모가 `value`를 가진다(폼에 실으려면 숨은 입력으로).",
@@ -83,44 +83,44 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** 켜기/끄기에 제 문구가 있는 설정(관리자 2FA 강제). 누르면 고른 것이 바뀐다. */
+/** 두 값 중 하나를 고르는 설정(인증서의 발급 대상). 누르면 고른 것이 바뀐다. */
 export const TwoOptions: Story = {
   name: "두 값",
-  render: () => <Policy />,
+  render: () => <Issuer />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole("group", { name: "관리자 계정 2FA 강제" }),
+      canvas.getByRole("group", { name: "발급 대상" }),
     ).toBeInTheDocument();
-    await expect(canvas.getByRole("button", { name: "해제" })).toHaveAttribute(
+    await expect(canvas.getByRole("button", { name: "운영 (Let's Encrypt)" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "강제" }));
-    await expect(canvas.getByRole("button", { name: "강제" })).toHaveAttribute(
+    await userEvent.click(canvas.getByRole("button", { name: "스테이징 (테스트)" }));
+    await expect(canvas.getByRole("button", { name: "스테이징 (테스트)" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    await expect(canvas.getByRole("button", { name: "해제" })).toHaveAttribute(
+    await expect(canvas.getByRole("button", { name: "운영 (Let's Encrypt)" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
   },
 };
 
-export const ThreeOptions: Story = { name: "세 값", render: () => <Theme /> };
+export const ThreeOptions: Story = { name: "세 값", render: () => <ServerGzip /> };
 
 /** 막힌 상태: 눌러도 바뀌지 않는다. */
 export const Disabled: Story = {
   name: "사용 불가",
-  render: () => <Policy disabled />,
+  render: () => <Issuer disabled />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const on = canvas.getByRole("button", { name: "강제" });
+    const on = canvas.getByRole("button", { name: "스테이징 (테스트)" });
     await expect(on).toBeDisabled();
     await userEvent.click(on, { pointerEventsCheck: 0 });
     await expect(on).toHaveAttribute("aria-pressed", "false");
-    await expect(canvas.getByRole("button", { name: "해제" })).toHaveAttribute(
+    await expect(canvas.getByRole("button", { name: "운영 (Let's Encrypt)" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -165,12 +165,12 @@ export const NarrowLongLabels: Story = {
 /** 키보드: Tab으로 버튼마다 들어오고 Enter·Space로 고른다. 포커스 링이 보인다. */
 export const Keyboard: Story = {
   name: "키보드",
-  render: () => <Policy />,
+  render: () => <Issuer />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.tab();
     await userEvent.tab();
-    const on = canvas.getByRole("button", { name: "강제" });
+    const on = canvas.getByRole("button", { name: "스테이징 (테스트)" });
     await expect(on).toHaveFocus();
     await expect(on.matches(":focus-visible")).toBe(true);
     await userEvent.keyboard(" ");
@@ -262,10 +262,10 @@ export const Sizes: Story = {
 };
 
 export const Hover: Story = {
-  render: () => <Policy />,
+  render: () => <Issuer />,
   play: async ({ canvasElement }) => {
     await userEvent.hover(
-      within(canvasElement).getByRole("button", { name: "강제" }),
+      within(canvasElement).getByRole("button", { name: "스테이징 (테스트)" }),
     );
   },
 };

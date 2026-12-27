@@ -11,7 +11,6 @@ export type NavItem = {
 export type NavCategory = {
   id: string;
   label: string;
-  icon?: IconName;
   items: NavItem[];
 };
 
@@ -58,7 +57,6 @@ export const NAV_CATEGORIES: NavCategory[] = [
     label: "설정",
     items: [
       { href: "/account", label: "계정", icon: "circleUserRound" },
-      { href: "/admin", label: "관리자", icon: "settings", adminOnly: true },
     ],
   },
 ];
@@ -68,50 +66,47 @@ export const ADMIN_CATEGORIES: NavCategory[] = [
   {
     id: "admin",
     label: "관리자",
-    icon: "users",
     items: [
-      { href: "/admin/users", label: "사용자" },
-      { href: "/admin/pending", label: "승인 대기" },
-      { href: "/admin/oauth", label: "OAuth 로그인" },
-      { href: "/admin/security", label: "보안" },
+      { href: "/admin", label: "대시보드", icon: "overview" },
+      { href: "/admin/users", label: "사용자", icon: "users" },
+      { href: "/admin/pending", label: "승인 대기", icon: "pending" },
+      { href: "/admin/oauth", label: "OAuth 로그인", icon: "oauth" },
+      { href: "/admin/security", label: "보안", icon: "security" },
       // 「보안」의 「연결된 게이트웨이」와 **같은 관계의 두 단계**다 — 여기서 내준
       // 열쇠가 저기 한 줄이 된다. 그래도 별항인 이유는 할 수 있는 일이 다르기
       // 때문이다: 여기는 「앞으로 누가 붙을 수 있나」, 저기는 「지금 붙은 것을 끊기」.
       // 스펙 §8-2 도 별도 페이지로 둔다.
-      { href: "/admin/tokens", label: "서버 토큰" },
-      { href: "/admin/secrets", label: "저장된 비밀값" },
+      { href: "/admin/tokens", label: "서버 토큰", icon: "tokens" },
+      { href: "/admin/secrets", label: "저장된 비밀값", icon: "secrets" },
     ],
   },
   // 알림은 "무엇을 누구에게"(채널), 사이트 설정은 "어떻게 보내는가"(수단)로 가른다.
   {
     id: "notifications",
     label: "알림",
-    icon: "notifications",
     items: [
-      { href: "/admin/notifications/mail", label: "메일" },
-      { href: "/admin/notifications/webhooks", label: "Webhook" },
+      { href: "/admin/notifications/mail", label: "메일", icon: "notifications" },
+      { href: "/admin/notifications/webhooks", label: "Webhook", icon: "globe" },
     ],
   },
   {
     id: "site",
     label: "사이트 설정",
-    icon: "settings",
     items: [
-      { href: "/admin/settings/general", label: "일반" },
-      { href: "/admin/settings/smtp", label: "SMTP 설정" },
+      { href: "/admin/settings/general", label: "일반", icon: "settings" },
+      { href: "/admin/settings/smtp", label: "SMTP 설정", icon: "server" },
     ],
   },
   {
     id: "backups",
     label: "백업",
-    icon: "download",
-    items: [{ href: "/admin/backups", label: "백업" }],
+    items: [{ href: "/admin/backups", label: "백업", icon: "hardDrive" }],
   },
 ];
 
 /**
  * The active nav item is the one whose href is the LONGEST prefix of the
- * current pathname (exact match for "/"). This keeps nested routes like
+ * current pathname (exact match for "/" and "/admin"). This keeps nested routes like
  * /reverse-proxy/upstreams from also lighting up /reverse-proxy. Scoped to the
  * given categories so the main and admin sidebars each match their own nav.
  */
@@ -123,8 +118,8 @@ export function activeHref(
   for (const cat of categories) {
     for (const item of cat.items) {
       const match =
-        item.href === "/"
-          ? pathname === "/"
+        item.href === "/" || item.href === "/admin"
+          ? pathname === item.href
           : pathname === item.href || pathname.startsWith(item.href + "/");
       if (match && (best === null || item.href.length > best.length)) {
         best = item.href;

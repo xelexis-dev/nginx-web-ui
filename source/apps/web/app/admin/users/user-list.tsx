@@ -13,6 +13,8 @@ import {
 } from "@repo/ui";
 import Link from "next/link";
 import { RoleBadge } from "@/components/role-badge";
+import { userName } from "@/lib/user-name";
+import { UserStatusBadge } from "./user-status-badge";
 import styles from "./users.module.css";
 import { Time, ZoneLabel } from "@/components/time/time";
 
@@ -69,7 +71,7 @@ export function UserList({
               <Th>역할</Th>
               <Th>상태</Th>
               <Th>마지막 접속<ZoneLabel values={seen} /></Th>
-              <Th>생성일<ZoneLabel values={created} /></Th>
+              <Th>만든 때<ZoneLabel values={created} /></Th>
             </Tr>
           </thead>
           <tbody>
@@ -86,6 +88,7 @@ export function UserList({
                 <Tr key={user.id}>
                   <Td
                     cell="primary"
+                    wrap
                     icon={
                       <span className={styles.avatar} data-size="sm">
                         {(user.displayName ?? user.email ?? "?").slice(0, 1)}
@@ -96,7 +99,7 @@ export function UserList({
                     }
                   >
                     <Link href={`/admin/users/${user.id}`}>
-                      {user.displayName ?? user.email ?? "(이름 없음)"}
+                      {userName(user)}
                     </Link>
                     {isSelf ? (
                       <>
@@ -116,23 +119,12 @@ export function UserList({
                     <RoleBadge role={user.role} />
                   </Td>
                   <Td cell="status" label="상태">
-                    {!user.approved ? (
-                      <StatusBadge tone={"warning"} size="sm">
-                        승인 대기
-                      </StatusBadge>
-                    ) : (
-                      <StatusBadge
-                        tone={user.enabled ? "success" : "neutral"}
-                        size="sm"
-                      >
-                        {user.enabled ? "활성" : "비활성"}
-                      </StatusBadge>
-                    )}
+                    <UserStatusBadge user={user} size="sm" />
                   </Td>
                   <Td cell="meta" label="마지막 접속">
-                    {user.lastSeenAt ? <Time value={user.lastSeenAt} precision="minutes" column={seen} /> : "기록 없음"}
+                    {user.lastSeenAt ? <Time value={user.lastSeenAt} precision="minutes" column={seen} /> : "—"}
                   </Td>
-                  <Td cell="meta" label="생성일">
+                  <Td cell="meta" label="만든 때">
                     <Time value={user.createdAt} precision="minutes" column={created} />
                   </Td>
                 </Tr>

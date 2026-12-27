@@ -11,8 +11,9 @@ use crate::{
         principal::{self, TwoFactorGate},
         rbac::Action,
     },
+    certificates::service::goes_on_by_itself,
     contracts::{FormInput, FormResult},
-    control::{resources::patch_server_form, server_patch},
+    control::{model::PREPARATION_TIME_OVER, resources::patch_server_form, server_patch},
     error::ApiError,
     http_policy::{form_arity_error, read_control_form},
     request_context::RequestContext,
@@ -34,6 +35,29 @@ use std::{
     task::{Context, Poll},
     time::Duration,
 };
+
+const NODE_REPLACE_AGAIN: &str = "인증서는 저장됐지만 적용되지 않았습니다. 같은 파일로 「교체」를 한 번 더 누르세요.";
+/// Answers of the releases up to 2.3.3, kept as those send them. The first two promise another try,
+/// which these releases never make after a replacement.
+const OLD_NODE_NOT_READY: &str = "설정 적용 서비스가 아직 준비되지 않아 인증서를 적용하지 못했습니다. 자동으로 다시 시도합니다.";
+const OLD_NODE_UNCONFIRMED: &str = "인증서 적용 결과를 아직 확인하지 못했습니다. 자동으로 다시 확인합니다.";
+const OLD_NODE_UNREADABLE: &str = "설정 적용 서비스 응답을 해석하지 못했습니다.";
+/// The file was replaced again meanwhile: a second press would put the older one back.
+const OLD_NODE_STALE: &str = "stale_material";
+
+/// What the person reads when a node saved a replacement and answered `apply_failed`. `None` leaves the
+/// answer of the node as it is. A node up to 2.3.3 keeps serving the old certificate until somebody
+/// replaces it again or applies, and its answer does not even say that the new one was saved.
+fn replacement_not_applied(answer: &str) -> Option<String> {
+    match answer.trim_end() {
+        answer if goes_on_by_itself(answer) => None,
+        // Known gap until page M12 has words for them: nginx may have the file, or a newer one was saved.
+        // No advice is better than a wrong one.
+        OLD_NODE_UNCONFIRMED | OLD_NODE_UNREADABLE | OLD_NODE_STALE => None,
+        "" | OLD_NODE_NOT_READY => Some(NODE_REPLACE_AGAIN.into()),
+        reason => Some(format!("{NODE_REPLACE_AGAIN}\n{reason}")),
+    }
+}
 
 pub const FORM_IDS: &[&str] = &[
     "node.createNodeUpstream",
@@ -440,7 +464,11 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
                 crate::control::resources::Resource::Stream,
                 form,
             )?,
-            _ => crate::certificates::service::form_input(form),
+            _ => {
+                let body = crate::certificates::service::form_input(form);
+                crate::certificates::service::node_automation(&body)?;
+                body
+            }
         });
         c.redirect = true;
         if creating {
@@ -530,7 +558,9 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
             c.action = Action::NginxReload;
             c.title = Some("인증서 갱신 시작 실패");
         }
+        "createNodeCertificate" | "updateNodeCertificate" => c.timeout = APPLY_TIMEOUT,
         "submitNodeDnsChallenge" => {
+            c.timeout = APPLY_TIMEOUT;
             c.path.push_str("/dns-challenge");
             c.title = Some("TXT 검증 시작 실패");
         }
@@ -544,10 +574,11 @@ pub fn command(name: &str, node_id: &str, form: &FormInput) -> Result<Command, A
         "replaceNodeCertificate" => {
             c.path.push_str("/replace");
             c.action = Action::NginxReload;
-            c.timeout = APPLY_TIMEOUT;
+            // Saved first, then applied: the answer that it was not applied has no other reader.
+            c.timeout = CONFIG_APPLY_TIMEOUT;
             c.redirect = true;
             c.retry = format!("{}/{}/replace", c.base, views::segment(id));
-            c.title = Some("인증서는 교체됐지만 적용에 실패했습니다");
+            c.title = Some("인증서 교체 결과");
             c.body = Some(
                 json!({"certPem":form.get("certPem").unwrap_or(""),"keyPem":form.get("keyPem").unwrap_or("")}),
             );
@@ -674,6 +705,27 @@ async fn bookkeeping(
         eprintln!("[nodes] audit write failed");
     }
 }
+/// The node sends this sentence only when its operation record proves that nothing was written.
+fn preparation_time_over(result: &NodeResult) -> bool {
+    result.code() == Some("config_busy")
+        && matches!(result, NodeResult::Failure { message, .. } if message.starts_with(PREPARATION_TIME_OVER))
+}
+/// What the gateway knows about a failed command, for the words of the page. What provably did not happen comes first.
+fn known_outcome(sent: bool, applies: bool, result: &NodeResult) -> Option<&'static str> {
+    if result.is_ok() {
+        None
+    } else if !sent {
+        // The node was asked first and the request itself never left.
+        Some("not_sent")
+    } else if applies && preparation_time_over(result) {
+        Some("not_started")
+    } else if result.code() == Some("apply_unconfirmed") {
+        // The node took the command and does not know its end either.
+        Some("unconfirmed")
+    } else {
+        None
+    }
+}
 fn form_failure(node: &str, c: &Command, failure: NodeResult, detailed: bool) -> Value {
     let mut result = form_failure_body(node, c, &failure);
     if detailed && let Some(code) = failure.code() {
@@ -719,7 +771,7 @@ pub fn check_form_version(name: &str, input: &FormInput, previous: Option<&str>,
     if replacement && modern && (input.get("nodeVersionFamily") == Some("1.19")
         || (input.get("nodeVersionFamily").is_none() && legacy(previous))) {
         return Err(NodeResult::failure(FailureKind::Conflict,
-            "노드가 2.0으로 업데이트되었습니다. 화면을 새로 고친 뒤 다시 저장하세요.", current.map(str::to_owned)));
+            "노드가 2.0으로 업데이트됐습니다. 새로고침한 뒤 다시 저장하세요.", current.map(str::to_owned)));
     }
     Ok(())
 }
@@ -741,8 +793,11 @@ pub fn check_http2_capability(name: &str, body: Option<&mut Value>, version: Opt
     }
     if !supports_http2(version) {
         if body["tls"]["tlsOptions"]["http2"] == true {
-            let message = "이 노드는 HTTP/2 설정을 지원하지 않습니다. 노드를 2.1 이상으로 업데이트하세요.";
-            return Err(NodeResult::Failure { ok:false, kind:FailureKind::Conflict, code:None, message:message.into(), node_version:version.map(str::to_owned), field_errors:Some(BTreeMap::from([("http2".into(), message.into())])) });
+            // The form shows the same sentence under the switch before the save.
+            let current = version.filter(|v| crate::auth::node_version::parse_semver(v).is_some())
+                .map(|v| format!(" 이 노드는 {v}입니다.")).unwrap_or_default();
+            let message = format!("2.1 이상에서 쓸 수 있습니다.{current}");
+            return Err(NodeResult::Failure { ok:false, kind:FailureKind::Conflict, code:None, message:message.clone(), node_version:version.map(str::to_owned), field_errors:Some(BTreeMap::from([("http2".into(), message)])) });
         }
     }
     // Canonical off also stays safe if a cached node version is stale.
@@ -768,6 +823,29 @@ fn check_patch_capability(version: Option<&str>) -> Result<(), NodeResult> {
     }
     Err(NodeResult::failure(FailureKind::Conflict,
         "부분 수정은 노드를 2.3 이상으로 업데이트한 뒤 사용할 수 있습니다.", version.map(str::to_owned)))
+}
+
+/// Cloudflare's text in a node's refusal stays out of the answer; the log keeps it without the token.
+fn plain_certificate_refusal(node: &str, body: Option<&Value>, result: &mut NodeResult) {
+    let Some(body) = body.filter(|body| matches!(crate::certificates::service::node_automation(body), Ok(true))) else {
+        return;
+    };
+    let NodeResult::Failure { kind: FailureKind::Validation, message, field_errors, .. } = result else {
+        return;
+    };
+    // The node answers with the names trimmed and in lower case.
+    let domains: Vec<String> = body["domains"].as_array().into_iter().flatten().filter_map(Value::as_str)
+        .map(|name| name.trim().to_lowercase()).collect();
+    let domains: Vec<&str> = domains.iter().map(String::as_str).collect();
+    let shown = crate::certificates::service::node_refusal(message, &domains);
+    if shown != *message {
+        let said = crate::certificates::service::log_text(message, body["dnsToken"].as_str().unwrap_or(""));
+        eprintln!("[nodes] certificate save refused: node={node} {said}");
+        *message = shown;
+    }
+    if let Some(text) = field_errors.as_mut().and_then(|fields| fields.get_mut("dnsToken")) {
+        *text = crate::certificates::service::node_refusal(text, &domains);
+    }
 }
 
 fn check_certificate_dns_skip(requested: bool, version: Option<&str>) -> Result<(), NodeResult> {
@@ -875,11 +953,14 @@ async fn form(
             c.timeout.saturating_sub(started.elapsed()),
         ).await,
     };
+    if sent && matches!(name.as_str(), "node.createNodeCertificate" | "node.updateNodeCertificate") {
+        plain_certificate_refusal(&access.node.id, c.body.as_ref(), &mut result);
+    }
     if requested_http2 {
         if let NodeResult::Success { value, node_version, .. } = &result {
             if !supports_http2(node_version.as_deref()) || value["server"]["config"]["tlsOptions"]["http2"] != true {
                 result = NodeResult::failure(FailureKind::Conflict,
-                    "노드가 저장 중 변경되었거나 HTTP/2 설정을 확인하지 못했습니다. 다른 설정이 저장되었을 수 있으니 화면을 새로 고친 뒤 확인하세요.", node_version.clone());
+                    "노드가 저장 중에 바뀌었거나 HTTP/2 설정을 확인하지 못했습니다. 다른 설정은 저장됐을 수 있습니다. 새로고침한 뒤 확인하세요.", node_version.clone());
             }
         }
     }
@@ -895,10 +976,25 @@ async fn form(
         )
         .await;
     }
+    if name == "node.replaceNodeCertificate" {
+        if result.code() != Some("apply_failed") {
+            c.title = Some("인증서 교체 실패");
+        } else if let NodeResult::Failure { message, .. } = &mut result
+            && let Some(told) = replacement_not_applied(message)
+        {
+            *message = told;
+        }
+        if sent && let NodeResult::Failure { kind: FailureKind::Unreachable, message, .. } = &mut result {
+            message.push_str(" 교체 결과를 확인하지 못했습니다. 인증서 상세에서 확인하세요.");
+        }
+    }
     if name == "node.rollbackNodeSnapshot" {
         let mut serialized = json!(result);
         if detailed && let Some(code) = result.code() {
             serialized["code"] = json!(code);
+        }
+        if let Some(outcome) = known_outcome(sent, true, &result) {
+            serialized["outcome"] = json!(outcome);
         }
         return Ok(Json(FormResult {
             result: Some(serialized),
@@ -906,14 +1002,25 @@ async fn form(
             ..Default::default()
         }));
     }
+    // A renewal without a result answers with a conflict and sends the reader to the page they are on.
+    // An apply that reached the node may have changed it, unless the node says that it never started.
     let refresh = result.is_ok() || (name == "node.renewNodeCertificate"
-        && matches!(result, NodeResult::Failure { kind: FailureKind::DomainFailure, .. }));
+        && matches!(result, NodeResult::Failure { kind: FailureKind::DomainFailure | FailureKind::Conflict, .. }))
+        || (name == "node.applyNodeConfig" && sent && !preparation_time_over(&result));
     let mut output = FormResult {
         refresh: refresh.then_some(true),
         ..Default::default()
     };
     let NodeResult::Success { value, .. } = result else {
-        output.result = Some(form_failure(node, &c, result, detailed));
+        let outcome = known_outcome(sent, name == "node.applyNodeConfig", &result);
+        let mut failed = form_failure(node, &c, result, detailed);
+        // Refused fields have no `nodeError` to carry it.
+        if let Some(outcome) = outcome
+            && let Some(context) = failed.get_mut("nodeError").and_then(Value::as_object_mut)
+        {
+            context.insert("outcome".into(), json!(outcome));
+        }
+        output.result = Some(failed);
         return Ok(Json(output));
     };
     let unexpected = || {
@@ -944,6 +1051,7 @@ async fn form(
         {
             output.redirect_to = Some(format!("{}/{}", c.base, views::segment(id)));
         } else {
+            output.refresh = None;
             output.result = Some(unexpected());
         }
     } else if name == "node.applyNodeConfig" {
@@ -1003,5 +1111,52 @@ async fn form(
     } else {
         output.result = Some(json!({"ok":true}));
     }
+    // Same answer as the gateway's own save. Without it the form keeps its last state as if the save had failed.
+    if output.redirect_to.is_some() && matches!(name.as_str(),
+        "node.createNodeServer" | "node.updateNodeServer" | "node.createNodeStream" | "node.updateNodeStream"
+        | "node.createNodeUpstream" | "node.updateNodeUpstream") {
+        output.result = Some(json!({"ok":true}));
+    }
     Ok(Json(output))
+}
+
+#[cfg(test)]
+mod certificate_refusal_tests {
+    use super::*;
+
+    #[test]
+    fn a_node_refusal_loses_the_providers_text_only_for_a_cloudflare_save() {
+        let old = "Cloudflare 토큰 확인 실패 — Invalid access token (code 9109) (토큰이 유효한지, Zone:DNS:Edit + Zone:Zone:Read 권한이 있는지 확인하세요)";
+        for (provider, status, shown) in [
+            ("cloudflare", 400, "Cloudflare가 요청을 거부했습니다. 토큰과 권한을 확인하세요."),
+            ("", 400, old),
+            ("cloudflare", 409, old),
+        ] {
+            let body = json!({"challengeType":"dns-01","dnsProvider":provider,"dnsToken":"token","domains":["example.com"]});
+            let answer = json!({"error":{"code":"validation_failed","message":old,"fieldErrors":{"dnsToken":old}}});
+            let mut result = super::super::client::classify_response(status, Some("2.3.0".into()), answer);
+            plain_certificate_refusal("node", Some(&body), &mut result);
+            let NodeResult::Failure { message, field_errors, .. } = result else { panic!("a refusal") };
+            assert_eq!(message, shown);
+            if status == 400 {
+                assert_eq!(field_errors.unwrap()["dnsToken"], shown);
+            }
+        }
+    }
+
+    #[test]
+    fn a_domain_typed_with_spaces_or_capitals_keeps_the_zone_sentence() {
+        let zone = "Cloudflare에서 도메인을 찾지 못했습니다: shop.example.com. 이 도메인이 Cloudflare 네임서버를 쓰는지, 토큰이 이 도메인에 접근할 수 있는지 확인하세요.";
+        let old = "Cloudflare 토큰 확인 실패 — _acme-challenge.shop.example.com 에 해당하는 Cloudflare zone 을 찾지 못했습니다";
+        for typed in ["shop.example.com ", " Shop.Example.com", "\t*.shop.example.com"] {
+            for sent in [zone, old] {
+                let body = json!({"challengeType":"dns-01","dnsProvider":"cloudflare","dnsToken":"token","domains":["other.example.com", typed]});
+                let answer = json!({"error":{"code":"validation_failed","message":sent,"fieldErrors":{"dnsToken":sent}}});
+                let mut result = super::super::client::classify_response(400, Some("2.3.0".into()), answer);
+                plain_certificate_refusal("node", Some(&body), &mut result);
+                let NodeResult::Failure { message, .. } = result else { panic!("a refusal") };
+                assert_eq!(message, zone, "{typed:?}");
+            }
+        }
+    }
 }

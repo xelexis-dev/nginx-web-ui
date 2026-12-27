@@ -135,7 +135,7 @@ async fn certificate_deploy_refuses_preexisting_live_drift_without_writes_or_a8_
     let before=FixtureFiles::capture(&db.state.config).await.unwrap();let a8=db.state.config.nginx_conf_dir.join(".nwui-apply-uncertain");let a8_before=std::fs::read(&a8).ok();
     let paths=[db.state.config.certs_dir.join(&cert).join("fullchain.pem"),db.state.config.certs_dir.join(&cert).join("privkey.pem")];let material:Vec<_>=paths.iter().map(|p|std::fs::read(p).unwrap()).collect();
     let result=service::replace(&db.state,&cert,&certificate_input(),&actor()).await.unwrap();
-    assert_eq!(result["applyError"],"Live payload differs from its durable generation");
+    assert_eq!(result["applyError"],"인증서는 저장됐지만 아직 nginx에 적용되지 않았습니다. 자동으로 다시 적용합니다.\nLive payload differs from its durable generation");
     let after=FixtureFiles::capture(&db.state.config).await.unwrap();assert_eq!(before.conf,after.conf);assert_eq!(before.stream,after.stream);
     assert_eq!(std::fs::read(a8).ok(),a8_before);assert_eq!(paths.iter().map(|p|std::fs::read(p).unwrap()).collect::<Vec<_>>(),material);
 }
@@ -155,6 +155,7 @@ async fn w11_certificate_scan_io_error_does_not_fail_confirmed_deploy() {
     let marker:serde_json::Value=db.client.query_one("SELECT data FROM applied_config WHERE id='current'",&[]).await.unwrap().get(0);
     let bad=db.state.config.nginx_conf_dir.join("server-scan-error.conf");
     std::fs::write(temp.path().join("nginx-fake"),format!("#!/bin/sh\nif [ \"$*\" = '-s reload' ]; then mkdir -p '{}'; fi\nexit 0\n",bad.display())).unwrap();
+    db.client.execute("INSERT INTO notifications(id,type,severity,title,body,dedupe_key) VALUES('earlier','config.apply-notice','warning','earlier','earlier warning','config.apply-notice:active:cert:earlier')",&[]).await.unwrap();
     let replacement=certificate_input();
     let result=service::replace(&db.state,&cert,&replacement,&actor()).await.unwrap();
     assert!(result["applyError"].is_null(),"report-only scan I/O must not roll back a confirmed deploy: {result}");
@@ -163,6 +164,8 @@ async fn w11_certificate_scan_io_error_does_not_fail_confirmed_deploy() {
     assert_eq!(db.client.query_one("SELECT data FROM applied_config WHERE id='current'",&[]).await.unwrap().get::<_,serde_json::Value>(0),marker);
     let count:i64=db.client.query_one("SELECT count(*) FROM notifications WHERE severity='warning' AND body LIKE '%재검사를 완료하지 못했습니다%'",&[]).await.unwrap().get(0);
     assert_eq!(count,1);
+    let earlier:i64=db.client.query_one("SELECT count(dedupe_key) FROM notifications WHERE id='earlier'",&[]).await.unwrap().get(0);
+    assert_eq!(earlier,1,"an unfinished scan must not close an earlier warning");
     let audit:serde_json::Value=db.client.query_one("SELECT \"after\" FROM audit_logs WHERE action='nginx:apply' AND \"after\"->>'source'='certificate' AND target=$1",&[&cert]).await.unwrap().get(0);
     assert_eq!(audit["ok"],true);assert!(audit["output"].as_str().unwrap().contains("재검사를 완료하지 못했습니다"));
 }
@@ -525,6 +528,39 @@ async fn metadata_failure_compensates_files_and_does_not_record_success() {
     let failures:i64=db.client.query_one("SELECT count(*) FROM audit_logs WHERE action='nginx:apply' AND (\"after\"->>'ok')::boolean=false",&[]).await.unwrap().get(0);
     assert_eq!(failures, 1);
     assert!(!db.state.config.nginx_conf_dir.join(".nwui-apply-uncertain").exists(),"known rollback plus R2 clears uncertainty");
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_failed_commit_leaves_the_earlier_skipped_incident_active() {
+    if g13_support::isolated("a_failed_commit_leaves_the_earlier_skipped_incident_active").await { return; }
+    async fn incidents(db: &auth_support::TestDb) -> Vec<(String, Option<String>)> {
+        db.client.query("SELECT id,dedupe_key FROM notifications WHERE type='config.apply-skipped'", &[]).await.unwrap()
+            .iter().map(|row| (row.get(0), row.get(1))).collect()
+    }
+    let temp = TempDir::new().unwrap();
+    // More than one pooled connection: an early reconciliation would succeed instead of waiting for the apply.
+    let db = real_db(&temp).await;
+    let (good, bad) = ("b7f9f25d-1474-4163-b7cd-cddfba81429c", "b7f9f25d-1474-4163-b7cd-cddfba81429d");
+    for (id, name) in [(good, "good.example.test"), (bad, "bad;name.example.test")] {
+        db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,config) VALUES($1,$2,8081,$3)",&[&id,&name,&serde_json::json!({"proxyPass":"http://127.0.0.1:9000"})]).await.unwrap();
+    }
+    assert!(nwui_api::publisher_client::apply_saved(&db.state, &actor(), None).await.unwrap().ok);
+    let open = incidents(&db).await;
+    assert_eq!(open.len(), 1);
+    assert!(open[0].1.as_deref().is_some_and(|key| key.starts_with("config.apply-skipped:active:")), "{open:?}");
+
+    // The row is repaired, so this apply would close the incident, but its COMMIT fails.
+    db.client.batch_execute("CREATE FUNCTION fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'commit fault'; END $$; CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT OR UPDATE ON applied_config DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_commit(); UPDATE nginx_servers SET server_name='fixed.example.test' WHERE server_name='bad;name.example.test'").await.unwrap();
+    let error = nwui_api::publisher_client::apply_saved(&db.state, &actor(), None).await.unwrap_err();
+    assert_eq!(error.to_string(), "설정 DB 커밋 결과를 확인하지 못했습니다.");
+    assert_eq!(incidents(&db).await, open, "nothing was applied, so the exclusion still stands");
+
+    // Control: the same apply closes the incident once its COMMIT succeeds.
+    db.client.batch_execute("DROP TRIGGER fail_commit ON applied_config; DROP FUNCTION fail_commit()").await.unwrap();
+    let result = nwui_api::publisher_client::apply_saved(&db.state, &actor(), None).await.unwrap();
+    assert!(result.ok, "{}", result.output);
+    assert_eq!(incidents(&db).await, [(open[0].0.clone(), None)]);
 }
 
 
@@ -919,4 +955,343 @@ async fn history_prune_and_publisher_rollback_can_complete_in_either_order() {
         assert!(rolled_back.unwrap().result.ok);
         assert!(db.client.query_one("SELECT count(*) FROM config_snapshots", &[]).await.unwrap().get::<_, i64>(0) >= 100);
     }
+}
+
+/// nginx that refuses every certificate file but `kept`, or takes all of them. Like the real one it
+/// always says something at `-t`.
+fn nginx_that(db: &auth_support::TestDb, temp: &TempDir, cert: &str, kept: Option<&str>) {
+    let live = db.state.config.certs_dir.join(cert).join("fullchain.pem");
+    let old = temp.path().join("kept.pem");
+    let refuse = kept.map_or(String::new(), |pem| {
+        std::fs::write(&old, pem).unwrap();
+        format!("if ! cmp -s '{}' '{}'; then echo bad-material; exit 1; fi; ", live.display(), old.display())
+    });
+    std::fs::write(temp.path().join("nginx-fake"), format!(
+        "#!/bin/sh\nif [ \"$1\" = -t ]; then {refuse}echo syntax-is-ok; fi\nif [ \"$1\" = -T ]; then printf '# configuration file %s:\\n' '{}'; fi\nexit 0\n",
+        db.state.config.nginx_main_conf.display(),
+    )).unwrap();
+}
+
+/// Makes the open deployment of a certificate due and lets a worker try it once.
+async fn deploy_once(db: &auth_support::TestDb, job: &str) {
+    db.client.execute("UPDATE certificate_jobs SET updated_at=now()-interval '1 minute' WHERE id=$1", &[&job]).await.unwrap();
+    let worker = nwui_api::certificates::jobs::start(db.state.clone()).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while !db.client.query_one("SELECT updated_at>now()-interval '45 seconds' FROM certificate_jobs WHERE id=$1", &[&job]).await.unwrap().get::<_, bool>(0) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }).await.expect("the worker tried the deployment");
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_renewal_deployment_settles_as_before() {
+    if g13_support::isolated("a_renewal_deployment_settles_as_before").await { return; }
+    use nwui_api::certificates::{service, store::JobPayload};
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let original = certificate_input();
+    let cert = service::import(&db.state, &original, &actor()).await.unwrap();
+    db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,certificate_id,config) VALUES('live','example.test',8081,$1,$2)", &[&cert, &serde_json::json!({"proxyPass":"http://127.0.0.1:9000"})]).await.unwrap();
+    assert!(nwui_api::publisher_client::apply_saved(&db.state, &actor(), None).await.unwrap().ok);
+    let renewed = certificate_input();
+    let key = db.state.secrets.seal(&renewed.key_pem).unwrap();
+    db.client.execute("UPDATE certificates SET source='acme',cert_pem=$2,key_pem=$3 WHERE id=$1", &[&cert, &renewed.cert_pem, &key]).await.unwrap();
+    let payload = JobPayload {
+        directory: String::new(), account_key: String::new(), email: String::new(),
+        domains: vec!["example.test".into()], dns_token: None, dns_order: None, dns_check: Default::default(),
+    };
+    let sealed = db.state.secrets.seal(&serde_json::to_string(&payload).unwrap()).unwrap();
+    db.client.execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,payload_enc,actor,deploy_pending) VALUES('renewal',$1,'http','renew','cleanup',$2,'{}',true)", &[&cert, &sealed]).await.unwrap();
+    // state, due in 15 minutes, error of the job, error of the certificate, payload erased
+    let row = async || {
+        let row = db.client.query_one("SELECT j.state,j.deploy_pending,j.updated_at>now()+interval '14 minutes',j.error,c.last_error,j.payload_enc='' FROM certificate_jobs j JOIN certificates c ON c.id=j.certificate_id WHERE j.id='renewal'", &[]).await.unwrap();
+        (row.get::<_, String>(0), row.get::<_, bool>(1), row.get::<_, bool>(2), row.get::<_, Option<String>>(3), row.get::<_, Option<String>>(4), row.get::<_, bool>(5))
+    };
+    let notices = async || {
+        db.client.query("SELECT type,severity::text,title FROM notifications WHERE dedupe_key LIKE '%:deploy:renewal' ORDER BY created_at", &[]).await.unwrap()
+            .iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect::<Vec<(String, String, String)>>()
+    };
+    let failure = ("cert.renew_failed".to_owned(), "warning".to_owned(), "인증서를 갱신했지만 nginx 적용에 실패했습니다. 다시 적용합니다.".to_owned());
+
+    nginx_that(&db, &temp, &cert, Some(&original.cert_pem));
+    for repeated in [false, true] {
+        deploy_once(&db, "renewal").await;
+        let (state, pending, later, error, shown, erased) = row().await;
+        assert_eq!((state.as_str(), pending, later, erased), ("cleanup", true, repeated, false));
+        assert!(error.as_deref().unwrap().starts_with("인증서 적용 대기: "), "{error:?}");
+        assert!(error.as_deref().unwrap().contains("bad-material"), "{error:?}");
+        assert_eq!(shown, error);
+        assert_eq!(notices().await, [failure.clone()], "a repeated failure is told once");
+    }
+    nginx_that(&db, &temp, &cert, None);
+    deploy_once(&db, "renewal").await;
+    assert_eq!(row().await, ("succeeded".into(), false, false, None, None, true));
+    assert_eq!(notices().await, [failure, ("cert.renewed".into(), "success".into(), "인증서 갱신이 완료되었습니다.".into())]);
+}
+
+const REFUSED: &str = "교체한 인증서를 nginx에 적용하지 못했습니다. 다시 적용합니다.";
+const TAKEN: &str = "교체한 인증서를 nginx에 적용했습니다.";
+const NOT_YET: &str = "인증서는 저장됐지만 아직 nginx에 적용되지 않았습니다. 자동으로 다시 적용합니다.\n";
+const UNCONFIRMED: &str = "인증서는 저장됐지만 적용 결과를 확인하지 못했습니다. 자동으로 다시 확인합니다.";
+
+/// An uploaded certificate that nginx uses at one server.
+async fn live_upload(db: &auth_support::TestDb) -> (String, nwui_api::certificates::service::CertificatePemInput) {
+    let input = certificate_input();
+    let cert = nwui_api::certificates::service::import(&db.state, &input, &actor()).await.unwrap();
+    db.client.execute("INSERT INTO nginx_servers(id,server_name,listen,certificate_id,config) VALUES('live','example.test',8081,$1,$2)", &[&cert, &serde_json::json!({"proxyPass":"http://127.0.0.1:9000"})]).await.unwrap();
+    assert!(nwui_api::publisher_client::apply_saved(&db.state, &actor(), None).await.unwrap().ok);
+    (cert, input)
+}
+/// The job of the last replacement. `wait` is the time until the worker may take it, in seconds.
+#[derive(Debug)]
+struct Deployment { id: String, state: String, pending: bool, wait: f64, error: Option<String>, shown: Option<String>, erased: bool }
+async fn deployment(db: &auth_support::TestDb, cert: &str) -> Deployment {
+    let row = db.client.query_one("SELECT j.id,j.state,j.deploy_pending,extract(epoch FROM j.updated_at-now())::float8,j.error,(SELECT last_error FROM certificates WHERE id=$1),j.payload_enc='' FROM certificate_jobs j WHERE j.certificate_id=$1 ORDER BY j.created_at DESC LIMIT 1", &[&cert]).await.unwrap();
+    Deployment { id: row.get(0), state: row.get(1), pending: row.get(2), wait: row.get(3), error: row.get(4), shown: row.get(5), erased: row.get(6) }
+}
+async fn deploy_notices(db: &auth_support::TestDb) -> Vec<(String, String)> {
+    db.client.query("SELECT type,title FROM notifications WHERE dedupe_key LIKE '%:deploy:%' ORDER BY created_at", &[]).await.unwrap()
+        .iter().map(|row| (row.get(0), row.get(1))).collect()
+}
+fn notice(kind: &str, title: &str) -> (String, String) {
+    (kind.into(), title.into())
+}
+fn live_file(db: &auth_support::TestDb, cert: &str) -> String {
+    std::fs::read_to_string(db.state.config.certs_dir.join(cert).join("fullchain.pem")).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_refused_replacement_is_announced_once_and_its_success_once() {
+    if g13_support::isolated("a_refused_replacement_is_announced_once_and_its_success_once").await { return; }
+    use nwui_api::certificates::service;
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let (cert, original) = live_upload(&db).await;
+    nginx_that(&db, &temp, &cert, Some(&original.cert_pem));
+    let replacement = certificate_input();
+    let result = service::replace(&db.state, &cert, &replacement, &actor()).await.unwrap();
+    let told = result["applyError"].as_str().unwrap();
+    assert!(told.starts_with(NOT_YET) && told.contains("bad-material"), "{told}");
+    // A stop has nothing to end here.
+    service::cancel(&db.state, &cert, &actor()).await.unwrap();
+    let first = deployment(&db, &cert).await;
+    for repeated in [false, true, true] {
+        if repeated {
+            deploy_once(&db, &first.id).await;
+        }
+        let now = deployment(&db, &cert).await;
+        assert!(now.id == first.id && now.state == "cleanup" && now.pending && !now.erased, "{now:?}");
+        assert_eq!(now.wait > 14.0 * 60.0, repeated, "{now:?}");
+        assert!(now.error.as_deref().unwrap().starts_with("인증서 적용 대기: "), "{now:?}");
+        assert_eq!(now.error, now.shown);
+        assert_eq!(deploy_notices(&db).await, [notice("cert.renew_failed", REFUSED)]);
+        assert_eq!(live_file(&db, &cert), original.cert_pem);
+    }
+    nginx_that(&db, &temp, &cert, None);
+    deploy_once(&db, &first.id).await;
+    let done = deployment(&db, &cert).await;
+    assert!(done.state == "succeeded" && !done.pending && done.erased, "{done:?}");
+    assert_eq!((done.error, done.shown), (None, None));
+    assert_eq!(deploy_notices(&db).await, [notice("cert.renew_failed", REFUSED), notice("cert.renewed", TAKEN)]);
+    assert_eq!(live_file(&db, &cert), replacement.cert_pem);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_replacement_that_nginx_takes_closes_its_row_in_silence() {
+    if g13_support::isolated("a_replacement_that_nginx_takes_closes_its_row_in_silence").await { return; }
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let (cert, _) = live_upload(&db).await;
+    nginx_that(&db, &temp, &cert, None);
+    let result = nwui_api::certificates::service::replace(&db.state, &cert, &certificate_input(), &actor()).await.unwrap();
+    assert!(result["applyError"].is_null(), "{result}");
+    let done = deployment(&db, &cert).await;
+    assert!(done.state == "succeeded" && !done.pending && done.erased, "{done:?}");
+    assert_eq!((done.error, done.shown), (None, None));
+    assert!(deploy_notices(&db).await.is_empty());
+    // An uploaded certificate needs no ACME account for its job.
+    assert_eq!(db.client.query_one("SELECT count(*) FROM acme_accounts", &[]).await.unwrap().get::<_, i64>(0), 0);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_second_refused_file_is_tried_soon_and_has_its_own_notice() {
+    if g13_support::isolated("a_second_refused_file_is_tried_soon_and_has_its_own_notice").await { return; }
+    use nwui_api::certificates::service;
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let (cert, original) = live_upload(&db).await;
+    nginx_that(&db, &temp, &cert, Some(&original.cert_pem));
+    service::replace(&db.state, &cert, &certificate_input(), &actor()).await.unwrap();
+    let first = deployment(&db, &cert).await;
+    deploy_once(&db, &first.id).await;
+    service::replace(&db.state, &cert, &certificate_input(), &actor()).await.unwrap();
+    let second = deployment(&db, &cert).await;
+    assert!(second.id != first.id && second.pending && second.wait <= 0.0, "due in 30 seconds, not in 15 minutes: {second:?}");
+    let closed = db.client.query_one("SELECT state,deploy_pending,payload_enc FROM certificate_jobs WHERE id=$1", &[&first.id]).await.unwrap();
+    assert_eq!((closed.get::<_, &str>(0), closed.get::<_, bool>(1), closed.get::<_, &str>(2)), ("cancelled", false, ""));
+    deploy_once(&db, &second.id).await;
+    assert!(deployment(&db, &cert).await.wait > 14.0 * 60.0);
+    let refused = notice("cert.renew_failed", REFUSED);
+    assert_eq!(deploy_notices(&db).await, [refused.clone(), refused.clone()]);
+    // The failure people were told of ends with the file that nginx takes at once.
+    nginx_that(&db, &temp, &cert, None);
+    let result = service::replace(&db.state, &cert, &certificate_input(), &actor()).await.unwrap();
+    assert!(result["applyError"].is_null(), "{result}");
+    assert_eq!(deployment(&db, &cert).await.shown, None);
+    assert_eq!(deploy_notices(&db).await, [refused.clone(), refused, notice("cert.renewed", TAKEN)]);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_certificate_at_no_server_never_claims_to_be_applied() {
+    if g13_support::isolated("a_certificate_at_no_server_never_claims_to_be_applied").await { return; }
+    use nwui_api::certificates::service;
+    for deleted in [false, true] {
+        let temp = TempDir::new().unwrap();
+        let db = real_db(&temp).await;
+        let (cert, original) = live_upload(&db).await;
+        nginx_that(&db, &temp, &cert, Some(&original.cert_pem));
+        service::replace(&db.state, &cert, &certificate_input(), &actor()).await.unwrap();
+        let job = deployment(&db, &cert).await.id;
+        nginx_that(&db, &temp, &cert, None);
+        db.client.execute("DELETE FROM nginx_servers WHERE id='live'", &[]).await.unwrap();
+        assert!(nwui_api::publisher_client::apply_saved(&db.state, &actor(), None).await.unwrap().ok);
+        if deleted {
+            service::remove(&db.state, &cert, &actor()).await.unwrap();
+        } else {
+            deploy_once(&db, &job).await;
+            assert_eq!(deployment(&db, &cert).await.shown, None);
+        }
+        let closed = db.client.query_one("SELECT state,deploy_pending,payload_enc FROM certificate_jobs WHERE id=$1", &[&job]).await.unwrap();
+        assert_eq!((closed.get::<_, &str>(0), closed.get::<_, bool>(1), closed.get::<_, &str>(2)), (if deleted { "cancelled" } else { "succeeded" }, false, ""));
+        assert_eq!(deploy_notices(&db).await, [notice("cert.renew_failed", REFUSED)]);
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_request_that_died_after_the_save_is_finished_by_the_worker() {
+    if g13_support::isolated("a_request_that_died_after_the_save_is_finished_by_the_worker").await { return; }
+    use nwui_api::certificates::{jobs, service};
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let (cert, original) = live_upload(&db).await;
+    nginx_that(&db, &temp, &cert, Some(&original.cert_pem));
+    let replacement = certificate_input();
+    service::replace(&db.state, &cert, &replacement, &actor()).await.unwrap();
+    nginx_that(&db, &temp, &cert, None);
+    // What the save leaves when nobody settles it. 15 minutes is the longest wait of a failure.
+    for wait in ["6 minutes", "15 minutes"] {
+        db.client.batch_execute(&format!("UPDATE certificate_jobs SET error=NULL,updated_at=now()+interval '{wait}'; UPDATE certificates SET last_error=NULL; DELETE FROM notifications")).await.unwrap();
+        let worker = jobs::start(db.state.clone()).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        worker.shutdown().await.unwrap();
+        assert!(deployment(&db, &cert).await.pending, "not taken before its time: {wait}");
+    }
+    // A clock that was set back must not hold the job for a day.
+    db.client.execute("UPDATE certificate_jobs SET updated_at=now()+interval '1 day'", &[]).await.unwrap();
+    let worker = jobs::start(db.state.clone()).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while deployment(&db, &cert).await.pending {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }).await.expect("the worker takes the job");
+    worker.shutdown().await.unwrap();
+    assert_eq!(deployment(&db, &cert).await.state, "succeeded");
+    assert_eq!(live_file(&db, &cert), replacement.cert_pem);
+    assert!(deploy_notices(&db).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn an_apply_that_holds_the_certificates_does_not_hold_the_answer_of_a_save() {
+    if g13_support::isolated("an_apply_that_holds_the_certificates_does_not_hold_the_answer_of_a_save").await { return; }
+    for refuse in [false, true] {
+        let temp = TempDir::new().unwrap();
+        let mut db = real_db(&temp).await;
+        let (cert, original) = live_upload(&db).await;
+        nginx_that(&db, &temp, &cert, refuse.then_some(original.cert_pem.as_str()));
+        // nginx waits at its test until the lock of the other apply is there.
+        let (started, release) = (temp.path().join("started"), temp.path().join("release"));
+        let script = std::fs::read_to_string(temp.path().join("nginx-fake")).unwrap();
+        let wait = format!("#!/bin/sh\nif [ \"$1\" = -t ]; then touch '{}'; while [ ! -f '{}' ]; do sleep 0.02; done; fi\n", started.display(), release.display());
+        std::fs::write(temp.path().join("nginx-fake"), script.replacen("#!/bin/sh\n", &wait, 1)).unwrap();
+        let (state, id) = (db.state.clone(), cert.clone());
+        let save = tokio::spawn(async move {
+            nwui_api::certificates::service::replace(&state, &id, &certificate_input(), &actor()).await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            while !started.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("nginx is asked");
+        let apply = db.client.transaction().await.unwrap();
+        apply.batch_execute("LOCK TABLE certificates IN SHARE MODE").await.unwrap();
+        std::fs::write(&release, "go").unwrap();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(20), save).await
+            .expect("the answer does not wait for the lock").unwrap().unwrap();
+        apply.rollback().await.unwrap();
+        let told = result["applyError"].as_str().unwrap();
+        if refuse {
+            assert!(told.starts_with(NOT_YET) && told.contains("bad-material"), "{told}");
+        } else {
+            assert_eq!(told, UNCONFIRMED);
+        }
+        let open = deployment(&db, &cert).await;
+        assert!(open.state == "cleanup" && open.pending && open.wait > 4.0 * 60.0, "left to the worker: {open:?}");
+        assert_eq!((open.error, open.shown), (None, None));
+        assert!(deploy_notices(&db).await.is_empty());
+    }
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_replacement_and_its_open_deployment_commit_together() {
+    if g13_support::isolated("a_replacement_and_its_open_deployment_commit_together").await { return; }
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let (cert, original) = live_upload(&db).await;
+    db.client.batch_execute("CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$;
+        CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT ON certificate_jobs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_commit()").await.unwrap();
+    assert!(nwui_api::certificates::service::replace(&db.state, &cert, &certificate_input(), &actor()).await.is_err());
+    let row = db.client.query_one("SELECT cert_pem,(SELECT count(*) FROM certificate_jobs) FROM certificates WHERE id=$1", &[&cert]).await.unwrap();
+    assert_eq!((row.get::<_, &str>(0), row.get::<_, i64>(1)), (original.cert_pem.as_str(), 0));
+    assert_eq!(live_file(&db, &cert), original.cert_pem);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_database_error_during_a_replacement_retry_keeps_its_reason() {
+    if g13_support::isolated("a_database_error_during_a_replacement_retry_keeps_its_reason").await { return; }
+    let temp = TempDir::new().unwrap();
+    let db = real_db(&temp).await;
+    let (cert, original) = live_upload(&db).await;
+    nginx_that(&db, &temp, &cert, Some(&original.cert_pem));
+    nwui_api::certificates::service::replace(&db.state, &cert, &certificate_input(), &actor()).await.unwrap();
+    let before = deployment(&db, &cert).await;
+    db.client.batch_execute("CREATE FUNCTION refuse_notice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$;
+        CREATE TRIGGER refuse_notice BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION refuse_notice()").await.unwrap();
+    deploy_once(&db, &before.id).await;
+    let after = deployment(&db, &cert).await;
+    assert!(after.state == "cleanup" && after.pending && after.wait <= 0.0, "{after:?}");
+    assert!(after.error.is_some());
+    assert_eq!((&after.error, &after.shown), (&before.error, &before.error));
+    // A clock that was set back leaves a time far ahead. The worker takes such a row at once, and the
+    // next try after the error is the longest wait away, neither a day nor without a pause.
+    db.client.execute("UPDATE certificate_jobs SET updated_at=now()+interval '1 day' WHERE id=$1", &[&before.id]).await.unwrap();
+    let worker = nwui_api::certificates::jobs::start(db.state.clone()).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while deployment(&db, &cert).await.wait > 20.0 * 60.0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }).await.expect("the next try is less than a day away");
+    worker.shutdown().await.unwrap();
+    let capped = deployment(&db, &cert).await;
+    assert!(capped.state == "cleanup" && capped.pending && capped.wait > 14.0 * 60.0 && capped.wait <= 15.0 * 60.0, "{capped:?}");
+    assert_eq!((&capped.error, &capped.shown), (&before.error, &before.error));
 }

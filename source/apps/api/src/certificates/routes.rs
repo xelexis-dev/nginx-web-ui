@@ -279,7 +279,17 @@ async fn browser_cancel(
         TwoFactorGate::Enforce, crate::auth::principal::Use::SessionOrToken)
     .await?;
     session.check_origin(request.headers(), &ctx)?;
-    match service::cancel(&state, &id, &session.actor(&ctx)).await {
+    let actor = session.actor(&ctx);
+    let result = match request.headers().get("x-certificate-stop-target") {
+        Some(value) => {
+            let expected = value.to_str().map_err(|_| ApiError::new(
+                StatusCode::BAD_REQUEST, "validation_failed", "잘못된 중단 요청입니다.",
+            ))?;
+            service::stop_observed(&state, &id, &actor, expected).await
+        }
+        None => service::cancel(&state, &id, &actor).await,
+    };
+    match result {
         Ok(()) => Ok(Json(json!({"ok":true})).into_response()),
         Err(error) if error.status.is_client_error() => Ok((
             error.status,
@@ -365,9 +375,18 @@ async fn form(
                 }
             },
             "delete"=>{service::remove(&state,id,&actor).await?;output.redirect_to=Some("/certificates".into());},
+            "renew" | "renew-dns" if !detailed => {
+                let skip = operation == "renew" && service::form_dns_skip(&input)?;
+                service::start_local_renewal(&state, id, &actor, operation == "renew-dns", skip).await?;
+                output.result = Some(json!({"ok":false,"started":true}));
+            },
             _=>{
                 let skip = matches!(operation, "retry" | "renew") && service::form_dns_skip(&input)?;
-                let result=operate(&state,id,operation,&actor,skip).await?;
+                let result = if operation == "dns-challenge" && !detailed {
+                    service::submit_local_dns(&state, id, &actor).await?
+                } else {
+                    operate(&state, id, operation, &actor, skip).await?
+                };
                 output.result=Some(if result["notPropagated"]==true{
                     let names=result["pending"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
                     json!({"ok":false,"notPropagated":true,"pending":result["pending"],"error":format!("아직 TXT 레코드가 보이지 않습니다: {names} — 전파를 기다린 뒤 다시 확인하세요.")})
@@ -378,7 +397,7 @@ async fn form(
     }.await;
     match mutation {
         Ok(output) => Ok(Json(output)),
-        Err(error) if error.status.is_client_error() => Ok(Json(FormResult {
+        Err(error) if error.status.is_client_error() || error.code == service::UNKNOWN_RENEWAL_SUBMISSION => Ok(Json(FormResult {
             result: Some({
                 let mut result = json!({"ok":false,"error":error.message,"fieldErrors":error.field_errors});
                 if detailed {
@@ -386,7 +405,7 @@ async fn form(
                 }
                 result
             }),
-            refresh: if matches!(operation, "renew" | "dns-challenge") {
+            refresh: if matches!(operation, "renew" | "renew-dns" | "dns-challenge") {
                 Some(true)
             } else {
                 None

@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { MetricsView } from "@/components/metrics/metrics-view";
@@ -12,6 +13,10 @@ import { authorizeNodePage } from "@/lib/node-page";
 // history)과 같은 진입 판정을 여기서도 해서, 등급이 모자란 사용자가 빈 차트
 // 대신 정돈된 카드를 보게 한다.
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/metrics", "접속 지표", props);
+}
 
 export default async function NodeMetricsPage({
   params,

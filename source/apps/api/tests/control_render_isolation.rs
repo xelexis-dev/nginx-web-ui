@@ -223,6 +223,20 @@ fn in_the_image_targets_on_internal_component_ports_are_skipped() {
 }
 
 #[test]
+fn the_list_of_excluded_items_names_the_path_that_loops() {
+    let data = ConfigSnapshotData {
+        servers: vec![server(BAD, "loop.example.com", 18086, true, json!({"locations":[
+            {"path":"/ok","proxyPass":"http://10.0.0.5:80"},
+            {"path":"/api","proxyPass":"http://127.0.0.1:18086"},
+        ]}))],
+        ..Default::default()
+    };
+    let outcome = nwui_api::publisher::test_support::render_for_apply(&container_config().0, &data, &[]);
+    let reasons: Vec<_> = outcome.skipped.iter().map(|s| (s.id.as_str(), s.reason.as_str())).collect();
+    assert_eq!(reasons, [(BAD, "경로 2 (/api): 이 서버 자신의 포트 18086로 보내면 요청이 자기 자신에게 무한히 되돌아옵니다.")]);
+}
+
+#[test]
 fn outside_the_image_loopback_ports_belong_to_other_services() {
     let outcome = nwui_api::publisher::test_support::render_for_apply(&config().0, &internal_targets(), &[]);
     assert!(outcome.skipped.is_empty(), "{:?}", outcome.skipped);
@@ -270,7 +284,7 @@ fn in_the_image_runtime_upstream_names_are_skipped() {
     let mut expected = vec![TO_API, TO_DB_LOCATION];
     expected.sort();
     assert_eq!(skipped, expected, "{:?}", outcome.skipped);
-    assert!(outcome.skipped.iter().all(|s| s.reason.contains("내부 upstream")), "{:?}", outcome.skipped);
+    assert!(outcome.skipped.iter().all(|s| s.reason.contains("관리 화면이 쓰는 이름이라 대상으로 사용할 수 없습니다.")), "{:?}", outcome.skipped);
     assert!(outcome.rendered.conf.contains_key(&server_file(TO_ADMIN)), "an ordinary managed upstream stays");
     let outside = nwui_api::publisher::test_support::render_for_apply(&config().0, &data, &[]);
     assert!(outside.skipped.is_empty(), "{:?}", outside.skipped);

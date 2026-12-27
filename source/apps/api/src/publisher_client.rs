@@ -9,6 +9,8 @@ pub const SOCKET: &str = "/run/nwui-publisher/control.sock";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
+    #[error("설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.")]
+    Busy,
     #[error("설정 적용 서비스에 연결할 수 없습니다.")]
     Unavailable { detail: String },
     #[error("설정 적용 결과를 확인하지 못했습니다.")]
@@ -76,8 +78,6 @@ impl Default for Client {
 pub enum LiveValidation { Checked { ok: bool, output: String }, Busy }
 #[derive(Debug, PartialEq, Eq)]
 pub struct Hello { pub ready: bool, pub uncertain: bool, pub epoch: u64 }
-
-const ADMISSION_ERROR: &str = "설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.";
 
 fn failure_line(name:&str,id:&str,error:&(dyn std::error::Error+'static))->String {
     match error.downcast_ref::<ClientError>() {
@@ -148,13 +148,13 @@ async fn exchange(path:&Path,bounds:&Bounds,checks:bool,request:&Request,until:I
 fn mutation_result(result:OpResult,id:&str,rollback:bool)->anyhow::Result<RollbackResult> {
     let result=match result {
         OpResult::Ok{apply:Some(result),..}=>return Ok(RollbackResult{result,kind:None}),
-        OpResult::Busy=>anyhow::anyhow!(ADMISSION_ERROR),
+        OpResult::Busy=>ClientError::Busy.into(),
         OpResult::StaleMaterial if !rollback=>anyhow::anyhow!("stale_material"),
         OpResult::Failed{code,output} if code=="snapshot_not_found"||code=="db_restore_failed"=>{
             if !rollback {return Err(protocol_error("rollback failure for a different operation").into());}
-            return Ok(RollbackResult{result:ApplyResult{ok:false,output,rolled_back_to:None},kind:Some(if code=="snapshot_not_found"{RollbackKind::NotFound}else{RollbackKind::DbRestoreFailed})});
+            return Ok(RollbackResult{result:ApplyResult{ok:false,output,rolled_back_to:None,not_started:None},kind:Some(if code=="snapshot_not_found"{RollbackKind::NotFound}else{RollbackKind::DbRestoreFailed})});
         }
-        OpResult::Failed{code,output} if code=="publisher_storage_full"=>return Ok(RollbackResult{result:ApplyResult{ok:false,output,rolled_back_to:None},kind:None}),
+        OpResult::Failed{code,output} if code=="publisher_storage_full"=>return Ok(RollbackResult{result:ApplyResult{ok:false,output,rolled_back_to:None,not_started:None},kind:None}),
         OpResult::Failed{code,..} if code=="response_too_large"||code=="unconfirmed"=>ClientError::Unconfirmed{operation_id:id.into()}.into(),
         OpResult::Failed{output,..}=>anyhow::anyhow!(output),
         OpResult::Unavailable=>unavailable("publisher unavailable").into(),
@@ -168,7 +168,8 @@ async fn recover_response(path:&Path,bounds:&Bounds,checks:bool,req:&Request,fir
         Err(_)=>{
             let status=request(Op::OperationStatus{operation_id:req.id.clone()},protocol::Actor{via: req.actor.via.clone(),user_id:req.actor.user_id.clone(),label:req.actor.label.clone(),ip:req.actor.ip.clone()},bounds.status.as_millis().clamp(1,280_000)as u32);
             match exchange(path,bounds,checks,&status,Instant::now()+bounds.status).await {
-                Ok(response) if !matches!(&response.result,OpResult::Unknown|OpResult::Busy|OpResult::Unavailable|OpResult::Conflict|OpResult::BadRequest{..}) && !matches!(&response.result,OpResult::Ok{phase,..}if phase=="running")=>Ok(response),
+                // "commit-unknown" is the record of a restart: nginx kept the new files, and only the history tells whether the DB did too.
+                Ok(response) if !matches!(&response.result,OpResult::Unknown|OpResult::Busy|OpResult::Unavailable|OpResult::Conflict|OpResult::BadRequest{..}) && !matches!(&response.result,OpResult::Ok{phase,..}if phase=="running"||phase=="commit-unknown")=>Ok(response),
                 _=>Err(ClientError::Unconfirmed{operation_id:req.id.clone()}.into()),
             }
         }
@@ -187,8 +188,9 @@ async fn mutate(state:&AppState,op:Op,actor:&Actor)->anyhow::Result<RollbackResu
     let _guard=match timeout_at(start+bounds.admission,state.runtime.apply_lock.lock()).await {
         Ok(guard)=>guard,
         Err(_)=>{
-            eprintln!("{}",failure_line(name,&req.id,anyhow::anyhow!(ADMISSION_ERROR).as_ref()));
-            return Err(anyhow::anyhow!(ADMISSION_ERROR));
+            let error = ClientError::Busy;
+            eprintln!("{}",failure_line(name,&req.id,&error));
+            return Err(error.into());
         }
     };
     let result=async {
@@ -232,7 +234,7 @@ pub async fn apply_saved(state: &AppState, actor: &Actor, label: Option<&str>) -
 pub async fn rollback_snapshot(state: &AppState, snapshot_id: &str, actor: &Actor) -> anyhow::Result<RollbackResult> {
     if !uuid::Uuid::parse_str(snapshot_id).is_ok_and(|id|id.to_string()==snapshot_id) {
         return Ok(RollbackResult {
-            result: ApplyResult { ok: false, output: "스냅샷을 찾을 수 없습니다.".into(), rolled_back_to: None },
+            result: ApplyResult { ok: false, output: "스냅샷을 찾을 수 없습니다.".into(), rolled_back_to: None, not_started: None },
             kind: Some(RollbackKind::NotFound),
         });
     }
@@ -514,7 +516,7 @@ mod tests {
         state
     }
     fn actor()->Actor {Actor{via: None,id:Some("user-only".into()),label:Some("operator-only".into()),ip:Some("192.0.2.1".into())}}
-    fn success()->OpResult {OpResult::Ok{apply:Some(ApplyResult{ok:true,output:"applied".into(),rolled_back_to:Some(crate::control::model::RestoredCounts{conf:1,stream:2})}),skipped:vec![],uncertain:false,phase:"done".into()}}
+    fn success()->OpResult {OpResult::Ok{apply:Some(ApplyResult{ok:true,output:"applied".into(),rolled_back_to:Some(crate::control::model::RestoredCounts{conf:1,stream:2}),not_started:None}),skipped:vec![],uncertain:false,phase:"done".into()}}
     fn failed(code:&str)->OpResult {OpResult::Failed{code:code.into(),output:"original output".into()}}
     fn client_error(error:&anyhow::Error)->&ClientError {error.downcast_ref::<ClientError>().expect("typed client error")}
 
@@ -561,7 +563,7 @@ mod tests {
                 if operation==2&&(index==3||index==4){let r=result.unwrap();assert!(!r.result.ok);assert_eq!(r.result.output,"original output");assert!(r.result.rolled_back_to.is_none());assert!(match r.kind{Some(RollbackKind::NotFound)=>index==3,Some(RollbackKind::DbRestoreFailed)=>index==4,None=>false});continue;}
                 let error=result.err().expect("must fail");
                 match index {
-                    1=>assert_eq!(error.to_string(),"설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요."),
+                    1=>assert!(matches!(client_error(&error),ClientError::Busy)),
                     2 if operation!=2=>assert_eq!(error.to_string(),"stale_material"),
                     5|11=>assert!(matches!(client_error(&error),ClientError::Unconfirmed{..})),
                     6=>assert_eq!(error.to_string(),"original output"),
@@ -574,8 +576,9 @@ mod tests {
     }
     #[tokio::test]
     async fn socket_drop_recovers_once_with_original_id_or_is_unconfirmed() {
-        for reply in [success(),OpResult::Ok{apply:None,skipped:vec![],uncertain:false,phase:"running".into()},OpResult::Unknown,OpResult::Busy,OpResult::Unavailable,OpResult::Conflict,OpResult::BadRequest{code:"status_error".into()}] {
-            let stored=matches!(reply,OpResult::Ok{apply:Some(_),..});
+        let kept=OpResult::Ok{apply:Some(ApplyResult{ok:false,output:"새 설정을 유지했습니다.".into(),rolled_back_to:None,not_started:None}),skipped:vec![],uncertain:true,phase:"commit-unknown".into()};
+        for reply in [success(),kept,OpResult::Ok{apply:None,skipped:vec![],uncertain:false,phase:"running".into()},OpResult::Unknown,OpResult::Busy,OpResult::Unavailable,OpResult::Conflict,OpResult::BadRequest{code:"status_error".into()}] {
+            let stored=matches!(&reply,OpResult::Ok{apply:Some(apply),..}if apply.ok);
             let server=fake::Server::start([fake::Script::CloseAfterRead,fake::Script::Reply(reply)]).await.unwrap();let dir=tempfile::tempdir().unwrap();let state=socket_state(dir.path(),&server);
             let result=apply_saved(&state,&actor(),None).await;
             let requests=server.requests.lock().await;assert_eq!(requests.len(),2);
@@ -656,6 +659,7 @@ mod tests {
             .await
             .expect("admission should time out while the lock is held")
             .unwrap_err();
+        assert!(matches!(client_error(&error), ClientError::Busy));
         assert_eq!(
             error.to_string(),
             "설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요."

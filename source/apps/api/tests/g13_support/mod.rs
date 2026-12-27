@@ -50,12 +50,12 @@ pub async fn baseline(state: &AppState) -> anyhow::Result<model::ApplyResult> {
     metadata(&state.config.nginx_bin, &state.config.nginx_main_conf);
     let store = test_support::open_store_fixture(state.config.data_key_file.parent().unwrap())?;
     let staged = boot::prepare_payload(&state.config, &state.secrets, boot::PgSource::Pool(&state.db), &store,nwui_api::publisher::boot::BootMode::Conversion).await?;
-    let report = publish_stopped(state, &state.config, &store, &staged.id).await?;
+    let report = publish_stopped(state, &state.config, &store, &staged).await?;
     test_support::adopt_current(state, &store).await?;
-    Ok(model::ApplyResult {ok:true, output:report.validation_output, rolled_back_to:None})
+    Ok(model::ApplyResult {ok:true, output:report.validation_output, rolled_back_to:None,not_started:None})
 }
 
-pub async fn publish_stopped(state:&AppState, config:&RuntimeConfig, store:&nwui_api::publisher::PublisherStore, id:&str)
+pub async fn publish_stopped(state:&AppState, config:&RuntimeConfig, store:&nwui_api::publisher::PublisherStore, staged:&nwui_api::publisher::boot::StagedPayload)
     -> anyhow::Result<nwui_api::publisher::boot::PublishReport>
 {
     let root = state.config.nginx_conf_dir.parent().unwrap();
@@ -75,7 +75,7 @@ pub async fn publish_stopped(state:&AppState, config:&RuntimeConfig, store:&nwui
     };
     let active = root.join(".fake-nginx-active-generation");
     let before = std::fs::read(&active).ok();
-    let publication = nwui_api::publisher::boot::publish_live(config,store,id).await;
+    let publication = nwui_api::publisher::boot::publish_live(config,store,staged).await;
     if publication.is_ok() {
         assert!(state.config.nginx_conf_dir.join(".nwui-apply-uncertain").exists());
         assert_eq!(std::fs::read(&active).ok(),before,"boot publication must not HUP/acknowledge");

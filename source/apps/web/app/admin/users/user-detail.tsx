@@ -10,7 +10,9 @@ import {
 } from "@repo/ui";
 import Link from "next/link";
 import type { AdminUserView } from "@/lib/admin-api";
+import { userName } from "@/lib/user-name";
 import { RoleBadge } from "@/components/role-badge";
+import { UserStatusBadge } from "./user-status-badge";
 import { Time } from "@/components/time/time";
 
 // Uses the authenticated Rust API view through the server-side page client.
@@ -34,14 +36,12 @@ export function UserDetailView({
   return (
     <section className={layout.page}>
       <PageHeader
-        title={user.email}
+        title={userName(user)}
         status={
           <>
             {/* 「나」 follows the title outside h1, before the status. */}
             {isSelf ? <StatusBadge tone="neutral" size="sm" dot={false}>나</StatusBadge> : null}
-            <StatusBadge tone={user.enabled ? "success" : "neutral"}>
-              {user.enabled ? "활성" : "비활성"}
-            </StatusBadge>
+            <UserStatusBadge user={user} />
           </>
         }
         eyebrow={
@@ -73,10 +73,17 @@ export function UserDetailView({
               ),
             },
             {
-              term: <>생성일</>,
+              term: <>만든 때</>,
               value: <Time value={user.createdAt} precision="minutes" />,
             },
-            { term: "마지막 접속", value: user.lastSeenAt ? <Time value={user.lastSeenAt} precision="minutes" /> : "기록 없음", mono: true },
+            { term: "마지막 접속", value: user.lastSeenAt ? <Time value={user.lastSeenAt} precision="minutes" /> : "—", mono: true },
+            // The API refuses both for one's own account: the header leaves the buttons out, the reason stands here.
+            ...(isSelf
+              ? [
+                  { term: "비활성화", value: "본인 계정은 비활성화할 수 없습니다.", wide: true },
+                  { term: "삭제", value: "본인 계정은 삭제할 수 없습니다.", wide: true },
+                ]
+              : []),
           ]}
         />
       </Surface>

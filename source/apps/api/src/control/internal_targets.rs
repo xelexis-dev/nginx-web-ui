@@ -6,28 +6,32 @@
 //! the forwarded headers the API trusts from loopback. Refused only when running in the image
 //! (`NWUI_CONTAINER`); elsewhere a loopback port belongs to someone else's service. The
 //! management UI itself stays a valid direct HTTP target, where rendering sanitizes headers.
-use std::net::{IpAddr, Ipv6Addr, ToSocketAddrs, UdpSocket};
-use std::time::Duration;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs, UdpSocket};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::reserved_ports::{PortHolder, PortHolderKind};
 use super::resources::{Resource, field_error};
 use super::self_proxy::ADMIN_UI_PORT;
 use crate::config::RuntimeConfig;
 use crate::error::ApiError;
 
-pub(crate) fn internal_ports(config: &RuntimeConfig) -> Vec<(u16, &'static str)> {
+pub(crate) fn internal_ports(config: &RuntimeConfig) -> Vec<(u16, PortHolderKind)> {
     let database = url::Url::parse(&config.database_url)
         .ok()
         .and_then(|u| u.port())
         .unwrap_or(5432);
     let mut ports=vec![
-        (config.web_port, "웹 앱"),
-        (config.listen.port(), "API"),
-        (database, "데이터베이스"),
+        (config.web_port, PortHolderKind::Admin),
+        (config.listen.port(), PortHolderKind::Admin),
+        (database, PortHolderKind::Database),
     ];
     let dns=crate::dns_guard::status(config);
-    if dns.available { ports.push((dns.endpoint.port(), "실행 중 이름 확인 서비스")); }
+    if dns.available { ports.push((dns.endpoint.port(), PortHolderKind::Dns)); }
     ports
 }
 
@@ -35,18 +39,31 @@ pub(crate) fn internal_ports(config: &RuntimeConfig) -> Vec<(u16, &'static str)>
 /// its own components. nginx routes `http://NAME` to an upstream block of that name before any
 /// address lookup, so a proxy to one of these reaches this container whatever port it names.
 /// The admin server and the ACME snippet use them; users' proxies must not.
-pub(crate) const RUNTIME_UPSTREAMS: [(&str, &str); 2] = [("nwui_api", "API"), ("nwui_web", "웹 앱")];
+pub(crate) const RUNTIME_UPSTREAMS: [&str; 2] = ["nwui_api", "nwui_web"];
 
 fn check_runtime_upstream(config: &RuntimeConfig, host: &str) -> Result<(), String> {
     if !config.in_container {
         return Ok(());
     }
-    match RUNTIME_UPSTREAMS.iter().find(|(name, _)| host.eq_ignore_ascii_case(name)) {
-        Some((name, owner)) => Err(format!(
-            "{name} 은(는) 이 컨테이너의 {owner}(으)로 가는 내부 upstream 이름이라 대상으로 쓸 수 없습니다. 관리 화면을 연결하려면 http://127.0.0.1:{ADMIN_UI_PORT} 를 쓰세요."
+    match RUNTIME_UPSTREAMS.iter().find(|name| host.eq_ignore_ascii_case(name)) {
+        Some(name) => Err(format!(
+            "{name}{} 관리 화면이 쓰는 이름이라 대상으로 사용할 수 없습니다. 관리 화면을 연결하려면 http://127.0.0.1:{ADMIN_UI_PORT}을 쓰세요.",
+            if name.ends_with('b') { "은" } else { "는" }
         )),
         None => Ok(()),
     }
+}
+
+/// A direct target names its scheme and host in full: `http://` or `https://`, then the host.
+/// Returns what stands between that beginning and the path or query.
+pub(crate) fn full_authority(target: &str) -> Option<&str> {
+    let rest = ["http://", "https://"].iter().find_map(|scheme| {
+        target
+            .get(..scheme.len())
+            .filter(|start| start.eq_ignore_ascii_case(scheme))
+            .map(|_| &target[scheme.len()..])
+    })?;
+    rest.split(['/', '?']).next().filter(|authority| !authority.is_empty())
 }
 
 /// A variable in the host or port (`http://$arg_u`, `http://127.0.0.1:$arg_p`) is resolved per
@@ -55,18 +72,13 @@ fn check_runtime_upstream(config: &RuntimeConfig, host: &str) -> Result<(), Stri
 /// (`http://10.0.0.5:8080/$1`, `…?q=$arg_q`) keep the destination fixed and stay allowed.
 /// Deliberately strict: `http://backend$request_uri` is refused too — its value is not checked
 /// statically — and `http://backend` forwards the request URI anyway.
-fn check_fixed_authority(config: &RuntimeConfig, target: &str) -> Result<(), String> {
+/// A target with a variable anywhere must name its scheme and host in full before it.
+pub(crate) fn check_fixed_authority(config: &RuntimeConfig, target: &str) -> Result<(), String> {
     if !config.in_container {
         return Ok(());
     }
-    let authority = target
-        .split_once("://")
-        .map(|(_, rest)| rest.split(['/', '?']).next().unwrap_or(""))
-        .unwrap_or("");
-    if authority.contains('$') {
-        return Err(format!(
-            "대상의 호스트·포트 자리에는 변수($…)를 쓸 수 없습니다: 요청마다 이 컨테이너의 내부 upstream 이나 포트로 바뀔 수 있습니다. 변수는 호스트 뒤 `/` 다음(경로·쿼리)에 쓰세요. `http://backend$request_uri` 대신 `http://backend` 라고 쓰면 nginx 가 요청 경로를 그대로 넘깁니다."
-        ));
+    if full_authority(target).unwrap_or(target).contains('$') {
+        return Err("대상의 호스트와 포트에는 변수($…)를 쓸 수 없습니다. 변수는 호스트 뒤의 경로나 쿼리에 쓰세요. `http://backend$request_uri` 대신 `http://backend`를 쓰면 요청 경로가 그대로 전달됩니다.".into());
     }
     Ok(())
 }
@@ -168,9 +180,6 @@ fn check_listener_host_port_with(entry: &str, own: &[u16], resolve: Resolve, is_
     Ok(())
 }
 
-pub(crate) fn check_listener_targets(config: &RuntimeConfig, kind: Resource, built: &Value, upstreams: &[Value]) -> Result<(), String> {
-    check_listener_targets_with(config, kind, built, upstreams, &system_resolve, &is_local_addr)
-}
 pub(crate) fn check_listener_targets_with(config: &RuntimeConfig, kind: Resource, built: &Value, upstreams: &[Value], resolve: Resolve, is_local: LocalAddr) -> Result<(), String> {
     if !config.in_container || kind == Resource::Upstream { return Ok(()); }
     let mut own: Vec<_> = built["listen"].as_u64().and_then(|p| u16::try_from(p).ok()).into_iter().collect();
@@ -202,7 +211,7 @@ pub(crate) fn check_listener_targets_with(config: &RuntimeConfig, kind: Resource
     check(built["upstreamId"].as_str(), built["config"]["proxyPass"].as_str(), built["config"]["resolveAtRuntime"] == true)?;
     for (index, location) in built["config"]["locations"].as_array().into_iter().flatten().enumerate() {
         check(location["upstreamId"].as_str(), location["proxyPass"].as_str(), location["resolveAtRuntime"] == true)
-            .map_err(|e| format!("location {} ({}): {e}", index + 1, location["path"].as_str().unwrap_or("?")))?;
+            .map_err(|e| format!("경로 {} ({}): {e}", index + 1, location["path"].as_str().unwrap_or("?")))?;
     }
     Ok(())
 }
@@ -223,12 +232,26 @@ pub type Resolve<'a> = &'a dyn Fn(&str, u16) -> Vec<IpAddr>;
 /// names such as `ip6-localhost`, and DNS names that answer 127.0.0.1 all count — comparing
 /// strings let those through. Empty when the lookup fails or takes longer than the limit.
 pub fn system_resolve(host: &str, port: u16) -> Vec<IpAddr> {
+    system_resolve_until(host, port, std::time::Instant::now() + LOOKUP_LIMIT).0
+}
+
+pub(crate) fn system_resolve_until(host: &str, port: u16, deadline: std::time::Instant) -> (Vec<IpAddr>, bool) {
+    let deadline = deadline.min(std::time::Instant::now() + LOOKUP_LIMIT);
+    if std::time::Instant::now() >= deadline {
+        return (Vec::new(), true);
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let name = host.to_owned();
     std::thread::spawn(move || {
-        let _ = tx.send(system_resolve_raw(&name, port));
+        if std::time::Instant::now() < deadline {
+            let _ = tx.send(system_resolve_raw(&name, port));
+        }
     });
-    rx.recv_timeout(LOOKUP_LIMIT).unwrap_or_default()
+    match rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        Ok(addresses) => (addresses, false),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (Vec::new(), true),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => (Vec::new(), false),
+    }
 }
 
 pub(crate) fn system_resolve_raw(host: &str, port: u16) -> Vec<IpAddr> {
@@ -236,6 +259,100 @@ pub(crate) fn system_resolve_raw(host: &str, port: u16) -> Vec<IpAddr> {
         .to_socket_addrs()
         .map(|addresses| addresses.map(|a| a.ip()).collect())
         .unwrap_or_default()
+}
+
+/// The last moment of a save at which a name may still be asked. Every name keeps its own
+/// [`LOOKUP_LIMIT`], so lookups end after 5 s at most: half of what a gateway waits for a node.
+const SAVE_LAST_LOOKUP: Duration = Duration::from_secs(3);
+const SAVE_LIVE_LOOKUPS: usize = 32;
+/// Reserved for documentation (RFC 5737): never local, loopback or metadata, so no check stops at it.
+const PLACEHOLDER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+
+/// The name answers of one save, shared by all its target checks. Names are asked side by side,
+/// so a slow one takes no time from the others and none is waved through because of it.
+///
+/// | The name | on an internal port | on a port of the server itself, or 8080 |
+/// |---|---|---|
+/// | answers within its 2 s | judged by its addresses | judged by its addresses |
+/// | answers later or never | refused | accepted, the apply asks again |
+/// | could not be asked in time | refused | refused ([`SaveLookups::finish`]) |
+///
+/// The first two rows are the rule from before the names shared their time. The third needs
+/// dozens of dead names in one save, which used to run on long after its caller had given up.
+pub(crate) struct SaveLookups {
+    lookup: Box<dyn Fn(&str, u16) -> Vec<IpAddr> + Send + Sync>,
+    last_start: Duration,
+    state: Mutex<SaveAnswers>,
+}
+
+#[derive(Default)]
+struct SaveAnswers {
+    first: Option<Instant>,
+    /// By name only: the port does not change the addresses.
+    answers: BTreeMap<String, Vec<IpAddr>>,
+    unasked: Option<String>,
+}
+
+impl SaveLookups {
+    pub(crate) fn new() -> Self {
+        Self::with(system_resolve, SAVE_LAST_LOOKUP)
+    }
+
+    pub(crate) fn with(lookup: impl Fn(&str, u16) -> Vec<IpAddr> + Send + Sync + 'static, last_start: Duration) -> Self {
+        Self { lookup: Box::new(lookup), last_start, state: Mutex::default() }
+    }
+
+    /// Runs `checks` twice: once to learn which names they need, then with the answers.
+    pub(crate) fn check<T>(&self, checks: impl Fn(Resolve) -> T) -> T {
+        let names = RefCell::new(BTreeMap::new());
+        checks(&|host, port| {
+            names.borrow_mut().insert(host.to_owned(), port);
+            vec![PLACEHOLDER]
+        });
+        self.ask(names.into_inner());
+        checks(&|host, port| self.answer(host, port))
+    }
+
+    /// Refuses a save with a name that could not be asked: it may lead back to this program.
+    pub(crate) fn finish(&self, field: &str) -> Result<(), ApiError> {
+        match &self.state.lock().unwrap().unasked {
+            Some(host) => Err(field_error(field, unanswered(host))),
+            None => Ok(()),
+        }
+    }
+
+    fn ask(&self, mut names: BTreeMap<String, u16>) {
+        let first = {
+            let mut state = self.state.lock().unwrap();
+            names.retain(|host, _| !state.answers.contains_key(host));
+            if names.is_empty() { return; }
+            *state.first.get_or_insert_with(Instant::now)
+        };
+        let workers = names.len().min(SAVE_LIVE_LOOKUPS);
+        let queue = Mutex::new(names.into_iter());
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    while first.elapsed() < self.last_start {
+                        let Some((host, port)) = queue.lock().unwrap().next() else { break };
+                        let addresses = (self.lookup)(&host, port);
+                        self.state.lock().unwrap().answers.insert(host, addresses);
+                    }
+                });
+            }
+        });
+    }
+
+    fn answer(&self, host: &str, port: u16) -> Vec<IpAddr> {
+        // Usually known by now. A check that depends on another answer asks for its name here.
+        self.ask(BTreeMap::from([(host.to_owned(), port)]));
+        let mut state = self.state.lock().unwrap();
+        if let Some(addresses) = state.answers.get(host) {
+            return addresses.clone();
+        }
+        state.unasked.get_or_insert_with(|| host.to_owned());
+        Vec::new()
+    }
 }
 
 /// Shared async boundary for target checks that may enter the blocking system resolver.
@@ -274,6 +391,10 @@ impl<'a> TargetLookup<'a> {
     }
 }
 
+fn unanswered(host: &str) -> String {
+    format!("{host}의 주소를 확인하지 못했습니다. 이 포트에는 바로 확인되는 이름이나 IP 주소를 쓰거나 「실행 중에 이름 확인」을 켜세요.")
+}
+
 fn check(config: &RuntimeConfig, host: &str, port: u16, lookup: TargetLookup<'_>) -> Result<(), String> {
     if literal_ip(host).is_some_and(metadata_address) {
         return Err("링크 로컬·클라우드 메타데이터 주소는 프록시 대상으로 쓸 수 없습니다.".into());
@@ -286,16 +407,16 @@ fn check(config: &RuntimeConfig, host: &str, port: u16, lookup: TargetLookup<'_>
     };
     let addresses = checked_addresses(host, port, lookup.resolver())?;
     if addresses.is_empty() && matches!(lookup, TargetLookup::Static(_)) {
-        return Err(format!(
-            "{host}의 주소를 확인하지 못했습니다. 이 포트에는 바로 확인되는 이름이나 IP 주소를 쓰거나 「실행 중에 이름 확인」을 켜세요."
-        ));
+        return Err(unanswered(host));
     }
     if !addresses.into_iter().any(this_container) {
         return Ok(());
     }
-    Err(format!(
-        "포트 {port} 는 이 컨테이너의 {owner} 포트라 대상으로 쓸 수 없습니다. 관리 화면을 연결하려면 http://127.0.0.1:{ADMIN_UI_PORT} 를 쓰세요."
-    ))
+    let mut message = PortHolder::new(owner).refusal(&port.to_string(), "대상으로 ");
+    if owner == PortHolderKind::Admin {
+        message.push_str(&format!(" 관리 화면을 연결하려면 {ADMIN_UI_PORT}을 쓰세요."));
+    }
+    Err(message)
 }
 
 /// A proxy_pass URL (`http://host[:port]/…`). Whether it is a valid URL is checked elsewhere.
@@ -344,11 +465,11 @@ pub(crate) fn check_host_port_using(config: &RuntimeConfig, entry: &str, lookup:
 /// Runtime DNS names are checked by the filtered listener, not NSS at save/start time.
 /// Literals still pass the existing local-component check; W2 rejects literals for direct mode.
 pub fn check_dynamic_url(config:&RuntimeConfig,target:&str)->Result<(),String> {
-    if super::internal_socket::is_unix_target(target){return Err("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.".into());}
+    if super::internal_socket::is_unix_target(target){return Err("unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다.".into());}
     check_url_using(config, target, TargetLookup::Runtime)
 }
 pub fn check_dynamic_host_port(config:&RuntimeConfig,entry:&str)->Result<(),String> {
-    if super::internal_socket::is_unix_target(entry){return Err("unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.".into());}
+    if super::internal_socket::is_unix_target(entry){return Err("unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다.".into());}
     let address=entry.split_whitespace().next().unwrap_or("");
     if let Some((host,_))=address.rsplit_once(':') {check_runtime_upstream(config,host.trim_matches(['[',']']))?;}
     check_host_port_using(config, entry, TargetLookup::Runtime)
@@ -364,20 +485,26 @@ pub fn is_dns_endpoint(entry:&str)->bool {
 }
 
 /// Resolve against the transaction's upstream rows before the ordinary target checks.
-pub fn check_built_with_upstreams(config:&RuntimeConfig,kind:Resource,built:&Value,upstreams:&[Value])->Result<(),ApiError>{
-    check_listener_targets(config,kind,built,upstreams).map_err(|m|field_error(if kind==Resource::Stream {"proxyPass"}else{"locations"},m))?;
+pub fn check_built_with_upstreams(config:&RuntimeConfig,kind:Resource,built:&Value,upstreams:&[Value],resolve:Resolve)->Result<(),ApiError>{
+    check_listener_targets_with(config,kind,built,upstreams,resolve,&is_local_addr).map_err(|m|field_error(if kind==Resource::Stream {"proxyPass"}else{"locations"},m))?;
     let mut resolved=built.clone();
     if kind==Resource::Server{resolved["config"]=super::location_refs::resolve_locations(&built["config"],&super::location_refs::upstream_names(upstreams)).map_err(|e|field_error("locations",e.to_string()))?;}
-    check_built_targets(config,kind,&resolved,upstreams)
+    check_built_targets(config,kind,&resolved,upstreams,resolve)
 }
 
 /// Save-time check of a parsed row, as a field error on the offending field.
 pub fn check_built(config: &RuntimeConfig, kind: Resource, built: &Value) -> Result<(), ApiError> {
-    check_listener_targets(config,kind,built,&[]).map_err(|m|field_error(if kind==Resource::Server && built["config"]["locations"].is_array(){"locations"}else{"proxyPass"},m))?;
-    check_built_targets(config,kind,built,&[])
+    check_listener_targets_with(config,kind,built,&[],&system_resolve,&is_local_addr).map_err(|m|field_error(if kind==Resource::Server && built["config"]["locations"].is_array(){"locations"}else{"proxyPass"},m))?;
+    check_built_targets(config,kind,built,&[],&system_resolve)
 }
 
-fn check_built_targets(config: &RuntimeConfig, kind: Resource, built: &Value, upstreams: &[Value]) -> Result<(), ApiError> {
+fn check_built_targets(config: &RuntimeConfig, kind: Resource, built: &Value, upstreams: &[Value], resolve: Resolve) -> Result<(), ApiError> {
+    let host_port = |dynamic: bool, entry: &str| {
+        if dynamic { check_dynamic_host_port(config, entry) } else { check_host_port_with(config, entry, resolve) }
+    };
+    let url = |dynamic: bool, target: &str| {
+        if dynamic { check_dynamic_url(config, target) } else { check_url_with(config, target, resolve) }
+    };
     let strings = |value: &Value| -> Vec<String> {
         value
             .as_array()
@@ -387,29 +514,25 @@ fn check_built_targets(config: &RuntimeConfig, kind: Resource, built: &Value, up
     match kind {
         Resource::Upstream => {
             for server in strings(&built["servers"]) {
-                let check=if built["resolveAtRuntime"]==true {check_dynamic_host_port}else{check_host_port};
-                check(config, &server).map_err(|m| field_error("servers", m))?;
+                host_port(built["resolveAtRuntime"]==true, &server).map_err(|m| field_error("servers", m))?;
             }
         }
         Resource::Stream => {
             if let Some(target) = built["proxyPass"].as_str() {
-                let check=if built["resolveAtRuntime"]==true {check_dynamic_host_port}else{check_host_port};
-                check(config, target).map_err(|m| field_error("proxyPass", m))?;
+                host_port(built["resolveAtRuntime"]==true, target).map_err(|m| field_error("proxyPass", m))?;
             }
         }
         Resource::Server => {
             if let Some(target) = built["config"]["proxyPass"].as_str().filter(|target| referenced_upstream(upstreams,None,Some(target)).is_none()) {
-                let check=if built["config"]["resolveAtRuntime"]==true {check_dynamic_url}else{check_url};
-                check(config, target).map_err(|m| field_error("proxyPass", m))?;
+                url(built["config"]["resolveAtRuntime"]==true, target).map_err(|m| field_error("proxyPass", m))?;
             }
             for (i, location) in built["config"]["locations"].as_array().into_iter().flatten().enumerate() {
                 if location["upstreamId"].as_str().is_some(){continue;}
                 if let Some(target) = location["proxyPass"].as_str().filter(|target| referenced_upstream(upstreams,None,Some(target)).is_none()) {
-                    // Named like the other location errors (1.17.2): `location N (/path): …`.
+                    // Named like the other path errors: `경로 N (/path): …`.
                     let path = location["path"].as_str().unwrap_or("?");
-                    let check=if location["resolveAtRuntime"]==true {check_dynamic_url}else{check_url};
-                    check(config, target)
-                        .map_err(|m| field_error("locations", format!("location {} ({path}): {m}", i + 1)))?;
+                    url(location["resolveAtRuntime"]==true, target)
+                        .map_err(|m| field_error("locations", format!("경로 {} ({path}): {m}", i + 1)))?;
                 }
             }
         }
@@ -465,9 +588,50 @@ mod dns_tests {
     }
 
     #[test]
+    fn a_direct_target_with_a_variable_names_its_scheme_and_host_in_full() {
+        let (mut config, _dir) = configured();
+        let must_not_resolve = |_: &str, _: u16| panic!("unexpected address lookup");
+        let refused = ["http:$arg_u", "https:$arg_u", "http:/$arg_u", "http:///$arg_u", "http:$http_x_target", "http:192.0.2.10/$1", "http://$arg_u"];
+        for target in refused {
+            assert!(check_url_with(&config, target, &must_not_resolve).unwrap_err().contains("변수"), "{target}");
+            let whole = json!({"config":{"proxyPass":target}});
+            assert!(check_built(&config, Resource::Server, &whole).is_err(), "{target}");
+            let path = json!({"config":{"locations":[{"path":"/ok","proxyPass":"http://192.0.2.10:9000"},{"path":"/p","proxyPass":target}]}});
+            assert!(check_built(&config, Resource::Server, &path).is_err(), "{target}");
+        }
+        for target in ["http://192.0.2.10:9000/$1?q=$arg_q", "https://backend.invalid/$1", "HTTPS://192.0.2.10?q=$arg_q", "http://unix:/tmp/app.sock:/api/?q=$arg_q"] {
+            assert!(check_url_with(&config, target, &must_not_resolve).is_ok(), "{target}");
+        }
+        config.in_container = false;
+        for target in refused {
+            assert!(check_url_with(&config, target, &must_not_resolve).is_ok(), "{target}");
+        }
+    }
+    #[test]
+    fn the_full_authority_is_read_behind_the_scheme() {
+        for (target, authority) in [
+            ("http://backend", Some("backend")), ("HTTPS://10.0.0.5:8443/x?y=1", Some("10.0.0.5:8443")),
+            ("http://[2001:db8::1]:80?x", Some("[2001:db8::1]:80")), ("http://unix:/tmp/app.sock:/", Some("unix:")),
+            ("http:backend", None), ("http:/backend", None), ("http:///backend", None), ("http://", None),
+            ("http://?x=1", None), ("backend:80", None), ("ftp://backend", None), ("http:backend/?next=http://other", None), ("", None),
+        ] {
+            assert_eq!(full_authority(target), authority, "{target}");
+        }
+    }
+    #[test]
     fn guard_port_is_an_internal_target_only_when_it_is_available() {
         let (config,_dir)=configured();
-        assert!(check_url(&config,"http://127.0.0.1:5354").is_err());
+        for (port, message) in [
+            (3000, "3000은 관리 화면이 쓰는 포트라 대상으로 사용할 수 없습니다. 관리 화면을 연결하려면 8080을 쓰세요."),
+            (3001, "3001은 관리 화면이 쓰는 포트라 대상으로 사용할 수 없습니다. 관리 화면을 연결하려면 8080을 쓰세요."),
+            (5432, "5432는 관리 화면의 데이터베이스가 쓰는 포트라 대상으로 사용할 수 없습니다."),
+            (5354, "5354는 「실행 중에 이름 확인」이 쓰는 포트라 대상으로 사용할 수 없습니다."),
+        ] {
+            assert_eq!(check_url(&config,&format!("http://127.0.0.1:{port}")).unwrap_err(), message);
+        }
+        for (host, topic) in [("nwui_api", "는"), ("nwui_web", "은")] {
+            assert_eq!(check_url(&config,&format!("http://{host}")).unwrap_err(), format!("{host}{topic} 관리 화면이 쓰는 이름이라 대상으로 사용할 수 없습니다. 관리 화면을 연결하려면 http://127.0.0.1:8080을 쓰세요."));
+        }
         assert!(check_url(&config,"http://127.0.0.1:8080").is_ok());
         std::fs::write(&config.target_dns.descriptor_path,serde_json::to_vec(&Descriptor::unavailable(&config.target_dns,"existing listener")).unwrap()).unwrap();
         assert!(check_url(&config,"http://127.0.0.1:5354").is_ok(),"first-upgrade conflict must not reinterpret existing static targets");
@@ -534,12 +698,18 @@ mod fxb_security_tests {
         assert!(check_built(&cfg,Resource::Server,&json!({"listen":18086,"config":{"proxyPass":"http://10.0.0.5:18086"}})).is_ok());
     }
     #[test]
+    fn a_loop_to_the_own_port_names_the_path() {
+        let row=json!({"listen":18086,"config":{"locations":[{"path":"/ok","proxyPass":"http://10.0.0.5:80"},{"path":"/api","proxyPass":"http://127.0.0.1:18086"}]}});
+        let error=check_built(&config(),Resource::Server,&row).unwrap_err();
+        assert_eq!(error.field_errors.unwrap()["locations"],"경로 2 (/api): 이 서버 자신의 포트 18086로 보내면 요청이 자기 자신에게 무한히 되돌아옵니다.");
+    }
+    #[test]
     fn fxb_w3_named_member_is_checked_in_its_consuming_server() {
         let cfg=config();let upstreams=vec![json!({"id":"up","name":"backend","servers":["127.0.0.1:18086"]})];
         let row=json!({"listen":18086,"config":{"locations":[{"path":"/","upstreamId":"up"}]}});
-        assert!(check_built_with_upstreams(&cfg,Resource::Server,&row,&upstreams).is_err());
+        assert!(check_built_with_upstreams(&cfg,Resource::Server,&row,&upstreams,&system_resolve).is_err());
         let other=json!({"listen":18087,"config":{"locations":[{"path":"/","upstreamId":"up"}]}});
-        assert!(check_built_with_upstreams(&cfg,Resource::Server,&other,&upstreams).is_ok());
+        assert!(check_built_with_upstreams(&cfg,Resource::Server,&other,&upstreams,&system_resolve).is_ok());
     }
     #[test]
     fn fxb3_legacy_admin_members_and_streams_remain_accepted() {
@@ -584,5 +754,90 @@ mod q23_tests {
         let no_lookup=|_:&str,_:u16|panic!("Unix target reached DNS");
         for target in ["http://unix:/tmp/x.sock","http://unix:/var/run/app.sock:/api/","http://unix:3001"] {assert!(check_url_with(&config,target,&no_lookup).is_ok());}
         for target in ["unix:3001","unix:8080 weight=2"] {assert!(check_host_port_with(&config,target,&no_lookup).is_ok());assert!(check_listener_host_port(target,&[3001,8080],&no_lookup).is_ok());}
+    }
+}
+
+#[cfg(test)]
+mod save_lookup_tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn config() -> RuntimeConfig {
+        RuntimeConfig::read(|key| match key {
+            "DATABASE_URL" => Some("postgres://test@127.0.0.1/db".into()),
+            "AUTH_SECRET" => Some("test-only".into()),
+            "NWUI_CONTAINER" => Some("1".into()),
+            _ => None,
+        }).unwrap()
+    }
+    fn server(targets: &[String]) -> Value {
+        let locations: Vec<_> = targets.iter().enumerate()
+            .map(|(i, target)| json!({"path":format!("/{i}"),"proxyPass":format!("http://{target}")})).collect();
+        json!({"listen":18086,"config":{"locations":locations}})
+    }
+    fn save(lookups: &SaveLookups, targets: &[String]) -> Result<(), ApiError> {
+        let (config, built) = (config(), server(targets));
+        lookups.check(|resolve| check_built_with_upstreams(&config, Resource::Server, &built, &[], resolve))?;
+        lookups.finish("locations")
+    }
+    fn message(result: Result<(), ApiError>) -> String {
+        result.unwrap_err().field_errors.unwrap()["locations"].clone()
+    }
+
+    #[test]
+    fn names_of_a_save_are_asked_side_by_side_and_once() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (live, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let lookups = {
+            let (calls, live, peak) = (calls.clone(), live.clone(), peak.clone());
+            SaveLookups::with(move |host, _| {
+                calls.lock().unwrap().push(host.to_owned());
+                peak.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(100));
+                live.fetch_sub(1, Ordering::SeqCst);
+                Vec::new()
+            }, SAVE_LAST_LOOKUP)
+        };
+        let names: Vec<_> = (0..6).map(|i| format!("dead{i}.test")).collect();
+        let targets: Vec<_> = names.iter().chain(&names).map(|name| format!("{name}:18086")).collect();
+        assert!(save(&lookups, &targets).is_ok(), "a name without an answer passes on the server's own port, as before");
+        assert!(save(&lookups, &targets).is_ok(), "a second check of the same save uses the same answers");
+        let mut asked = calls.lock().unwrap().clone();
+        asked.sort();
+        assert_eq!(asked, names);
+        assert!(peak.load(Ordering::SeqCst) > 1, "one slow name must not make the next one wait");
+    }
+
+    #[test]
+    fn what_is_refused_depends_on_the_answer_and_never_on_the_time_left() {
+        let loopback: fn(&str, u16) -> Vec<IpAddr> = |_, _| vec!["127.0.0.1".parse().unwrap()];
+        let elsewhere: fn(&str, u16) -> Vec<IpAddr> = |_, _| vec!["203.0.113.9".parse().unwrap()];
+        let none: fn(&str, u16) -> Vec<IpAddr> = |_, _| Vec::new();
+        for (port, answer, refused) in [
+            (18086, loopback, true), (18086, elsewhere, false), (18086, none, false),
+            (3001, loopback, true), (3001, elsewhere, false), (3001, none, true),
+        ] {
+            let target = [format!("name.test:{port}")];
+            assert_eq!(save(&SaveLookups::with(answer, SAVE_LAST_LOOKUP), &target).is_err(), refused, "port {port}");
+            // No time left: nothing is asked, and nothing passes unseen.
+            let late = SaveLookups::with(|_, _| panic!("asked after the save's time"), Duration::ZERO);
+            assert!(message(save(&late, &target)).contains("name.test의 주소를 확인하지 못했습니다."), "port {port}");
+        }
+        let late = SaveLookups::with(|_, _| panic!("a port of nobody needs no lookup"), Duration::ZERO);
+        assert!(save(&late, &["name.test:9000".into()]).is_ok());
+    }
+
+    #[test]
+    fn dead_names_do_not_hide_a_loop_behind_them() {
+        let lookups = SaveLookups::with(|host, _| {
+            if host == "loop.test" { return vec!["127.0.0.1".parse().unwrap()]; }
+            std::thread::sleep(Duration::from_millis(20));
+            Vec::new()
+        }, SAVE_LAST_LOOKUP);
+        let mut targets: Vec<_> = (0..SAVE_LIVE_LOOKUPS + 8).map(|i| format!("dead{i}.test:18086")).collect();
+        targets.push("loop.test:18086".into());
+        assert!(message(save(&lookups, &targets)).contains("자기 자신에게 무한히 되돌아옵니다."));
     }
 }

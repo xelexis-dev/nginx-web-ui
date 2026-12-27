@@ -7,6 +7,7 @@ import {
   linkClassName,
   EmptyState,
   Icon,
+  InfoTip,
   PageHeader,
   StatusBadge,
   Surface,
@@ -251,7 +252,7 @@ function ServerHealth({ servers }: { servers: OverviewVM["servers"] }) {
             <div className={styles.inset}>
               <Banner
                 tone="warning"
-                title="인증서 상태를 읽지 못해 TLS 를 확인할 수 없습니다."
+                title="인증서 상태를 읽지 못해 TLS를 확인할 수 없습니다."
               />
             </div>
           ) : null}
@@ -268,15 +269,18 @@ function ServerHealth({ servers }: { servers: OverviewVM["servers"] }) {
               {servers.data.rows.map((s) => (
                 <Tr key={s.id} pending={s.pending}>
                   <Td cell="status">
-                    <StatusBadge tone={s.health.tone}>
-                      {s.health.label}
-                    </StatusBadge>
+                    {s.health.reason ? (
+                      <InfoTip trigger={<StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>}>
+                        {s.health.reason}
+                      </InfoTip>
+                    ) : (
+                      <StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>
+                    )}
                   </Td>
                   <Td
                     cell="primary"
                     wrap
                     icon={<Icon name="servers" />}
-                    secondary={s.health.reason}
                   >
                     <span className={styles.name}>
                       <Link href={`/reverse-proxy/${s.id}`}>
@@ -365,6 +369,7 @@ const CHANGE_LABEL: Record<string, string> = {
   added: "추가",
   changed: "변경",
   removed: "삭제",
+  skipped: "적용에서 제외됨",
 };
 /** 옆 칸에 보이는 미적용 항목 수. 나머지는 개수로만 말한다(전체 diff 는 셸의 「설정 적용」에 있다). */
 const PENDING_SHOWN = 6;
@@ -392,9 +397,16 @@ function PendingPanel({ servers }: { servers: OverviewVM["servers"] }) {
             {servers.data.pendingItems.slice(0, PENDING_SHOWN).map((item) => (
               <li key={`${item.status}-${item.key}`}>
                 <span className={styles.strong}>{item.label}</span>
-                <span className={styles.muted}>
-                  {CHANGE_LABEL[item.status] ?? item.status}
-                </span>
+                {item.status === "skipped" ? (
+                  <InfoTip trigger={<span className={styles.excluded}>{CHANGE_LABEL.skipped}</span>}>
+                    {item.keepsPrevious ? "이전 설정을 유지합니다." : "이 항목은 지금 동작하지 않습니다."}
+                    {item.reason ? <><br />{item.reason}</> : null}
+                  </InfoTip>
+                ) : (
+                  <span className={styles.muted}>
+                    {CHANGE_LABEL[item.status] ?? item.status}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

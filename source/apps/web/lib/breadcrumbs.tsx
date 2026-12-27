@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { apiRead, readView } from "./api-client";
+import { AdminOnly } from "@/components/operations/shell-role";
 import { Time } from "@/components/time/time";
+import { formatTime } from "@repo/presentation/time";
+import { routeParam } from "./route-param";
+import { installationTimeZone } from "./time-zone";
+import { userName } from "./user-name";
 
 type Name =
   | "server"
@@ -28,7 +33,7 @@ export interface BreadcrumbPageProps {
   params?: Promise<Record<string, string>>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
-const BACKUP_CRUMBS = [["설정", null], ["관리자", "/admin/settings/general"], ["백업", "/admin/backups"]] as const;
+const BACKUP_CRUMBS = [["관리자 패널", "/admin"], ["백업", "/admin/backups"]] as const;
 const KEY_CRUMBS = [...BACKUP_CRUMBS, ["백업 키", "/admin/backups/keys"]] as const;
 
 export const breadcrumbRoutes = {
@@ -104,7 +109,7 @@ export const breadcrumbRoutes = {
       ["계정", "/account"],
       ["패스키", "/account/passkeys"],
     ],
-    action: "새로 만들기",
+    action: "등록",
   },
   "/account/tokens/[id]": {
     items: [
@@ -226,7 +231,7 @@ export const breadcrumbRoutes = {
       ["운영", null],
       ["노드", "/nodes"],
     ],
-    action: "새로 만들기",
+    action: "연결",
   },
   "/nodes": {
     items: [
@@ -353,8 +358,7 @@ export const breadcrumbRoutes = {
   },
   "/admin/notifications/mail/[id]/edit": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["메일", "/admin/notifications/mail"],
     ],
     name: "mail",
@@ -363,8 +367,7 @@ export const breadcrumbRoutes = {
   },
   "/admin/notifications/mail/[id]": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["메일", "/admin/notifications/mail"],
     ],
     name: "mail",
@@ -373,23 +376,20 @@ export const breadcrumbRoutes = {
   },
   "/admin/notifications/mail/new": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["메일", "/admin/notifications/mail"],
     ],
     action: "새로 만들기",
   },
   "/admin/notifications/mail": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["메일", "/admin/notifications/mail"],
     ],
   },
   "/admin/notifications/webhooks/[id]/edit": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["Webhook", "/admin/notifications/webhooks"],
     ],
     name: "webhook",
@@ -398,8 +398,7 @@ export const breadcrumbRoutes = {
   },
   "/admin/notifications/webhooks/[id]": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["Webhook", "/admin/notifications/webhooks"],
     ],
     name: "webhook",
@@ -408,23 +407,20 @@ export const breadcrumbRoutes = {
   },
   "/admin/notifications/webhooks/new": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["Webhook", "/admin/notifications/webhooks"],
     ],
     action: "새로 만들기",
   },
   "/admin/notifications/webhooks": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["Webhook", "/admin/notifications/webhooks"],
     ],
   },
   "/admin/oauth/[id]/edit": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["OAuth 로그인", "/admin/oauth"],
     ],
     name: "provider",
@@ -433,8 +429,7 @@ export const breadcrumbRoutes = {
   },
   "/admin/oauth/[id]": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["OAuth 로그인", "/admin/oauth"],
     ],
     name: "provider",
@@ -443,24 +438,20 @@ export const breadcrumbRoutes = {
   },
   "/admin/oauth/new": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["OAuth 로그인", "/admin/oauth"],
     ],
     action: "새로 만들기",
   },
   "/admin/oauth": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["OAuth 로그인", "/admin/oauth"],
     ],
   },
   "/admin": {
-    items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
-    ],
+    items: [["관리자 패널", "/admin"]],
+    action: "대시보드",
   },
   "/admin/backups": { items: BACKUP_CRUMBS },
   "/admin/backups/new": { items: BACKUP_CRUMBS, action: "지금 백업" },
@@ -479,50 +470,43 @@ export const breadcrumbRoutes = {
   "/admin/backups/keys/[id]/retire": { items: KEY_CRUMBS, action: "폐기" },
   "/admin/pending": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["승인 대기", "/admin/pending"],
     ],
   },
   "/admin/secrets": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["저장된 비밀값", "/admin/secrets"],
     ],
   },
   "/admin/security": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["보안", "/admin/security"],
     ],
   },
   "/admin/settings/general": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["일반", "/admin/settings/general"],
     ],
   },
   "/admin/settings/smtp": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["SMTP 설정", "/admin/settings/smtp"],
     ],
   },
   "/admin/smtp": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["SMTP 설정", "/admin/smtp"],
     ],
   },
   "/admin/tokens/[id]": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["서버 토큰", "/admin/tokens"],
     ],
     name: "token",
@@ -531,23 +515,20 @@ export const breadcrumbRoutes = {
   },
   "/admin/tokens/new": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["서버 토큰", "/admin/tokens"],
     ],
     action: "새로 만들기",
   },
   "/admin/tokens": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["서버 토큰", "/admin/tokens"],
     ],
   },
   "/admin/users/[id]/edit": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["사용자", "/admin/users"],
     ],
     name: "user",
@@ -556,8 +537,7 @@ export const breadcrumbRoutes = {
   },
   "/admin/users/[id]": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["사용자", "/admin/users"],
     ],
     name: "user",
@@ -566,16 +546,14 @@ export const breadcrumbRoutes = {
   },
   "/admin/users/new": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["사용자", "/admin/users"],
     ],
     action: "새로 만들기",
   },
   "/admin/users": {
     items: [
-      ["설정", null],
-      ["관리자", "/admin/settings/general"],
+      ["관리자 패널", "/admin"],
       ["사용자", "/admin/users"],
     ],
   },
@@ -721,7 +699,7 @@ function field(value: unknown, path: string): unknown {
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
-function nameFrom(kind: Name, value: unknown): ReactNode {
+function nameFrom(kind: Name, value: unknown): string | undefined {
   switch (kind) {
     case "server":
       return text(
@@ -752,14 +730,18 @@ function nameFrom(kind: Name, value: unknown): ReactNode {
     case "backup": {
       // Snapshots and backups are named by their time (DESIGN.md §1.3 «Snapshot names»).
       const iso = text(field(value, kind === "history" ? "iso" : "createdAt"));
-      return iso && Number.isFinite(Date.parse(iso)) ? <Time value={iso} label="none" /> : undefined;
+      return iso && Number.isFinite(Date.parse(iso)) ? iso : undefined;
     }
     case "audit":
       return text(field(value, "log.action"));
     case "mail":
       return text(field(value, "label")) ?? text(field(value, "address"));
-    case "user":
-      return text(field(value, "email"));
+    case "user": {
+      const email = field(value, "email");
+      const displayName = field(value, "displayName");
+      if (email === undefined && displayName === undefined && !text(field(value, "id"))) return;
+      return userName({ email: text(email), displayName: text(displayName) });
+    }
     case "passkey":
       return text(field(value, "passkey.name"));
     default:
@@ -768,8 +750,55 @@ function nameFrom(kind: Name, value: unknown): ReactNode {
 }
 function expand(path: string, params: Record<string, string>): string {
   return path.replace(/\[([^\]]+)\]/g, (_, key: string) =>
-    encodeURIComponent(params[key] ?? ""),
+    encodeURIComponent(routeParam(params[key] ?? "")),
   );
+}
+
+async function readNodeName(id?: string): Promise<string | undefined> {
+  if (!id) return;
+  try {
+    const value = await readView<{ node: { name: string } }>(`/nodes/${id}/layout`);
+    return text(value.node.name);
+  } catch {
+    // The layout owns the error response.
+  }
+}
+
+async function readResourceName(
+  route: BreadcrumbRoute,
+  params: Record<string, string>,
+  node: boolean,
+  props: BreadcrumbPageProps,
+): Promise<string | undefined> {
+  if (!route.source || !route.name) return;
+  try {
+    const path = expand(route.source, params);
+    const value = path.startsWith("/api/")
+      ? await apiRead<unknown>(path)
+      : await readView<unknown>(path, route.query ? await props.searchParams : undefined);
+    return nameFrom(route.name, node
+      ? field(value, "ok") === true ? field(value, "data") : undefined
+      : value);
+  } catch {
+    // The page owns the error response.
+  }
+}
+
+/** Metadata uses the same request-scoped reads as the breadcrumb slot and page. */
+export async function breadcrumbMetadata(
+  pattern: keyof typeof breadcrumbRoutes,
+  fallback: string,
+  props: BreadcrumbPageProps,
+) {
+  const route: BreadcrumbRoute = breadcrumbRoutes[pattern];
+  const params = (await props.params) ?? {};
+  const node = pattern.startsWith("/nodes/[id]");
+  const nodeName = node ? await readNodeName(params.id) : undefined;
+  const name = await readResourceName(route, params, node, props);
+  const title = name && (route.name === "history" || route.name === "backup")
+    ? formatTime(name, installationTimeZone())
+    : name ?? fallback;
+  return { title: nodeName ? `${title} · ${nodeName}` : title };
 }
 
 /** The slot has no navigation policy: failed reads leave all redirects/errors with the page. */
@@ -783,15 +812,8 @@ export async function renderBreadcrumbs(
   const items: { label: ReactNode; href?: string }[] = [];
   if (node) {
     items.push({ label: "운영" }, { label: "노드", href: "/nodes" });
-    try {
-      const value = await readView<{ node: { name: string } }>(
-        `/nodes/${params.id}/layout`,
-      );
-      const name = text(value.node.name);
-      if (name) items.push({ label: name, href: `/nodes/${params.id}` });
-    } catch {
-      /* The node layout owns its auth and error handling. */
-    }
+    const name = await readNodeName(params.id);
+    if (name) items.push({ label: name, href: `/nodes/${params.id}` });
   }
   items.push(
     ...route.items.map(([label, href]) => ({
@@ -802,27 +824,11 @@ export async function renderBreadcrumbs(
   if (pattern.startsWith("/admin/backups/keys/[id]") && params.id) {
     items.push({ label: params.id, href: expand("/admin/backups/keys/[id]", params) });
   }
-  let resource: ReactNode;
+  const name = await readResourceName(route, params, node, props);
+  const resource = name && (route.name === "history" || route.name === "backup")
+    ? <Time value={name} label="none" />
+    : name;
   if (route.source && route.name) {
-    try {
-      const path = expand(route.source, params);
-      const value = path.startsWith("/api/")
-        ? await apiRead<unknown>(path)
-        : await readView<unknown>(
-            path,
-            route.query ? await props.searchParams : undefined,
-          );
-      resource = nameFrom(
-        route.name,
-        node
-          ? field(value, "ok") === true
-            ? field(value, "data")
-            : undefined
-          : value,
-      );
-    } catch {
-      /* The recognized page still renders its own error, redirect or 404. */
-    }
     if (resource)
       items.push({
         label: resource,
@@ -840,25 +846,23 @@ export async function renderBreadcrumbs(
   return (
     <nav aria-label="경로">
       <ol>
-        {items.map((item, index) => (
-          <li key={index}>
-            {item.href && index < items.length - 1 ? (
-              <Link
-                href={item.href}
-                title={typeof item.label === "string" ? item.label : undefined}
-              >
-                {item.label}
-              </Link>
-            ) : (
-              <span
-                aria-current={index === items.length - 1 ? "page" : undefined}
-                title={typeof item.label === "string" ? item.label : undefined}
-              >
-                {item.label}
-              </span>
-            )}
-          </li>
-        ))}
+        {items.map((item, index) => {
+          const title = typeof item.label === "string" ? item.label : undefined;
+          const plain = (
+            <span aria-current={index === items.length - 1 ? "page" : undefined} title={title}>
+              {item.label}
+            </span>
+          );
+          const link = item.href && index < items.length - 1
+            ? <Link href={item.href} title={title}>{item.label}</Link>
+            : null;
+          return (
+            <li key={index}>
+              {/* A refused admin page keeps its trail in the gateway's shell, where these links would be refused too. */}
+              {link && pattern.startsWith("/admin") ? <AdminOnly fallback={plain}>{link}</AdminOnly> : link ?? plain}
+            </li>
+          );
+        })}
       </ol>
     </nav>
   );

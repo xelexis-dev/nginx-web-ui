@@ -272,6 +272,13 @@ async fn wrong_codes_are_throttled_like_account_verification() {
     let secret = enrolled(&db, "oa", "oa@example.test", false).await;
     let app = app(&db);
     let session = session_cookie("oa", json!({"externalLogin": true, "mfaVerified": true}));
+    // What can never be a code is told, not counted: every complete wrong code below still has its attempt.
+    for _ in 0..nwui_api::auth::throttle::MAX_FAILURES {
+        for code in ["12345", "1234567", "12345a", OLD[0]] {
+            let partial = regenerate(&app, &session, &format!("code={code}")).await;
+            assert_eq!((partial.status, partial.field("code")), (StatusCode::BAD_REQUEST, CODE_WRONG), "{code}");
+        }
+    }
     for _ in 0..nwui_api::auth::throttle::MAX_FAILURES {
         assert_eq!(regenerate(&app, &session, &format!("code={}", wrong_code(&secret))).await.status, StatusCode::BAD_REQUEST);
     }

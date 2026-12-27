@@ -69,7 +69,7 @@ export function RouteEditor({
           <TextInput
             value={route.path}
             onChange={(e) => onChange({ path: e.target.value })}
-            aria-label={`location ${index + 1} path`}
+            aria-label={`경로 ${index + 1}: 경로 (location path)`}
           />
         </Field>
         <FieldGroup id={`route-target-${index}`} legend="보낼 곳">
@@ -98,8 +98,8 @@ export function RouteEditor({
                 ]}
                 aria-label={
                   nodeName
-                    ? `Upstream (${nodeName}의 목록)`
-                    : `location ${index + 1} upstream`
+                    ? `경로 ${index + 1} Upstream (${nodeName}의 목록)`
+                    : `경로 ${index + 1} Upstream`
                 }
               />
             </Field>
@@ -109,7 +109,7 @@ export function RouteEditor({
                 value={route.proxyPass}
                 onChange={(e) => onChange({ proxyPass: e.target.value })}
                 placeholder="http://127.0.0.1:3000"
-                aria-label={`location ${index + 1} proxy_pass`}
+                aria-label={`경로 ${index + 1} proxy_pass 주소`}
               />
             </Field>
           )}
@@ -165,7 +165,7 @@ export function RouteEditor({
                   { value: "on", label: "켜기" },
                   { value: "off", label: "끄기" },
                 ]}
-                aria-label={`location ${index + 1} ${key === "cacheEnabled" ? "캐시" : "gzip"}`}
+                aria-label={`경로 ${index + 1} ${label}`}
               />
             </Field>
           ))}
@@ -187,7 +187,7 @@ export function RouteEditor({
                 { value: "whitelist", label: "허용 목록" },
                 { value: "blacklist", label: "차단 목록" },
               ]}
-              aria-label={`location ${index + 1} IP 접근 제어 모드`}
+              aria-label={`경로 ${index + 1}: 이 경로 IP 접근 제어`}
             />
           </Field>
           {route.ipAccess ? (

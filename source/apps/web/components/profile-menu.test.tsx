@@ -20,6 +20,9 @@ vi.mock("./api-form", () => ({
     action: ActionRef;
     children: ReactNode;
   }) => <form data-action={action.id}>{children}</form>,
+  ApiFormButton: ({ children, pendingLabel }: { children: ReactNode; pendingLabel: string }) => (
+    <button type="submit" data-waiting={pendingLabel}>{children}</button>
+  ),
 }));
 import { ProfileMenu } from "./profile-menu";
 import { HeaderActions } from "./operations/header-actions";
@@ -30,16 +33,17 @@ const build = { version: "2.0.0", sha: "4cb2751", fullSha: FULL_SHA };
 // Behaviour (toggle, Escape, backdrop, drawer) is checked in the browser on the Storybook export; this
 // node renderer only sees the open markup.
 it.each(["admin", "editor", "viewer"] as const)(
-  "shows the account, build and sign-out without an admin link for %s",
+  "shows account, build, sign-out and the role-specific links for %s",
   (role) => {
     const html = renderToStaticMarkup(
       <ProfileMenu email="member@example.test" role={role} {...build} />,
     );
-    expect(html).not.toContain('href="/admin"');
-    expect(html).not.toContain("관리자 패널");
+    expect(html.includes('href="/admin"')).toBe(role === "admin");
+    expect(html.includes('aria-label="관리자"')).toBe(role === "admin");
+    expect(html).not.toContain('aria-current="true"');
     expect(html).not.toMatch(/role="menu(item)?"/);
     expect(html).toMatch(
-      /<form data-action="session\.signOut"><button type="submit"[^>]*>(?:(?!<\/button>)[\s\S])*<span>모든 기기에서 로그아웃<\/span><\/button><\/form>/,
+      /<form data-action="session\.signOut"><button type="submit" data-waiting="로그아웃 중…">(?:(?!<\/button>)[\s\S])*<span>모든 기기에서 로그아웃<\/span><\/button><\/form>/,
     );
     expect(html).toContain('title="member@example.test"');
     expect(html).toContain("member@<wbr/>example.<wbr/>test");
@@ -100,4 +104,12 @@ it("keeps the account dialog heading out of the page banner landmarks", () => {
   expect(html).toContain('role="dialog"');
   expect(html).toContain("로그인 계정");
   expect(html).not.toMatch(/<header(?:\s|>)|role="banner"/);
+});
+
+it.each(["admin", "editor", "viewer"] as const)("marks only the admin profile link current inside the console for %s", (role) => {
+  const html = renderToStaticMarkup(
+    <ProfileMenu email="member@example.test" role={role} adminConsole {...build} />,
+  );
+  const link = html.match(/<a[^>]*href="\/admin"[^>]*>/)?.[0];
+  expect(link?.includes('aria-current="true"') ?? false).toBe(role === "admin");
 });

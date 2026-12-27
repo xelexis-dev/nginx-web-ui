@@ -5,6 +5,8 @@ import { API, BACKUPS, type ProofOptions } from "../../../backup-api";
 import { BackupOperation } from "../../../backup-operation";
 import type { Key } from "../../key-pages";
 
+export const metadata = { title: "키 폐기" };
+
 export default async function BackupKeyActionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [keys, options] = await Promise.all([

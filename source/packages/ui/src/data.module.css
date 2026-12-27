@@ -295,6 +295,7 @@
   .fact {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--sp-0-5);
+    padding-block: var(--sp-3);
   }
   .facts[data-layout="strip"] {
     flex-direction: row;
@@ -321,6 +322,15 @@
 .facts[data-notes] .fact {
   grid-template-columns: var(--size-kv) var(--size-fact-value) minmax(0, 1fr);
   align-items: center;
+}
+@media (min-width: 769px) {
+  /* A wide fact without a note of its own also takes the note column. */
+  .facts[data-notes] .fact[data-wide]:has(> .factNote:empty) > dd {
+    grid-column: 2 / -1;
+  }
+  .facts[data-notes] .fact[data-wide] > .factNote:empty {
+    display: none;
+  }
 }
 .fact .factNote {
   display: flex;
@@ -424,6 +434,25 @@
 @media (min-width: 769px) {
   .kpis[data-ruled="false"] .kpi {
     padding-block: 0;
+  }
+}
+/* Four readouts stand two by two, so none is left alone on a second row. */
+@media (min-width: 769px) and (max-width: 1023px) {
+  .kpis[data-columns="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpis[data-columns="4"] > .kpi:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .kpis[data-columns="4"] > .kpi:nth-child(n + 3) {
+    border-top: var(--bw) solid var(--line);
+  }
+  .kpis[data-columns="4"][data-ruled="false"] > .kpi:nth-child(-n + 2) {
+    padding-bottom: var(--sp-4);
+  }
+  .kpis[data-columns="4"][data-ruled="false"] > .kpi:nth-child(n + 3) {
+    padding-top: var(--sp-4);
   }
 }
 @media (max-width: 768px) {

@@ -5,6 +5,8 @@ import { SERVER_TEMPLATES, templateFacts } from "../server-templates";
 
 export const runtime = "nodejs";
 
+export const metadata = { title: "템플릿 선택" };
+
 export default async function ServerTemplatesPage() {
   const { canWrite, previews } = await readPageView<{
     canWrite: boolean;

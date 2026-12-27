@@ -21,7 +21,7 @@ const meta = {
         component: [
           "위아래 가로 구분선과 셀 사이 세로 구분선으로 연결된 지표 행. 첫 셀은 왼쪽에 맞춘다.",
           "값은 24/32, 500, tabular-nums, 설명은 12/16. 긴 값은 셀 폭에 맞춰 줄어든다.",
-          "769–1023px에서는 3열, 768px 이하에서는 1열. 기존 columns·icon·tone·note props를 유지한다.",
+          "769–1023px에서는 3열(columns 4는 두 개씩 두 줄), 768px 이하에서는 1열. 기존 columns·icon·tone·note props를 유지한다.",
         ].join("\n"),
       },
     },
@@ -101,19 +101,19 @@ const sixItems = [
   { label: "드롭된 연결", value: "0" },
 ];
 
-/** 2열 고정. 768px 이하에서 1열. */
+/** 2열. 769–1023px에서는 3열, 768px 이하에서는 1열. */
 export const Columns2: Story = {
   name: "2열",
   args: { columns: 2, items: sixItems },
 };
 
-/** 3열 고정. 768px 이하에서 1열. */
+/** 3열. 768px 이하에서는 1열. */
 export const Columns3: Story = {
   name: "3열",
   args: { columns: 3, items: sixItems },
 };
 
-/** 4열 고정. 1180px 이하에서 2열, 768px 이하에서 1열. */
+/** 4열. 769–1023px에서는 두 개씩 두 줄, 768px 이하에서는 1열. */
 export const Columns4: Story = {
   name: "4열",
   args: { columns: 4, items: sixItems.slice(0, 4) },

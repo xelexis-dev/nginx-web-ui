@@ -5,7 +5,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { NodeErrorCard, NODE_FORBIDDEN_MESSAGE } from "@/components/node-error";
 const mock = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock("@/lib/api-page", () => ({ readPageView: mock.read }));
+vi.mock("@/lib/api-page", () => ({ readPageView: mock.read, readRefusableView: mock.read }));
 const LogViewerStub = vi.fn(() => null);
 const MetricsViewStub = vi.fn(() => null);
 const EditStub = vi.fn(() => null);
@@ -111,9 +111,10 @@ for (const c of cases) {
       const cards = elements(result, NodeErrorCard);
       expect(cards).toHaveLength(1);
       expect(cards[0]!.props).toEqual(nodeError);
+      // The title of a card has no full stop.
       expect(
-        text(NodeErrorCard(nodeError as Parameters<typeof NodeErrorCard>[0])),
-      ).toContain(NODE_FORBIDDEN_MESSAGE);
+        renderToStaticMarkup(NodeErrorCard(nodeError as Parameters<typeof NodeErrorCard>[0])),
+      ).toContain("이 작업을 수행할 권한이 없습니다</p>");
       if (c.viewer) expect(elements(result, c.viewer)).toHaveLength(0);
       else expect(text(result)).not.toContain("미적용 변경");
       expect(mock.read).toHaveBeenCalledOnce();

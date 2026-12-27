@@ -219,6 +219,28 @@ async fn backup_proofs_and_key_export_are_single_use_session_bound_and_audited()
         assert!(!response.status().is_success());
         assert!(body(response).await["error"]["fieldErrors"]["code"].is_string());
     }
+    // Every blank is named at once, and no blank counts as a wrong password or code.
+    for _ in 0..=auth::throttle::MAX_FAILURES {
+        let mut input = issue.clone();
+        input["currentPassword"] = json!("");
+        let response = call(&app, "POST", "/proof", &enrolled, Some(input), None, ORIGIN).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            body(response).await["error"]["fieldErrors"],
+            json!({"code": "인증 앱의 6자리 코드를 입력하세요.", "currentPassword": "현재 비밀번호를 입력하세요."})
+        );
+    }
+    // Nor does a code that is not complete: the right one below is still accepted.
+    for _ in 0..=auth::throttle::MAX_FAILURES {
+        let mut input = issue.clone();
+        input["code"] = json!("123");
+        let response = call(&app, "POST", "/proof", &enrolled, Some(input), None, ORIGIN).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            body(response).await["error"]["fieldErrors"],
+            json!({"code": "코드가 올바르지 않습니다. 인증 앱의 6자리 코드를 다시 입력하세요."})
+        );
+    }
     let password_only = call(
         &app,
         "POST",
@@ -597,8 +619,10 @@ async fn streamed_archive_requires_fd_and_committed_audit() {
         .unwrap();
     let app = server::router(db.state.clone());
     let admin = cookie("admin");
+    db.client.execute("UPDATE backup_settings SET enabled=false, retry_at=$1", &[&created_at]).await.unwrap();
     let detail = body(call(&app, "GET", &format!("/{id}"), &admin, None, None, ORIGIN).await).await;
     assert_eq!(detail["filePresent"], true);
+    assert_eq!(detail["retryAt"], Value::Null);
     assert_eq!(detail["protection"], "newest");
     assert_eq!(detail["details"]["productVersion"], "2.3.0");
     assert!(detail["details"].get("runtimeSettings").is_none());
@@ -778,6 +802,86 @@ fn issued_cookie(response: &Response) -> &str {
         .unwrap().split(';').next().unwrap()
 }
 
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn an_open_key_rotation_answers_the_next_one_of_the_same_admin() {
+    let (db, app, epoch) = restored_admin().await;
+    let signed_in = |id: &str| signed_cookie(json!({"id":id,"sv":3,"sessionId":format!("{id}-session"),"restoreEpoch":epoch}));
+    let (session, other) = (signed_in("u1"), signed_in("other-admin"));
+    auth_support::insert_user(
+        &db.client, auth_support::UserRow { id: "other-admin", email: "other@example.test", role: "admin", ..Default::default() },
+        Some(&password::hash_password(PASSWORD).unwrap()),
+    ).await;
+    let command = || json!({"action":"rotate"});
+    let rotate = async |cookie: &str, proof: Value| {
+        let response = call(&app, "POST", "/keys/rotate", cookie, Some(json!({"proofId":proof})), None, ORIGIN).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let answer = body(response).await;
+        assert_eq!(answer.as_object().unwrap().len(), 1, "{answer}");
+        answer["id"].as_str().unwrap().parse::<Uuid>().unwrap()
+    };
+    let recorded = async || -> (i64, i64) {
+        let row = db.client.query_one("SELECT (SELECT count(*) FROM backup_requests WHERE kind='key_rotate'),
+            (SELECT count(*) FROM audit_logs WHERE action='backup.request' AND after->>'kind'='key_rotate')", &[]).await.unwrap();
+        (row.get(0), row.get(1))
+    };
+
+    // Two at the same moment, each with its own proof.
+    let (one, two) = (proof(&app, &session, command()).await, proof(&app, &session, command()).await);
+    let mut connection = db.state.db.get().await.unwrap();
+    let held = connection.transaction().await.unwrap();
+    held.query_one("SELECT id FROM users WHERE id='u1' FOR UPDATE", &[]).await.unwrap();
+    let release = async {
+        auth_support::wait_for_two_at_a_lock(&db, "").await;
+        held.commit().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(rotate(&session, one), rotate(&session, two), release);
+    assert_eq!(first, second);
+    assert_eq!(recorded().await, (1, 1));
+
+    // Still the same request while the worker is at it.
+    db.client.execute("UPDATE backup_requests SET started_at=now() WHERE id=$1", &[&first]).await.unwrap();
+    assert_eq!(rotate(&session, proof(&app, &session, command()).await).await, first);
+    assert_eq!(recorded().await, (1, 1));
+
+    // Only its own admin can read a request, so another one gets a request of their own.
+    let others = rotate(&other, proof(&app, &other, command()).await).await;
+    assert_ne!(others, first);
+    assert_eq!(recorded().await, (2, 2));
+
+    // A finished request is not an answer any more.
+    db.client.execute("UPDATE backup_requests SET finished_at=now(),result='ok' WHERE id=$1", &[&first]).await.unwrap();
+    assert_ne!(rotate(&session, proof(&app, &session, command()).await).await, first);
+    assert_eq!(recorded().await, (3, 3));
+}
+
+/// 「새 키 만들기」 follows the request it is answered with, so an open backup must not stand in for it.
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn an_open_request_of_another_kind_does_not_answer_a_key_rotation() {
+    let (db, app, epoch) = restored_admin().await;
+    let session = signed_cookie(json!({"id":"u1","sv":3,"sessionId":"u1-session","restoreEpoch":epoch}));
+    // Older than the rotation and of the same admin, one that waits and one that runs of each kind.
+    let mut open = Vec::new();
+    for kind in ["create", "delete", "key_retire"] {
+        for started in [None, Some("1 minute")] {
+            let id = Uuid::new_v4();
+            db.client.execute(
+                "INSERT INTO backup_requests(id,kind,actor_id,created_at,started_at)
+                 VALUES($1,$2,'u1',now()-interval '1 hour',now()-$3::text::interval)", &[&id, &kind, &started],
+            ).await.unwrap();
+            open.push(id);
+        }
+    }
+    let proof = proof(&app, &session, json!({"action":"rotate"})).await;
+    let response = call(&app, "POST", "/keys/rotate", &session, Some(json!({"proofId":proof})), None, ORIGIN).await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let id = body(response).await["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    assert!(!open.contains(&id));
+    let row = db.client.query_one("SELECT kind,actor_id,finished_at IS NULL FROM backup_requests WHERE id=$1", &[&id]).await.unwrap();
+    assert_eq!((row.get::<_, &str>(0), row.get::<_, Option<&str>>(1), row.get::<_, bool>(2)), ("key_rotate", Some("u1"), true));
+}
+
 async fn restored_admin() -> (auth_support::TestDb, Router, Uuid) {
     let db = auth_support::test_db().await;
     auth_support::insert_user(
@@ -871,6 +975,10 @@ async fn enabling_a_restored_schedule_requires_confirmation_and_fresh_proof() {
     assert_eq!(result["enabled"], true);
     assert_eq!(result["restoreScheduleConfirmationRequired"], false);
 
+    let retry = chrono::Utc::now() + chrono::TimeDelta::minutes(20);
+    db.client.execute("UPDATE backup_settings SET retry_at=$1", &[&retry]).await.unwrap();
+    let response = call(&app, "GET", "/settings", &admin, None, None, ORIGIN).await;
+    assert!(body(response).await["retryAt"].is_string());
     for enabled in [false, true] {
         let proof_id = proof(&app, &admin, command(enabled)).await;
         let response = call(&app, "PUT", "/settings", &admin, Some(settings(proof_id, enabled)), None, ORIGIN).await;
@@ -878,6 +986,9 @@ async fn enabling_a_restored_schedule_requires_confirmation_and_fresh_proof() {
         let result = body(response).await;
         assert_eq!(result["enabled"], enabled);
         assert_eq!(result["restoreScheduleConfirmationRequired"], false);
+        assert_eq!(result["retryAt"], Value::Null);
+        let response = call(&app, "GET", "/settings", &admin, None, None, ORIGIN).await;
+        assert_eq!(body(response).await["retryAt"], Value::Null);
     }
 
     db.client.execute("UPDATE backup_keys SET is_current=false WHERE id=$1", &[&first_key]).await.unwrap();

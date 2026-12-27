@@ -24,6 +24,7 @@ pub mod user_token;
 pub mod token_limits;
 pub mod route_policy;
 pub mod totp;
+pub mod way_in;
 
 pub use routes::router;
 

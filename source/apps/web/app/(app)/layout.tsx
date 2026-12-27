@@ -51,7 +51,7 @@ export default async function AppLayout({
   const shellData = await readOperationsShellData();
   return (
     <ToastProvider>
-      <SessionActivity />
+      <SessionActivity gate={(session.user.requires2fa && !session.user.totpEnabled) || session.user.verificationRequired} />
       <OperationsShell
         role={session.user.role}
         email={session.user.email ?? ""}
@@ -60,7 +60,7 @@ export default async function AppLayout({
         crumbs={crumbs}
         contentHeader={accountTabs}
       >
-        <ErrorBoundary homeHref="/" homeLabel="개요로">
+        <ErrorBoundary homeHref="/" homeLabel="개요로 가기">
           {children}
         </ErrorBoundary>
       </OperationsShell>

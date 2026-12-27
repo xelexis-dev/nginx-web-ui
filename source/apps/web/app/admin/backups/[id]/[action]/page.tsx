@@ -4,6 +4,11 @@ import { API, BACKUPS, KIND, backupSize, protectionReason, type BackupSchema, ty
 import { Time } from "@/components/time/time";
 import { BackupOperation } from "../../backup-operation";
 
+export async function generateMetadata({ params }: { params: Promise<{ action: string }> }) {
+  const { action } = await params;
+  return { title: action === "download" ? "백업 내려받기" : action === "delete" ? "백업 삭제" : "백업" };
+}
+
 export default async function BackupActionPage({ params }: { params: Promise<{ id: string; action: string }> }) {
   const { id, action } = await params;
   if (action !== "download" && action !== "delete") notFound();

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { formatTime, formatTimeWithZone, resolveTimeZone, sharedZoneLabel, zoneLabel, type TimePrecision, type TimeValue } from "@repo/presentation/time";
 import styles from "./time.module.css";
 
@@ -44,6 +44,12 @@ export interface TimeProps {
   /** Text shown instead of the formatted value (a relative form); `datetime` and `title` stay exact. */
   children?: ReactNode;
   className?: string;
+}
+
+/** When a value shown only once appeared, by this browser's clock: the answer that carries it has no time. Mount it with the value. */
+export function ShownNow() {
+  const [at] = useState(() => new Date());
+  return <><Time value={at} precision="time" label="none" /> 보여 줌</>;
 }
 
 /** `<time datetime title>`: ISO UTC for machines, the installation-zone text for people, seconds and offset on hover. */

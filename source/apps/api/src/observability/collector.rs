@@ -1,7 +1,6 @@
 use super::{
     logs::identity,
     parser::{self, Counts, MAX_LINE_BYTES, NginxMetrics},
-    query::DAY_MS,
 };
 use crate::state::AppState;
 use chrono::{DateTime, Utc};
@@ -404,28 +403,30 @@ pub async fn rollup_and_prune(state: &AppState, now: DateTime<Utc>) -> anyhow::R
         from.timestamp_millis().div_euclid(3_600_000) * 3_600_000,
     )
     .unwrap();
-    let full_minutes_from = now - chrono::Duration::days(30);
-    tx.execute("INSERT INTO domain_metric_hours(bucket,host_id,requests,bytes_sent,s2xx,s3xx,s4xx,s5xx) SELECT date_trunc('hour',bucket,'UTC'),host_id,sum(requests),sum(bytes_sent),sum(s2xx),sum(s3xx),sum(s4xx),sum(s5xx) FROM domain_metric_minutes WHERE bucket >= $1 AND bucket < $2 GROUP BY 1,host_id ON CONFLICT(bucket,host_id) DO UPDATE SET requests=excluded.requests,bytes_sent=excluded.bytes_sent,s2xx=excluded.s2xx,s3xx=excluded.s3xx,s4xx=excluded.s4xx,s5xx=excluded.s5xx WHERE excluded.bucket >= $3 OR excluded.requests >= domain_metric_hours.requests",&[&from,&end,&full_minutes_from]).await?;
-    prune(
-        &*tx,
-        "domain_metric_minutes",
-        "bucket",
-        now - chrono::Duration::milliseconds(30 * DAY_MS),
-    )
-    .await?;
     let retention: Option<i32> = tx
         .query_opt(
-            "SELECT metrics_retention_days FROM app_settings LIMIT 1",
+            "SELECT metrics_retention_days FROM app_settings WHERE id IN ('current', 'singleton') ORDER BY (id = 'current') DESC LIMIT 1",
             &[],
         )
         .await?
         .and_then(|r| r.get(0));
-    if let Some(days) = retention.filter(|d| *d > 0) {
+    let retention = retention.filter(|d| *d > 0);
+    // A shorter previous setting can have pruned part of an hour even after retention increases.
+    // Late minutes already increment existing summaries, so a smaller sum is incomplete.
+    tx.execute("INSERT INTO domain_metric_hours(bucket,host_id,requests,bytes_sent,s2xx,s3xx,s4xx,s5xx) SELECT date_trunc('hour',bucket,'UTC'),host_id,sum(requests),sum(bytes_sent),sum(s2xx),sum(s3xx),sum(s4xx),sum(s5xx) FROM domain_metric_minutes WHERE bucket >= $1 AND bucket < $2 GROUP BY 1,host_id ON CONFLICT(bucket,host_id) DO UPDATE SET requests=excluded.requests,bytes_sent=excluded.bytes_sent,s2xx=excluded.s2xx,s3xx=excluded.s3xx,s4xx=excluded.s4xx,s5xx=excluded.s5xx WHERE excluded.requests >= domain_metric_hours.requests",&[&from,&end]).await?;
+    prune(
+        &*tx,
+        "domain_metric_minutes",
+        "bucket",
+        now - chrono::Duration::days(retention.unwrap_or(30).min(30).into()),
+    )
+    .await?;
+    if let Some(days) = retention {
         let cutoff = now - chrono::Duration::days(days.into());
         prune(&*tx, "domain_metric_hours", "bucket", cutoff).await?;
         prune(&*tx, "nginx_metric_samples", "collected_at", cutoff).await?;
-        tx.execute("DELETE FROM metric_hosts h WHERE NOT EXISTS(SELECT 1 FROM domain_metric_minutes m WHERE m.host_id=h.id) AND NOT EXISTS(SELECT 1 FROM domain_metric_hours m WHERE m.host_id=h.id)",&[]).await?;
     }
+    tx.execute("DELETE FROM metric_hosts h WHERE NOT EXISTS(SELECT 1 FROM domain_metric_minutes m WHERE m.host_id=h.id) AND NOT EXISTS(SELECT 1 FROM domain_metric_hours m WHERE m.host_id=h.id)",&[]).await?;
     tx.execute("INSERT INTO metric_parse_state(id,last_rollup_at) VALUES ('current',$1) ON CONFLICT(id) DO UPDATE SET last_rollup_at=excluded.last_rollup_at",&[&now]).await?;
     tx.commit().await?;
     Ok(())

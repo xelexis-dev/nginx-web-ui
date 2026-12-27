@@ -33,6 +33,12 @@ it("sorts groups and kinds, and counts kept-previous as excluded", () => {
     diffCounts({ ...diff, servers: [{ ...items[2]!, reason: "kept" }] }),
   ).toEqual({ added: 0, changed: 0, removed: 0, skipped: 1 });
 });
+it("keeps a deleted item a deletion when an earlier apply had refused its last change", () => {
+  const deleted = { ...diff, servers: [{ ...items[1]!, reason: "kept" }] };
+  expect(diffCounts(deleted)).toEqual({ added: 0, changed: 0, removed: 1, skipped: 0 });
+  // Nothing to correct: the next apply deletes it.
+  expect(pendingIntro(deleted)).toBeNull();
+});
 it("splits multi-name server labels at the last colon", () =>
   expect(serverLabel("a b:80")).toEqual({ name: "a b", port: "80" }));
 it("only shows the introduction when an operator can retry fully excluded changes", () => {

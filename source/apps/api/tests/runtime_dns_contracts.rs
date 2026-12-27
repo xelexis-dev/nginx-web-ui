@@ -559,7 +559,7 @@ fn runtime_response_proxy_variables_are_rejected_but_static_targets_and_other_to
                     .field_errors
                     .unwrap()
                     .values()
-                    .any(|m| m.contains("add_header·expires"))
+                    .any(|m| m.contains("add_header와 expires"))
             );
         }
     }
@@ -733,7 +733,7 @@ async fn switching_a_saved_response_variable_target_to_runtime_dns_is_rejected_a
                 .field_errors
                 .unwrap()
                 .values()
-                .any(|m| m.contains("add_header·expires"))
+                .any(|m| m.contains("add_header와 expires"))
         );
         assert_eq!(
             resources::get(&db.client, Resource::Server, id)

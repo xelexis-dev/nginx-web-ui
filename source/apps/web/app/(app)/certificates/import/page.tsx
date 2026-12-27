@@ -1,7 +1,8 @@
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { ImportForm } from "@/components/certificates/import-form";
-import { readPageView } from "@/lib/api-page";
+import { RefusedView } from "@/components/refused-view";
+import { readRefusableView } from "@/lib/api-page";
 
 // 로컬 인증서 가져오기(수동 PEM 등록). 폼 본문은
 // components/certificates/import-form.tsx — 노드 화면
@@ -12,8 +13,10 @@ import { readPageView } from "@/lib/api-page";
 // (`certificate-list.tsx` 헤더의 불변식) — 화면이 넘긴다. 값은 추출 전과 같다.
 export const runtime = "nodejs";
 
+export const metadata = { title: "인증서 가져오기" };
+
 export default async function ImportCertificatePage() {
-  await readPageView("/certificates/import");
+  if (!(await readRefusableView("/certificates/import"))) return <RefusedView />;
   return (
     <section className={layout.page}>
       <PageHeader title={<>인증서 가져오기</>} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { useActionState } from "react";
 import Link from "next/link";
 import {
@@ -38,12 +39,13 @@ export function RegenerateBackupCodesForm({
     }),
     INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
   if (state.ok && state.backupCodes)
     return <BackupCodesCard codes={state.backupCodes} context="regenerated" />;
   const field = hasPassword ? "currentPassword" : "code";
   const fieldError = state.fieldErrors?.[field];
   return (
-    <form action={action} className={styles.form} aria-busy={pending}>
+    <form action={action} onSubmit={focusError} className={styles.form} aria-busy={pending}>
       <FormErrors
         errors={state.fieldErrors}
         targets={{ [field]: "regenerate-proof" }}
@@ -57,7 +59,7 @@ export function RegenerateBackupCodesForm({
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
         >
-          <div className={formFieldsClassName({ columns: 1 })}>
+          <div className={formFieldsClassName({ columns: 2 })}>
             <Field
               htmlFor="regenerate-proof"
               label={hasPassword ? "현재 비밀번호" : "인증 앱의 6자리 코드"}
@@ -84,12 +86,13 @@ export function RegenerateBackupCodesForm({
                 />
               )}
             </Field>
-            <Checkbox
-              data-wide
-              required
-              disabled={pending}
-              label="기존 백업 코드가 모두 무효화되는 것을 확인했습니다."
-            />
+            <div data-wide>
+              <Checkbox
+                required
+                disabled={pending}
+                label="기존 백업 코드가 모두 무효화되는 것을 확인했습니다."
+              />
+            </div>
             {state.error && !fieldError ? (
               <div data-wide>
                 <Banner tone="error" title={state.error} role="alert" />

@@ -52,7 +52,7 @@ export function WebhookDetailView({
             className={linkClassName({ variant: "back" })}
           >
             <Icon name="arrowLeft" size={14} />
-            Webhook 수신처 목록
+            Webhook 목록
           </Link>
         }
         actions={detailActions}
@@ -71,10 +71,10 @@ export function WebhookDetailView({
           columns={2}
           items={[
             {
-              term: <>URL</>,
+              term: <>Webhook 주소</>,
               value: (
                 <span className={styles.secretValue}>
-                  {maskedUrl ?? "복호화할 수 없음"}
+                  {maskedUrl ?? "열 수 없음"}
                 </span>
               ),
             },
@@ -103,7 +103,7 @@ export function WebhookDetailView({
                           <StatusBadge
                             tone={"neutral"}
                             size="sm"
-
+                            dot={false}
                             key={event}
                           >
                             {eventLabel(event)}
@@ -132,7 +132,7 @@ export function WebhookDetailView({
                       ) : null}
                     </>
                   ) : (
-                    "아직 보낸 적 없음"
+                    "—"
                   )}
                 </>
               ),
@@ -143,7 +143,7 @@ export function WebhookDetailView({
                 <>
                   {target.lastSuccessAt
                     ? <Time value={target.lastSuccessAt} />
-                    : "없음"}
+                    : "—"}
                 </>
               ),
             },

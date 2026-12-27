@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { placeFloating, viewportSize } from "@repo/ui";
-import { formatTime } from "@repo/presentation/time";
-import { useTimeZone } from "@/components/time/time";
+import { formatTime, sharedZoneLabel, zoneLabel } from "@repo/presentation/time";
+import { useTimeZone, ZoneSuffix } from "@/components/time/time";
 import { seriesDash } from "./series-style";
 import styles from "./chart.module.css";
 
@@ -65,25 +65,33 @@ export interface TimeSeriesChartProps {
   /** 버킷 시작 시각(epoch ms), 오름차순. */
   times: number[];
   series: ChartSeries[];
+  /** The title row above the plot. The legend stands at its right end, so charts side by side start at one height. */
+  heading?: ReactNode;
   height?: number;
-  /** y 축·툴팁 숫자 포맷. */
+  /** y 축·툴팁·접근성 요약 숫자 포맷. */
   format?: (value: number) => string;
+  /** The y axis alone, when its labels follow another rule than the values. Default: `format`. */
+  axisFormat?: (value: number) => string;
   /** 계열이 하나일 때 면적을 채운다. */
   area?: boolean;
   /** y 축 최솟값을 0 으로 고정할지. 카운트 지표는 true 가 맞다. */
   zeroBased?: boolean;
   emptyLabel?: string;
   ariaLabel?: string;
+  /** 접근성 이름에 계열별 마지막 값과 최고값을 붙인다. */
+  summarize?: "values" | "named-series";
 }
 
 const PADDING = { top: 8, right: 16, bottom: 24, left: 48 };
 
-function niceTicks(min: number, max: number, count: number): number[] {
-  if (!(max > min)) return [min];
+function niceStep(min: number, max: number, count: number): number {
   const raw = (max - min) / count;
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const norm = raw / mag;
-  const step = (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
+  return (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
+}
+
+function niceTicks(min: number, max: number, step: number): number[] {
   const out: number[] = [];
   for (let v = Math.ceil(min / step) * step; v <= max + step * 0.001; v += step)
     out.push(v);
@@ -96,15 +104,32 @@ function defaultFormat(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
+/**
+ * The labels of one y axis with one unit and one number of decimals: those of the largest tick, or
+ * more decimals when the step needs them. 「0.5k」 stands below 「1.0k」, not 「500」.
+ */
+export function axisLabels(ticks: number[], format: (value: number) => string): string[] {
+  const top = ticks.length ? /^\d+(?:\.(\d+))?([kM]?)$/.exec(format(ticks.at(-1)!)) : null;
+  if (!top) return ticks.map(format);
+  const unit = top[2]!;
+  const size = unit === "M" ? 1_000_000 : unit === "k" ? 1_000 : 1;
+  const step = ticks.length > 1 ? (ticks[1]! - ticks[0]!) / size : 1;
+  const decimals = Math.max(top[1]?.length ?? 0, -Math.floor(Math.log10(step) + 1e-9));
+  return ticks.map((tick) => (tick / size).toFixed(decimals) + unit);
+}
+
 export function TimeSeriesChart({
   times,
   series,
+  heading,
   height = CHART_HEIGHT,
   format = defaultFormat,
+  axisFormat = format,
   area = false,
   zeroBased = true,
-  emptyLabel = "표시할 데이터가 아직 없습니다.",
+  emptyLabel = "아직 표시할 데이터가 없습니다.",
   ariaLabel,
+  summarize,
 }: TimeSeriesChartProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -129,22 +154,51 @@ export function TimeSeriesChart({
   const spanMs = times.length > 1 ? times[times.length - 1]! - times[0]! : 0;
   // 범위가 넓으면 날짜(`12-02`)를, 좁으면 시:분을 보여준다. 시간대 표시는 차트 제목 옆 한 번이다.
   const tickPrecision = spanMs > 3 * 24 * 3600_000 ? "monthDay" : "time";
+  // Clock times that run into another day carry the date below the first tick and the first one of each new day.
+  const dayOf = (i: number) => formatTime(times[i]!, zone, "monthDay");
+  const dated =
+    tickPrecision === "time" &&
+    times.length > 1 &&
+    dayOf(0) !== dayOf(times.length - 1);
+  // The line of the dates comes out of the plot; the chart keeps its height.
+  const bottom = dated ? 40 : PADDING.bottom;
 
-  const bounds = useMemo(() => {
+  // The day the clocks change: the title carries no common offset, so the tooltip tells equal clock times apart.
+  const mixedOffsets = useMemo(
+    () => times.length > 1 && sharedZoneLabel(times, zone) === undefined,
+    [times, zone],
+  );
+
+  const chart = useMemo(() => {
     let max = Number.NEGATIVE_INFINITY;
     let min = Number.POSITIVE_INFINITY;
+    const summaries: string[] = [];
     for (const s of series) {
+      let last: number | null = null;
+      let peak = Number.NEGATIVE_INFINITY;
       for (const p of s.points) {
         if (p === null || !Number.isFinite(p)) continue;
         if (p > max) max = p;
         if (p < min) min = p;
+        if (summarize) {
+          last = p;
+          if (p > peak) peak = p;
+        }
+      }
+      if (last !== null) {
+        const prefix = summarize === "named-series" ? `${s.label} ` : "";
+        summaries.push(`${prefix}마지막 ${format(last)}, 최고 ${format(peak)}`);
       }
     }
     if (!Number.isFinite(max)) return null;
     if (zeroBased) min = Math.min(0, min);
     if (max === min) max = min + 1;
-    return { min, max };
-  }, [series, zeroBased]);
+    // The axis ends on a tick at or above the peak. The step is that of the real peak: asked again
+    // with the rounded end it can be larger, and the top number would stand below the peak.
+    const step = niceStep(min, max, 4);
+    max = Math.ceil(max / step - 1e-9) * step;
+    return { min, max, step, summaries };
+  }, [series, zeroBased, summarize, format]);
 
   // ⚠ 아래 파생값은 **렌더와 hover 가 함께 쓴다.** 예전에 오른쪽 여백을 둘이 따로 계산하다
   // 렌더만 넓어져 hover 기준선이 오른쪽으로 갈수록 밀린 적이 있다. 계산을 하나로 두어
@@ -165,7 +219,7 @@ export function TimeSeriesChart({
     [times.length, plotWidth],
   );
 
-  const hasData = bounds !== null && times.length > 0;
+  const hasData = chart !== null && times.length > 0;
   // 계열이 2개 이상이면 범례는 항상 둔다. 1개면 제목이 곧 이름이라 두지 않는다.
   const showLegend = series.length >= 2;
   const colorFor = (s: ChartSeries, index: number) =>
@@ -177,7 +231,7 @@ export function TimeSeriesChart({
   // padRight / plotWidth 는 위에서 계산한다(hover 와 공유).
   // 색만으로 정체를 전달하지 않는다(DESIGN.md Chart palette): 범례와 툴팁이 이름을 글자로 보이고,
   // 슬롯 4–6의 선 무늬가 같은 무늬의 표식(SeriesKey)으로 선과 이름을 잇는다.
-  const plotHeight = Math.max(0, height - PADDING.top - PADDING.bottom);
+  const plotHeight = Math.max(0, height - PADDING.top - bottom);
 
   const xAt = (i: number) =>
     PADDING.left +
@@ -209,9 +263,10 @@ export function TimeSeriesChart({
   const yAt = (v: number) =>
     PADDING.top +
     plotHeight -
-    ((v - bounds!.min) / (bounds!.max - bounds!.min)) * plotHeight;
+    ((v - chart!.min) / (chart!.max - chart!.min)) * plotHeight;
 
-  const yTicks = hasData ? niceTicks(bounds.min, bounds.max, 4) : [];
+  const yTicks = hasData ? niceTicks(chart.min, chart.max, chart.step) : [];
+  const yLabels = axisLabels(yTicks, axisFormat);
   const xTickIndexes = useMemo(() => {
     if (times.length === 0) return [];
     const wanted = Math.max(2, Math.min(6, Math.floor(plotWidth / 90) || 2));
@@ -279,19 +334,24 @@ export function TimeSeriesChart({
       d += `L${lastX.toFixed(1)},${(PADDING.top + plotHeight).toFixed(1)}L${firstX.toFixed(1)},${(PADDING.top + plotHeight).toFixed(1)}Z`;
     }
     return d;
-  }, [area, hasData, series, plotHeight, plotWidth, bounds, times]);
+  }, [area, hasData, series, plotHeight, plotWidth, chart, times]);
 
   return (
     <div className={styles.wrap} ref={wrapRef}>
-      {showLegend && (
-        <ul className={styles.legend}>
-          {series.map((s, i) => (
-            <li key={s.key} className={styles.legendItem}>
-              <SeriesKey slot={s.slot ?? i} color={colorFor(s, i)} />
-              {s.label}
-            </li>
-          ))}
-        </ul>
+      {(heading || showLegend) && (
+        <div className={styles.head}>
+          {heading}
+          {showLegend && (
+            <ul className={styles.legend}>
+              {series.map((s, i) => (
+                <li key={s.key} className={styles.legendItem}>
+                  <SeriesKey slot={s.slot ?? i} color={colorFor(s, i)} />
+                  {s.label}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {!hasData ? (
@@ -307,11 +367,14 @@ export function TimeSeriesChart({
             height={height}
             viewBox={width ? `0 0 ${width} ${height}` : undefined}
             role="img"
-            aria-label={ariaLabel ?? series.map((s) => s.label).join(", ")}
+            aria-label={[
+              ariaLabel ?? series.map((s) => s.label).join(", "),
+              ...chart.summaries,
+            ].join(". ")}
             onPointerMove={onPointerMove}
             onPointerLeave={() => setHover(null)}
           >
-            {yTicks.map((t) => (
+            {yTicks.map((t, i) => (
               <g key={`y${t}`}>
                 <line
                   className={styles.grid}
@@ -327,7 +390,7 @@ export function TimeSeriesChart({
                   textAnchor="end"
                   dominantBaseline="middle"
                 >
-                  {format(t)}
+                  {yLabels[i]}
                 </text>
               </g>
             ))}
@@ -338,17 +401,23 @@ export function TimeSeriesChart({
               y1={PADDING.top + plotHeight}
               y2={PADDING.top + plotHeight}
             />
-            {xTickIndexes.map((i) => (
+            {xTickIndexes.map((i, k) => (
               <text
                 key={`x${i}`}
                 className={styles.tick}
                 x={xAt(i)}
-                y={height - 8}
+                y={height - bottom + 16}
                 textAnchor={
                   i === 0 ? "start" : i === times.length - 1 ? "end" : "middle"
                 }
               >
                 {formatTime(times[i]!, zone, tickPrecision)}
+                {dated &&
+                  (k === 0 || dayOf(i) !== dayOf(xTickIndexes[k - 1]!)) && (
+                    <tspan x={xAt(i)} dy={16}>
+                      {dayOf(i)}
+                    </tspan>
+                  )}
               </text>
             ))}
 
@@ -428,6 +497,9 @@ export function TimeSeriesChart({
             >
               <div className={styles.tooltipTime}>
                 {formatTime(times[hover]!, zone, "minutes")}
+                {mixedOffsets && (
+                  <ZoneSuffix text={zoneLabel(times[hover]!, zone)} />
+                )}
               </div>
               {series.map((s, i) => {
                 const v = s.points[hover];

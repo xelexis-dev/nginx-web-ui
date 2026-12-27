@@ -107,6 +107,30 @@ fn s14_tls_plain_ports_save() {
     r["listen"] = json!(9443);
     assert!(resources::parse_server(&r, &ports).is_err());
 }
+/// Old rows can sit on the product's own ports. The sentence names the product, not the row.
+#[test]
+fn a_stored_stream_on_an_own_port_does_not_take_its_name() {
+    use nwui_api::control::reserved_ports::{ListenContext, find_reserved_port_conflict};
+    let (c, _t) = config();
+    let stream = |port: u16| json!({"id":GOOD,"listen":port,"protocol":"tcp","proxyPass":"192.0.2.10:5432","enabled":true});
+    let (web, api, database) = (c.web_port, c.listen.port(), 5432);
+    let data = ConfigSnapshotData {
+        streams: [web, api, database, 15432].into_iter().map(stream).collect(),
+        ..Default::default()
+    };
+    let ports = model::ports_for_snapshot(&c, &data);
+    for context in [ListenContext::Http, ListenContext::StreamTcp] {
+        for port in [web, api] {
+            let message = find_reserved_port_conflict(port, context, &ports).unwrap().message;
+            assert!(message.contains(" 관리 화면이 쓰는 포트라"), "{message}");
+        }
+        let message = find_reserved_port_conflict(database, context, &ports).unwrap().message;
+        assert_eq!(message, "5432는 관리 화면의 데이터베이스가 쓰는 포트라 사용할 수 없습니다.");
+    }
+    let message = find_reserved_port_conflict(15432, ListenContext::Http, &ports).unwrap().message;
+    assert_eq!(message, "15432는 Stream 「192.0.2.10:5432」에서 쓰는 포트라 사용할 수 없습니다.");
+    assert!(find_reserved_port_conflict(15432, ListenContext::StreamTcp, &ports).is_none());
+}
 #[test]
 fn s14_tls_plain_ports_render() {
     for port in [80, 8080] {
@@ -294,7 +318,7 @@ async fn referenced_upstream(operation: Mutation) {
     .await
     .expect_err("referenced location must block upstream rename/delete");
     assert_eq!(e.status, 409);
-    assert!(e.message.contains("location"));
+    assert_eq!(e.message, "이 Upstream을 쓰는 경로가 있습니다: ref.test /. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.");
     assert_eq!(
         db.client
             .query_one("SELECT name FROM upstreams WHERE id=$1", &[&id])
@@ -600,6 +624,26 @@ fn review_mixed_case_flags_survive_upgrade() {
     assert!(text.contains("gzip On;"));
     assert!(text.contains("server_tokens Build;"));
     assert!(text.contains("proxy_buffering OFF;"));
+}
+
+#[test]
+fn a_stored_cache_next_to_buffering_off_in_capitals_is_still_applied() {
+    let mut cfg =
+        json!({"serverName":"legacy.test","listen":8090,"proxyPass":"http://127.0.0.1:9000"});
+    cfg["cache"] = json!({"enabled":true});
+    cfg["locationDirectives"] = json!([{"name":"proxy_buffering","args":["OFF"]}]);
+    // A new save is refused, a row from before that is not left out.
+    assert!(resources::parse_server(&cfg, &Default::default()).is_err());
+    let (c, _t) = config();
+    let data = ConfigSnapshotData {
+        servers: vec![row(GOOD, 8090, cfg)],
+        ..Default::default()
+    };
+    let result = g13_support::render(&c, &data, &[]);
+    assert!(result.skipped.is_empty());
+    let text = String::from_utf8_lossy(&result.rendered.conf[&format!("server-{GOOD}.conf")]);
+    assert!(text.contains("proxy_buffering OFF;"));
+    assert!(text.contains("proxy_cache srv_"));
 }
 
 #[tokio::test]

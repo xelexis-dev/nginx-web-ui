@@ -1,10 +1,11 @@
 "use client";
+import { formErrorSummary, useFormErrorFocus } from "@/lib/use-form-error-focus";
 import Link from "next/link";
 import { Card, FormStack, FormBar } from "@repo/ui";
 import adminStyles from "@/app/admin/admin-pages.module.css";
 import resourceStyles from "@/components/resource-layout.module.css";
-import { FormErrors } from "@/components/form-errors";
-import { useActionState, useMemo, useState } from "react";
+import { FormErrors, formError } from "@/components/form-errors";
+import { useId, useActionState, useMemo, useState } from "react";
 import {
   Banner,
   Switch,
@@ -52,6 +53,7 @@ const FORMAT_KINDS = new Set<FormatKind>(["json", "discord", "dooray"]);
 
 export interface WebhookFormDefaults {
   id?: string;
+  editRevision?: string | null;
   name: string;
   enabled: boolean;
   format: WebhookFormat;
@@ -69,14 +71,15 @@ export interface WebhookFormProps {
 }
 
 /** 서버 액션 하나의 결과 배너. 저장과 테스트가 각자의 배너를 갖는다(SMTP 폼과 같은 이유). */
-function Result({ state, label }: { state: WebhookFormState; label: string }) {
-  if (state.error) {
+function Result({ state, label, errorId }: { state: WebhookFormState; label: string; errorId: string }) {
+  if (formError(state)) {
     return (
       <Banner
+        id={errorId}
         tone={"error"}
         title={
           <>
-            {label} 실패 — {state.error}
+            {label} {state.error}
           </>
         }
         role="alert"
@@ -96,7 +99,7 @@ function Result({ state, label }: { state: WebhookFormState; label: string }) {
 }
 
 /**
- * 웹훅 수신처 생성·수정 폼(같은 컴포넌트, 액션만 다르다).
+ * Webhook 생성·수정 폼(같은 컴포넌트, 액션만 다르다).
  *
  * 저장된 URL·헤더는 화면으로 되돌려주지 않는다 — 폼을 여는 것만으로 자격증명이
  * HTML 에 실려 나가면 봉인해서 저장한 의미가 없다. 비워두면 유지하고, 지우려면
@@ -107,10 +110,9 @@ function Result({ state, label }: { state: WebhookFormState; label: string }) {
  */
 export function WebhookForm({
   mode,
-  defaults,
-  maskedUrl,
-  storedHeaderNames = [],
+  ...initial
 }: WebhookFormProps) {
+  const [{ defaults, maskedUrl, storedHeaderNames = [] }] = useState(initial);
   const saveAction = useApiAction<WebhookFormState>({
     id: mode === "create" ? "admin.webhooks.create" : "admin.webhooks.update",
     args: [],
@@ -136,7 +138,18 @@ export function WebhookForm({
   const [bodyTemplate, setBodyTemplate] = useState(defaults.bodyTemplate);
   const [events, setEvents] = useState<string[]>(defaults.events);
 
-  const fieldErrors = saveState.fieldErrors ?? testState.fieldErrors;
+  const [testing, setTesting] = useState(false);
+  const saveErrorId = useId();
+  const testErrorId = useId();
+  const fieldErrors = (testing ? testState : saveState).fieldErrors;
+  const focusSaveError = useFormErrorFocus(saveState, {
+    target: (form) => (saveState.fieldErrors ? formErrorSummary(form) : undefined) ??
+      form.ownerDocument.getElementById(saveErrorId),
+  });
+  const focusTestError = useFormErrorFocus(testState, {
+    target: (form) => (testState.fieldErrors ? formErrorSummary(form) : undefined) ??
+      form.ownerDocument.getElementById(testErrorId),
+  });
   const pending = savePending || testPending;
 
   const hasStoredUrl = mode === "edit";
@@ -170,21 +183,28 @@ export function WebhookForm({
   };
 
   return (
-    <form className={resourceStyles.form}>
+    <form className={resourceStyles.form} onSubmit={(event) => {
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      const testSubmitted = submitter?.hasAttribute("data-test-action") === true;
+      setTesting(testSubmitted);
+      if (testSubmitted) focusTestError(event);
+      else focusSaveError(event);
+    }}>
       <FormErrors
         errors={fieldErrors}
         targets={{
+          name: "wh-name",
+          format: "wh-format",
           url: "wh-url",
           headers: "wh-headers",
           bodyTemplate: "wh-template",
-          format: "wh-format",
           events: "wh-events",
         }}
       />
       <FormStack>
         <Card
           id="admin-webhook"
-          title={<>이 수신처로 보내기</>}
+          title={<>이 Webhook으로 보내기</>}
           actions={
             <Switch
               checked={enabled}
@@ -198,6 +218,9 @@ export function WebhookForm({
           <div className={adminStyles.body}>
             {defaults.id ? (
               <input type="hidden" name="id" value={defaults.id} />
+            ) : null}
+            {mode === "edit" ? (
+              <input type="hidden" name="editRevision" value={defaults.editRevision ?? ""} />
             ) : null}
             <input type="hidden" name="enabled" value={String(enabled)} />
             <input type="hidden" name="format" value={storedFormat} />
@@ -237,8 +260,9 @@ export function WebhookForm({
               </Field>
 
               <Field
-                label="webhook URL"
+                label="Webhook 주소"
                 htmlFor="wh-url"
+                hint={hasStoredUrl ? `저장된 주소(${maskedUrl ?? "•••"})가 있습니다. 바꿀 때만 입력하세요.` : undefined}
                 error={fieldErrors?.url}
                 wide
               >
@@ -246,11 +270,7 @@ export function WebhookForm({
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   autoComplete="off"
-                  placeholder={
-                    hasStoredUrl
-                      ? `저장됨 (${maskedUrl ?? "•••"}) — 바꿀 때만 입력`
-                      : "https://discord.com/api/webhooks/…"
-                  }
+                  placeholder={hasStoredUrl ? undefined : "https://discord.com/api/webhooks/…"}
                 />
               </Field>
 
@@ -360,8 +380,8 @@ export function WebhookForm({
               </div>
             </div>
 
-            <Result state={saveState} label="저장" />
-            <Result state={testState} label="테스트 전송" />
+            <Result errorId={saveErrorId} state={saveState} label="저장 실패:" />
+            <Result errorId={testErrorId} state={testState} label="테스트 발송 실패:" />
           </div>
         </Card>
         <FormBar>
@@ -380,13 +400,13 @@ export function WebhookForm({
           </Button>
           <Button
             type="submit"
-            formAction={test}
+            formAction={test} data-test-action
             disabled={pending}
             variant="secondary"
             pending={testPending}
             pendingLabel="보내는 중…"
           >
-            테스트 전송
+            테스트 발송
           </Button>
         </FormBar>
       </FormStack>

@@ -319,12 +319,14 @@ async fn a_password_for_a_totp_account_is_a_second_factor_step_not_a_sign_in() {
     let throttle = &db.state.runtime.login_throttle;
     throttle.record_account_failure(&nwui_api::auth::throttle::email_key("u1@example.test"), now);
     let outcome = login::authorize(&db.state, creds("u1@example.test", PASSWORD), now).await.unwrap();
+    let hash: String = db.client.query_one("SELECT password_hash FROM users WHERE id = 'u1'", &[]).await.unwrap().get(0);
     assert_eq!(
         outcome,
         LoginOutcome::SecondFactor(login::PendingFactor {
             user_id: "u1".into(),
             session_version: 3,
             factor: nwui_api::auth::pending_login::factor_digest(Some(&stored)),
+            limit_key: nwui_api::auth::throttle::factor_key("u1", &hash, Some(&stored)),
         })
     );
     // The right password is not a failure, but it clears nothing before the factor: the one
@@ -446,6 +448,12 @@ async fn audit_m1_seed_admin_canonicalizes_email_and_keeps_first_run_rules() {
         assert_eq!(setup::seed_admin(&db.state, email, pw).await.unwrap(), setup::SeedOutcome::Skipped);
     }
     assert!(setup::is_first_run(&db.state).await.unwrap());
+    let blank = " ".repeat(321);
+    assert_eq!(setup::seed_admin(&db.state, Some(&blank), Some(PASSWORD)).await.unwrap(), setup::SeedOutcome::Skipped);
+    let too_long = format!("{}@example.test", "é".repeat(160));
+    let error = setup::seed_admin(&db.state, Some(&too_long), Some(PASSWORD)).await.unwrap_err();
+    assert_eq!(error.field_errors.unwrap()["email"], "이메일이 너무 깁니다.");
+    assert!(setup::is_first_run(&db.state).await.unwrap());
     // New env seeds use the same canonical email as setup/create; the password is unchanged.
     assert_eq!(setup::seed_admin(&db.state, Some("Seed@Example.test"), Some(PASSWORD)).await.unwrap(), setup::SeedOutcome::Seeded);
     let row = db.client.query_one("SELECT email, role::text, password_hash FROM users", &[]).await.unwrap();
@@ -453,6 +461,7 @@ async fn audit_m1_seed_admin_canonicalizes_email_and_keeps_first_run_rules() {
     assert!(password::verify_password(PASSWORD, &row.get::<_, String>(2)));
     // Idempotent on every boot.
     assert_eq!(setup::seed_admin(&db.state, Some("other@example.test"), Some(PASSWORD)).await.unwrap(), setup::SeedOutcome::Skipped);
+    assert_eq!(setup::seed_admin(&db.state, Some(&too_long), Some(PASSWORD)).await.unwrap(), setup::SeedOutcome::Skipped);
     let count: i64 = db.client.query_one("SELECT count(*) FROM users", &[]).await.unwrap().get(0);
     assert_eq!(count, 1);
 }
@@ -575,12 +584,12 @@ async fn pairing_rejections_follow_the_ts_mapping() {
     assert_eq!((err.status, err.message.as_str()), (StatusCode::FORBIDDEN, "이 토큰에는 노드 연결(node:pair) 권한이 없습니다."));
 
     // Four 401s counted on the shared throttle, the two 403s not: 25 more failures do not lock
-    // the address, 26 do.
+    // the address, 26 do. IPv4-mapped failures use the same budget as pairing.
     for _ in 0..MAX_IP_FAILURES - 4 - 1 {
-        throttle.record_ip_failure("198.51.100.7", now_ms);
+        throttle.record_ip_failure("::ffff:198.51.100.7", now_ms);
     }
     assert!(principal::check_pairing_ip_lock(&db.state, &ctx, now_ms).is_ok());
-    throttle.record_ip_failure("198.51.100.7", now_ms);
+    throttle.record_ip_failure("::ffff:198.51.100.7", now_ms);
     assert!(principal::check_pairing_ip_lock(&db.state, &ctx, now_ms).is_err());
 
     let grant = principal::authenticate_pairing(&db.state, "nwu_s_ok", &ctx, now_ms).await.unwrap();

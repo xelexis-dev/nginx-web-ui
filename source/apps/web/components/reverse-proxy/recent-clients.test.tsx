@@ -96,8 +96,11 @@ it.each([
   ["unreadable", "접속 기록을 읽을 수 없습니다"],
   ["node_too_old", "이 노드는 2.2.1입니다"],
   ["not_found", "이 서버를 노드에서 찾을 수 없습니다"],
-  ["busy", "다시 불러오기"],
+  ["busy", "다른 조회가 진행 중입니다. 잠시 뒤 새로고침하세요."],
 ] as const)("identifies unavailable state %s", (reason, text) => {
   setSample({ status: "unavailable", basis: null, savedBasis: null, nodeVersion: "2.2.1", reason });
-  expect(render()).toContain(text);
+  const html = render();
+  expect(html).toContain(text);
+  // The busy sentence names the button too, so the button is looked for by its end tag.
+  expect(html).toContain("새로고침</button>");
 });

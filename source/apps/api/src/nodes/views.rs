@@ -12,7 +12,7 @@ use crate::{
     state::AppState,
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::{borrow::Cow, collections::BTreeMap, time::Duration};
 use tokio::time::Instant;
 
 use crate::observability::recent_clients::{Reason, RecentClients};
@@ -98,13 +98,16 @@ pub(crate) async fn view_with_filter(
         return Err(ApiError::forbidden());
     }
     if let ["nodes", node_id, "reverse-proxy", id, "recent-clients"] = parts.as_slice() {
-        return Ok(Some(json!(recent_clients(state, session, node_id, id).await?)));
+        let Some(id) = decode_resource_id(id) else {
+            return Ok(None);
+        };
+        return Ok(Some(json!(recent_clients(state, session, node_id, &id).await?)));
     }
     let can_write = session.can(Action::UserManage);
     if parts.len() == 1 {
         let warning = if query.get("unpairWarning").map(String::as_str) == Some("revoke_failed") {
             Some(
-                "노드에 연결 해제를 알리지 못했습니다. 노드의 /admin/security 에서 직접 해지하세요.",
+                "노드에 연결 해제를 알리지 못했습니다. 노드의 관리자 패널 「보안」에서 직접 연결을 끊으세요.",
             )
         } else {
             None
@@ -547,7 +550,7 @@ async fn read_runtime_dns(
     }
     if target.node_version.as_deref().and_then(crate::auth::node_version::parse_semver)
         .is_some_and(|v| (v.major, v.minor) == (1, 19)) {
-        return Some(json!({"available":false,"reason":"1.19 노드에서는 실행 중 이름 확인을 사용할 수 없습니다. 노드를 2.0으로 업데이트하세요."}));
+        return Some(json!({"available":false,"reason":"1.19 노드에서는 「실행 중에 이름 확인」을 사용할 수 없습니다. 노드를 2.0으로 업데이트하세요."}));
     }
     let super::client::NodeResult::Success {
         value,
@@ -592,6 +595,15 @@ pub fn failed(
     }
     json!({"ok":false,"nodeError":context})
 }
+// Decode after splitting the browser path so a resource ID stays one segment.
+fn decode_resource_id(segment: &str) -> Option<Cow<'_, str>> {
+    let id = percent_encoding::percent_decode_str(segment).decode_utf8().ok()?;
+    if id.is_empty() || matches!(id.as_ref(), "." | "..") || id.chars().any(char::is_control) {
+        return None;
+    }
+    Some(id)
+}
+
 pub fn segment(id: &str) -> String {
     const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
@@ -651,10 +663,7 @@ pub fn remote_plan(parts: &[&str], query: &BTreeMap<String, String>) -> Option<R
                 .push(request("history", "/api/v1/history".into(), "히스토리를"));
         }
         ["history", id] => {
-            let id = percent_encoding::percent_decode_str(id).decode_utf8().ok()?;
-            if id.is_empty() || matches!(id.as_ref(), "." | "..") || id.chars().any(char::is_control) {
-                return None;
-            }
+            let id = decode_resource_id(id)?;
             plan.list_suffix = "/history";
             plan.aggregate = true;
             plan.requests = vec![
@@ -689,7 +698,7 @@ pub fn remote_plan(parts: &[&str], query: &BTreeMap<String, String>) -> Option<R
             plan.list_suffix = "/audit";
             plan.requests.push(request(
                 "audit",
-                format!("/api/v1/audit/{}", segment(id)),
+                format!("/api/v1/audit/{}", segment(&decode_resource_id(id)?)),
                 "감사 기록을",
             ));
         }
@@ -719,7 +728,7 @@ pub fn remote_plan(parts: &[&str], query: &BTreeMap<String, String>) -> Option<R
             }
             plan.requests.push(request(
                 "upstream",
-                format!("/api/v1/upstreams/{}", segment(id)),
+                format!("/api/v1/upstreams/{}", segment(&decode_resource_id(id)?)),
                 "그 Upstream을",
             ));
         }
@@ -732,7 +741,7 @@ pub fn remote_plan(parts: &[&str], query: &BTreeMap<String, String>) -> Option<R
             plan.requests = vec![
                 request(
                     "server",
-                    format!("/api/v1/servers/{}", segment(id)),
+                    format!("/api/v1/servers/{}", segment(&decode_resource_id(id)?)),
                     "그 서버를",
                 ),
                 upstreams(),
@@ -758,7 +767,7 @@ pub fn remote_plan(parts: &[&str], query: &BTreeMap<String, String>) -> Option<R
             }
             plan.requests.push(request(
                 "stream",
-                format!("/api/v1/streams/{}", segment(id)),
+                format!("/api/v1/streams/{}", segment(&decode_resource_id(id)?)),
                 "그 Stream을",
             ));
         }
@@ -783,7 +792,7 @@ pub fn remote_plan(parts: &[&str], query: &BTreeMap<String, String>) -> Option<R
             }
             plan.requests.push(request(
                 "certificate",
-                format!("/api/v1/certificates/{}", segment(id)),
+                format!("/api/v1/certificates/{}", segment(&decode_resource_id(id)?)),
                 "그 인증서를",
             ));
             if parts.len() == 2 {

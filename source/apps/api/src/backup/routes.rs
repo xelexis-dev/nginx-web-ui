@@ -131,10 +131,14 @@ fn stale(row: &Row, now: DateTime<Utc>) -> bool {
             .is_some_and(|baseline| now - baseline >= TimeDelta::hours(48))
 }
 
+fn scheduled_retry(row: &Row) -> Option<DateTime<Utc>> {
+    row.get::<_, bool>("enabled").then(|| date(row, "retry_at")).flatten()
+}
+
 fn settings_view(row: &Row, storage: &Value) -> Value {
     let enabled: bool = row.get("enabled");
     let time: NaiveTime = row.get("local_time");
-    let retry = date(row, "retry_at");
+    let retry = scheduled_retry(row);
     let tz = std::env::var("TZ")
         .ok()
         .filter(|s| !s.is_empty())
@@ -352,7 +356,7 @@ async fn detail(
     result["failedAt"] = json!(outcome.as_ref().filter(|row| row.get::<_, &str>("action") == "backup.fail")
         .map(|row| row.get::<_, DateTime<Utc>>("created_at")));
     let settings = client.query_one(SETTINGS, &[]).await.map_err(db)?;
-    result["retryAt"] = json!(date(&settings, "retry_at"));
+    result["retryAt"] = json!(scheduled_retry(&settings));
     result["keepScheduled"] = json!(settings.get::<_, i32>("keep_scheduled"));
     result["details"] = match (details, file) {
         (Some(details), _) => details,
@@ -624,7 +628,21 @@ async fn rotate(
     UseProof::Once
         .consume(&tx, &admin, input.proof_id, &Command::Rotate)
         .await?;
-    let queued = queue(&tx, &admin, "key_rotate", None).await?;
+    // One new key per admin at a time: a request that still waits or runs is the answer to the next one. The account
+    // row that `consume` locks until the commit holds two requests at the same moment apart.
+    let open: Option<Uuid> = tx
+        .query_opt(
+            "SELECT id FROM backup_requests WHERE kind='key_rotate' AND actor_id=$1 AND finished_at IS NULL
+             ORDER BY created_at,id LIMIT 1",
+            &[&admin.principal.user_id],
+        )
+        .await
+        .map_err(db)?
+        .map(|row| row.get(0));
+    let queued = match open {
+        Some(id) => (StatusCode::ACCEPTED, Json(json!({"id":id}))),
+        None => queue(&tx, &admin, "key_rotate", None).await?,
+    };
     tx.commit().await.map_err(db)?;
     Ok(queued)
 }

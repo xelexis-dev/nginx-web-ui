@@ -146,20 +146,40 @@ creates the TXT records, waits for propagation, completes validation, and
 deletes the records again — on success *and* on failure. The live certificate is
 never touched until a renewal actually succeeds.
 
-### Certificate renewal reminders (SMTP)
+### Operator notices (SMTP and Webhook)
 
-DNS-01 certificates **without** DNS automation still need a human, so they are
-the one kind that can quietly expire. When such a certificate enters its 30-day
-renewal window, the app emails the ACME account's contact address (at most once
-a week per certificate, and it stops on its own once the certificate is
-renewed). Certificates using Cloudflare automation are excluded — they renew
-themselves.
+For DNS-01 certificates that require manual TXT updates, the app posts a
+reminder in the bell menu when fewer than 30 days remain. It sends the
+reminder to enabled mail recipients and webhooks subscribed to
+**만기 도래 (수동 갱신 필요)**. If renewal is still due, the next reminder
+can go out a week after the first successful delivery. Certificates with
+Cloudflare automation renew automatically.
 
-Configure the mail server under the admin panel → **메일 (SMTP)**
-(`/admin/smtp`, admin only). Settings that are switched on are connection-tested
-before they are saved, so a configuration that cannot reach its server is
-rejected rather than stored as a false sense of coverage. The stored password is encrypted at
-rest with a key kept in the app-data volume (`DATA_KEY_FILE`, default
+The upgrade that introduced mail recipients copied existing ACME contact
+addresses into the recipient list. You can edit or remove those subscriptions
+under **알림**. Changing an ACME contact address does not update the list.
+
+Uploaded certificates have a separate replacement reminder from 30 days before
+expiry until expiry, even when the certificate has no linked servers. The app
+sends a new reminder seven days after the first successful delivery of the previous
+one if the certificate is still due. You can upload or replace a certificate
+outside its validity period. The details page marks it as expired or not yet valid.
+A replacement can affect linked servers immediately.
+
+The app also posts separate notices for confirmed config exclusions, apply
+advisories and low disk space in the container. Disk warnings start below the
+smaller of 1 GiB and 10% of filesystem capacity. A warning clears at the
+smaller of 2 GiB and 20% when the filesystem can be checked.
+
+Existing mail recipients and Webhooks keep their selections after an upgrade.
+Enable the new events in their settings to receive them. New destinations
+select all events initially. Each paired node uses its own subscriptions.
+
+In the admin panel (admin only), set the mail server under **사이트 설정 → SMTP
+설정**, and the recipients and webhooks under **알림**. Settings that are switched
+on are connection-tested before they are saved, so a configuration that cannot
+reach its server is rejected. The stored password is encrypted at rest with a key
+kept in the app-data volume (`DATA_KEY_FILE`, default
 `/var/lib/nginx-web-ui/secrets/data_key`) — a database dump alone does not
 reveal it, and the UI never renders it back.
 
@@ -170,47 +190,69 @@ on the **host** can read them. (fail2ban is not run inside the container: it
 needs `NET_ADMIN`, and bans applied in the container's network namespace would
 not stop traffic arriving on published ports anyway.)
 
-A failed sign-in is **invisible in nginx's access log**. The login action ends
-in a redirect on both success and failure, so nginx records `POST /login 303`
-either way, and the only thing that differs — the `Location` header — is not
-part of the `combined` format. The app therefore writes its own line per failed
+A failed sign-in is **invisible in nginx's access log**: success and failure end
+with the same status code. The app therefore writes its own line per failed
 attempt to `/var/log/nginx-web-ui/auth.log` (override the path with `AUTH_LOG`):
 
 ```
 2026-08-09T14:16:03.386Z nginx-web-ui auth-failure ip=203.0.113.5 reason=bad_credentials
 ```
 
-`reason` is `bad_credentials`, `account_disabled`, or `ip_throttled`. The email
-is deliberately left out — this file is mounted for fail2ban, and the IP is all
-it needs. Which account was targeted is in the audit log instead.
+`reason` is `bad_credentials`, `account_disabled`, `ip_throttled` (refused by the
+sign-in limit), `account_throttled` (a code of the authenticator app, refused because
+the account had too many wrong ones) or `account_pending` (an account waiting for
+approval). The shipped filter does not count the last three. The email is deliberately left out —
+this file is mounted for fail2ban, and the IP is all it needs. Which account was
+targeted is in the audit log instead.
 
-Filter and jail files ship in the image; copy them to the host and reload:
+Copy the filter and jail files from the image. Before reloading fail2ban,
+adjust both log paths and check the time zones.
 
 ```sh
 docker cp nginx-web-ui:/usr/share/nginx-web-ui/fail2ban/filter.d/nginx-web-ui-auth.conf /etc/fail2ban/filter.d/
 docker cp nginx-web-ui:/usr/share/nginx-web-ui/fail2ban/jail.d/nginx-web-ui.conf     /etc/fail2ban/jail.d/
-# point the jail's logpath at wherever you mounted the log directories, then:
+```
+
+Set each `logpath` to its mounted host path. Keep `logtimezone = UTC` in
+`[nginx-web-ui-auth]` even when the host uses another time zone. The filter
+reads only through the seconds in the UTC timestamp. For `[nginx-botsearch]`,
+match the container's `TZ` to the host so fail2ban reads nginx error log
+times correctly. Then reload and check the jail.
+
+```sh
 fail2ban-client reload && fail2ban-client status nginx-web-ui-auth
 ```
 
-Four things to get right:
+Check the host setup before relying on bans.
 
 - **Mount the log directories to host paths** (e.g.
   `-v /srv/nginx-web-ui/log/app:/var/log/nginx-web-ui`) so fail2ban can read
   them, and set the jail's `logpath` to match.
-- **Use `chain = DOCKER-USER`.** Traffic to published ports is DNATed and
-  traverses FORWARD, so fail2ban's default `INPUT` rules never match it — bans
-  show up in `fail2ban-client status` while nothing is actually blocked. The
-  shipped jail sets this; verify with `iptables -L DOCKER-USER -n`.
+- **Use `chain = DOCKER-USER` in these two jails only.** Traffic to published
+  ports is DNATed and traverses FORWARD, so fail2ban's default `INPUT` rules
+  never match it — bans show up in `fail2ban-client status` while nothing is
+  actually blocked. The shipped sample sets the chain inside its own jails. Do
+  not set it under `[DEFAULT]`: that applies to every jail on the host, and an
+  `sshd` ban in `DOCKER-USER` blocks nothing.
+- **Verify a ban.** After the first one, `iptables -S DOCKER-USER` shows a jump
+  to `f2b-nginx-web-ui-auth`, and `iptables -S f2b-nginx-web-ui-auth` shows the
+  address with `REJECT`. Use `ip6tables` for IPv6 addresses.
+- **Update an older copy of the sample.** It set `ignoreip`, `banaction` and
+  `chain` under `[DEFAULT]`, which changed the other jails on the host too. Move
+  the three settings into both jails, delete the `[DEFAULT]` section from that
+  file and restart fail2ban. Addresses in an `ignoreip` under `[DEFAULT]` in
+  `jail.local` no longer apply to these two jails, so add them to both. The
+  steps are in the doc below.
 - **Verify the filter** before trusting it:
   `fail2ban-regex /path/to/auth.log /etc/fail2ban/filter.d/nginx-web-ui-auth.conf`.
-  A filter that matches nothing looks exactly like a quiet server.
+  A match alone does not confirm that the event falls inside the jail’s counting window.
 - **Rotate the logs.** They persist across container recreation now, so they
   grow without bound; a sample logrotate config is in the doc below.
 
-For the full walkthrough — mount examples, logrotate, and the edge/real-IP
-caveat (with a CDN in front, enable each server's *real IP restore* setting or
-you will ban the CDN) — see
+With a proxy or CDN in front, the host firewall sees only the proxy's address:
+add that address to `ignoreip` in both jails and block visitors at the proxy or CDN.
+
+For the full walkthrough — mount examples, logrotate and the proxy caveat — see
 [`docker/fail2ban/README.md`](./docker/fail2ban/README.md).
 
 See [`.env.example`](./.env.example) for all runtime environment variables
@@ -218,7 +260,9 @@ See [`.env.example`](./.env.example) for all runtime environment variables
 `ADMIN_PASSWORD`, `MIGRATIONS_DIR`, `AUTH_LOG`). Everything is optional — with no `-e`
 flags the container generates a persistent `AUTH_SECRET`, uses the in-image
 Postgres, and provisions the first admin via the web `/setup` screen
-(`ADMIN_PASSWORD` is only used if you set it explicitly).
+(`ADMIN_PASSWORD` is only used if you set it explicitly). If you set `AUTH_SECRET`
+yourself, use a random value of at least 32 characters, for example
+`openssl rand -hex 32`.
 
 ## Develop
 

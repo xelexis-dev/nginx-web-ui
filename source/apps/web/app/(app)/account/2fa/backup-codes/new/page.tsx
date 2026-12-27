@@ -7,6 +7,8 @@ import layout from "@/components/page-layout.module.css";
 
 export const runtime = "nodejs";
 
+export const metadata = { title: "백업 코드 재발급" };
+
 export default async function RegenerateBackupCodesPage() {
   const view = await readPageApi<TwoFactorView>("/api/ui/v1/account/2fa");
   if (!view.enabled || view.verificationRequired) redirect("/account/2fa");

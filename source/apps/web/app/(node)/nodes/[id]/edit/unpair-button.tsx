@@ -35,7 +35,8 @@ export function UnpairButton({ id, name }: { id: string; name: string }) {
     <div className={resourceStyles.detailActions}>
       <form
         className={resourceStyles.actionRow}
-        action={formAction}
+        // Not the command: React calls this for a press from before the page was ready, and no `onSubmit`.
+        action={() => setConfirmOpen(true)}
         ref={formRef}
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
       >
@@ -45,7 +46,7 @@ export function UnpairButton({ id, name }: { id: string; name: string }) {
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="연결 해제"
-        description="게이트웨이에서 이 노드를 다시 등록할 때까지 관리할 수 없습니다." target={name} confirmLabel="연결 해제" pending={pending}
+        description="게이트웨이에서 이 노드를 다시 연결할 때까지 관리할 수 없습니다." target={name} confirmLabel="연결 해제" pending={pending}
         onConfirm={() => { if (formRef.current && !pending) startTransition(() => formAction(new FormData(formRef.current!))); }} />
       {state.error ? (
         <Banner tone="error" role="alert" title={state.error} />

@@ -71,3 +71,21 @@ fn a_kept_previous_row_stays_a_changed_row_with_the_rejection_reason() {
     assert_eq!(diff.servers[0].status,ItemStatus::Changed);
     assert_eq!(diff.servers[0].reason.as_deref(),Some("nginx rejected the saved change"));
 }
+
+#[test]
+fn a_kept_previous_row_deleted_afterwards_stays_removed_with_the_rejection_reason() {
+    let live = snapshot(vec![server("b", "previous.test"), server("plain", "deleted.test")]);
+    let kept = SkippedRecord {
+        kind: SkippedKind::Server,
+        id: "b".into(),
+        label: "changed.test:80".into(),
+        reason: "nginx rejected the saved change".into(),
+        kept_previous: true,
+    };
+    let diff = pending_diff_with_skipped(Some(&live), &snapshot(vec![]), &[kept]);
+    let item = |key: &str| diff.servers.iter().find(|i| i.key == key).expect("a deleted live row is listed");
+    assert_eq!(item("b").status, ItemStatus::Removed, "not 'skipped': it is live until the next apply deletes it");
+    assert_eq!(item("b").reason.as_deref(), Some("nginx rejected the saved change"));
+    // Control: a deleted row that the last apply took in full has no reason.
+    assert_eq!((item("plain").status, item("plain").reason.as_deref()), (ItemStatus::Removed, None));
+}

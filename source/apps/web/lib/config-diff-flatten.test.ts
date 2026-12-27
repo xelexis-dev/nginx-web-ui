@@ -243,7 +243,28 @@ it("preserves already quoted arguments and titles one-sided location IDs", () =>
 });
 
 it("HTTP/2 apply review shows off/on and ignores the historical off omission", () => {
-  expect(flattenChanges("servers",item({}, {tlsOptions:{http2:true}}))).toEqual([expect.objectContaining({path:["TLS","HTTP/2"],before:"끄기",after:"켜기",changed:true})]);
-  expect(flattenChanges("servers",item({tlsOptions:{http2:true}}, {}))).toEqual([expect.objectContaining({before:"켜기",after:"끄기"})]);
+  expect(flattenChanges("servers",item({}, {tlsOptions:{http2:true}}))).toEqual([expect.objectContaining({path:["TLS","HTTP/2"],before:"꺼짐",after:"켜짐",changed:true})]);
+  expect(flattenChanges("servers",item({tlsOptions:{http2:true}}, {}))).toEqual([expect.objectContaining({before:"켜짐",after:"꺼짐"})]);
   expect(flattenChanges("servers",item({}, {tlsOptions:{http2:false}}))).toEqual([]);
+});
+
+it.each(["certificateId", "upstreamId"])("disambiguates the same name on different %s references", (field) => {
+  const before = "592827ea-older";
+  const after = "49a5ce29-newer";
+  const names = { [before]: "same name", [after]: "same name" };
+  expect(flattenChanges("servers", item(before, after, field), names)[0]).toMatchObject({
+    before: "same name (592827ea)",
+    after: "same name (49a5ce29)",
+    beforeTitle: before,
+    afterTitle: after,
+  });
+  expect(flattenChanges("servers", item(null, after, field), names)[0]).toMatchObject({
+    before: null,
+    after: "same name",
+  });
+  expect(flattenChanges("servers", item({ [field]: after }, { [field]: after }), names, true)[0]).toMatchObject({
+    before: "same name",
+    after: "same name",
+    changed: false,
+  });
 });

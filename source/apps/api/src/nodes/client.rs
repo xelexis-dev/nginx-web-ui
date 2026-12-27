@@ -74,6 +74,11 @@ pub fn classify_response(status:u16,node_version:Option<String>,body:Value)->Nod
     if node_version.as_deref().is_none_or(str::is_empty) && matches!(status,404|500) {
         return NodeResult::failure(FailureKind::TooOld,"이 노드에는 노드 기능이 없습니다 (v1.15.0 이상 필요).",node_version);
     }
+    // A proxy in front of the node gave up waiting, nginx with 504, Cloudflare with 524. The node may have done
+    // the work, as after our own limit.
+    if matches!(status,504|524) && !(body["error"]["code"].is_string() && body["error"]["message"].is_string()) {
+        return NodeResult::failure(FailureKind::Unreachable,"노드 요청 시간이 초과되었습니다.",node_version);
+    }
     let message=body["error"]["message"].as_str().unwrap_or("노드가 예상치 못한 응답을 보냈습니다.");
     let kind=match status {
         400=>FailureKind::Validation,401=>FailureKind::Unauthorized,403=>FailureKind::Forbidden,
@@ -113,6 +118,7 @@ impl NodeHttp {
         let client=client.for_url(&url).map_err(|_|bad())?;
         let mut request=client.request(method,url).header("x-gateway-version",&self.version).header("accept","application/json");
         if let Some(sealed)=&target.token_enc {
+            // `STORED_TOKEN_UNREADABLE` in the web's node-error.tsx compares this text: no node was asked here.
             let token=secrets.open(Some(sealed)).filter(|s|!s.is_empty()).ok_or_else(||NodeResult::failure(FailureKind::Unauthorized,"저장된 노드 토큰을 읽을 수 없습니다. 다시 연결하세요.",None))?;
             request=request.bearer_auth(token);
         }

@@ -19,26 +19,25 @@ import { PendingBanner } from "@/components/pending-changes-badge";
 import { HeaderActions } from "@/components/operations/header-actions";
 import shellStyles from "@/components/operations/operations-shell.module.css";
 import { AccountTabs } from "@/components/operations/account-tabs";
+import { ShellRole } from "@/components/operations/shell-role";
 import { ProfileMenu } from "@/components/profile-menu";
 import { APP_SEMVER, FULL_SHA, SHA_LABEL } from "@/lib/version";
 import type { NotificationItem } from "@/components/notifications/notification-bell-view";
 import { PreviewNotifications } from "./preview-notifications";
-import { NAV_CATEGORIES, ADMIN_CATEGORIES } from "@/app/(app)/nav-links";
+import { activeHref, NAV_CATEGORIES, ADMIN_CATEGORIES, type NavCategory } from "@/app/(app)/nav-links";
 import Link from "./adapters/next-link";
 import { nodeNavCategories } from "@/app/(node)/nodes/[id]/node-nav";
 import { PreviewNavContext, type PreviewRole } from "./preview-nav";
 
-// Permission filtering happens in ProductFrame for the selected preview role.
-const NAV: AppShellNavGroup[] = NAV_CATEGORIES.map((group) => ({
-  id: group.id,
-  label: group.label,
-  items: group.items.map((item) => ({
-    href: item.href,
-    label: item.label,
-    icon: item.icon,
-    match: item.href === "/" ? "exact" : "prefix",
-  })),
-}));
+function shellNav(categories: NavCategory[], role: Role): AppShellNavGroup[] {
+  return categories.map<AppShellNavGroup>((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.adminOnly || role === "admin").map((item) => ({
+      ...item,
+      match: item.href === "/" || item.href === "/admin" ? "exact" : "prefix",
+    })),
+  })).filter((group) => group.items.length > 0);
+}
 
 const APPLY_NOTICE =
   "미리보기에서는 설정을 적용하지 않습니다. 앱에서는 미적용 변경과 nginx -t 결과를 보여 주는 창이 열립니다.";
@@ -76,13 +75,14 @@ export function ProductFrame({
   const [notice, setNotice] = useState<string | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   useEffect(() => setBannerDismissed(false), [path]);
-  const admin = path.startsWith("/admin");
+  const admin = path === "/admin" || path.startsWith("/admin/");
   const nodeId = /^\/nodes\/(?!new(?:\/|$))([^/]+)/.exec(path)?.[1];
   const configPath = nodeId ? path.slice(`/nodes/${nodeId}`.length) : path;
   const configuration = ["/reverse-proxy", "/stream", "/certificates"].some(
     (base) => configPath === base || configPath.startsWith(`${base}/`),
   );
-  const previewRole: PreviewRole = role === "viewer" ? "viewer" : "editor";
+  const currentHref = activeHref(path, NAV_CATEGORIES);
+  const previewRole: PreviewRole = role;
   const nav = useMemo(
     () => ({ storyId, role: previewRole, viewport, notify: setNotice }),
     [storyId, previewRole, viewport],
@@ -90,12 +90,8 @@ export function ProductFrame({
   return (
     <PreviewNavContext.Provider value={nav}>
       <AppShell
-        nav={NAV.map((group) => ({
-          ...group,
-          items: group.items.filter(
-            (item) => item.href !== "/admin" || role === "admin",
-          ),
-        }))}
+        nav={shellNav(admin ? ADMIN_CATEGORIES : NAV_CATEGORIES, role)}
+        navLead={admin ? { href: "/", label: "관리자 패널 나가기", icon: "arrowLeft" } : undefined}
         currentPath={path}
         renderLink={({ href, className, children: text, onClick, ...rest }) => (
           <Link
@@ -115,6 +111,7 @@ export function ProductFrame({
               <div className={shellStyles.shellColumn}>
                 <PendingBanner
                   count={pendingCount}
+                  hasBaseline={pendingHasBaseline}
                   onReview={() => setNotice(APPLY_NOTICE)}
                   onDismiss={() => setBannerDismissed(true)}
                 />
@@ -135,9 +132,9 @@ export function ProductFrame({
                 ) : (
                   <li>
                     {admin
-                      ? "설정"
+                      ? <Link href="/admin">관리자 패널</Link>
                       : (NAV_CATEGORIES.find((g) =>
-                          g.items.some((i) => i.href === path),
+                          g.items.some((i) => i.href === currentHref),
                         )?.label ?? "구성")}
                   </li>
                 )}
@@ -159,6 +156,7 @@ export function ProductFrame({
               <ProfileMenu
                 email={`${role}@example.test`}
                 role={role}
+                adminConsole={admin}
                 version={APP_SEMVER}
                 sha={SHA_LABEL}
                 fullSha={FULL_SHA}
@@ -194,7 +192,7 @@ export function ProductFrame({
               />
               <div className={shellStyles.shellColumn}>
                 <SectionNav
-                  items={nodeNavCategories(nodeId).flatMap((g) => g.items)}
+                  items={nodeNavCategories(nodeId, role).flatMap((g) => g.items)}
                   currentPath={path}
                   variant="tabs"
                   label="노드 메뉴"
@@ -202,16 +200,6 @@ export function ProductFrame({
                 />
               </div>
             </>
-          ) : admin ? (
-            <div className={shellStyles.shellColumn}>
-              <SectionNav
-                groups={ADMIN_CATEGORIES}
-                variant="tabs"
-                currentPath={path}
-                label="관리자 설정"
-                renderLink={(props) => <Link {...props} />}
-              />
-            </div>
           ) : path === "/account" || path.startsWith("/account/") ? (
             <AccountTabs currentPath={path} hasProviders />
           ) : undefined
@@ -226,7 +214,7 @@ export function ProductFrame({
             {notice}
           </Banner>
         ) : null}
-        {children}
+        <ShellRole.Provider value={role}>{children}</ShellRole.Provider>
       </AppShell>
     </PreviewNavContext.Provider>
   );
@@ -238,10 +226,11 @@ export function productFrame(
     path: string;
     label: string;
     role: Role;
+    available?: boolean;
   },
 ): Decorator {
   return (Story, context) => {
-    const { path, label, role } = frame(context.args);
+    const { path, label, role, available } = frame(context.args);
     const viewport = (
       context.globals.viewport as { value?: string } | undefined
     )?.value;
@@ -252,6 +241,7 @@ export function productFrame(
         role={role}
         storyId={context.id}
         viewport={viewport}
+        available={available}
       >
         <Story />
       </ProductFrame>

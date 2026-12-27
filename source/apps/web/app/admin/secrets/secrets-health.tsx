@@ -13,8 +13,10 @@ import {
 } from "@repo/ui";
 import Link from "next/link";
 import type { SecretHealth } from "@repo/contracts";
-type SealedState = SecretHealth["state"];
+import backupStyles from "../backups/backup.module.css";
 import styles from "../oauth/oauth.module.css";
+
+type SealedState = SecretHealth["state"];
 
 /**
  * 저장된 비밀값의 상태를 한 화면에 모은다.
@@ -42,8 +44,49 @@ const STATE_LABEL: Record<SealedState, string> = {
   "sealed-ok": "잠김 · 정상",
   "sealed-broken": "열 수 없음",
   plaintext: "평문",
-  absent: "미설정",
+  absent: "설정 안 됨",
 };
+
+function summarizeCertificateRow(first: SecretRow, others: SecretRow[] = []): SecretRow {
+  // 첫 도메인 이름을 빼고 나머지 서로 다른 이름만 센다.
+  const [name = first.label, ...rest] = new Set(
+    [first, ...others].flatMap((row) => row.label.split(", ")),
+  );
+  return {
+    ...first,
+    label: rest.length > 0 ? `${name} 외 ${rest.length}건` : name,
+    href: others.length > 0 ? "/certificates" : first.href,
+  };
+}
+
+function groupSecretRows(rows: SecretRow[]) {
+  const groups = new Map<string, SecretRow[]>();
+  for (const row of rows) {
+    if ((row.group === "인증서" || row.group === "Cloudflare 토큰") && !groups.has("인증서")) {
+      groups.set("인증서", []);
+      groups.set("Cloudflare 토큰", []);
+    }
+    const entries = groups.get(row.group);
+    if (entries) entries.push(row);
+    else groups.set(row.group, [row]);
+  }
+
+  return Array.from(groups);
+}
+
+export function foldCertificateRows(rows: SecretRow[]): SecretRow[] {
+  return groupSecretRows(rows).flatMap(([group, entries]) => {
+    if (group !== "인증서" && group !== "Cloudflare 토큰") return entries;
+
+    const [first, ...others] = entries.filter((row) => row.state === "sealed-ok");
+    return [
+      ...(first ? [summarizeCertificateRow(first, others)] : []),
+      ...entries
+        .filter((row) => row.state !== "sealed-ok")
+        .map((row) => summarizeCertificateRow(row)),
+    ];
+  });
+}
 
 export function SecretsHealthView({
   rows,
@@ -54,6 +97,11 @@ export function SecretsHealthView({
   broken: SecretRow[];
   plaintext: SecretRow[];
 }) {
+  const recoveries = groupSecretRows(broken).flatMap(([group, [first]]) =>
+    first ? [[group, first.recovery] as const] : [],
+  );
+  const [firstRecovery] = recoveries;
+
   return (
     <section className={layout.page}>
       <PageHeader
@@ -62,7 +110,17 @@ export function SecretsHealthView({
 
       {broken.length > 0 ? (
         <Banner tone="error" title={`${broken.length}개 값을 열 수 없습니다.`}>
-          각 항목의 「되살리는 법」대로 값을 다시 입력하세요.
+          {recoveries.length > 1 ? (
+            <ul className={backupStyles.restoreNoticeList}>
+              {recoveries.map(([group, recovery]) => (
+                <li key={group}>
+                  <strong>{group}:</strong> {recovery}
+                </li>
+              ))}
+            </ul>
+          ) : firstRecovery ? (
+            <>{firstRecovery[0]}: {firstRecovery[1]}</>
+          ) : null}
         </Banner>
       ) : null}
 
@@ -79,23 +137,22 @@ export function SecretsHealthView({
               <Th>구분</Th>
               <Th>대상</Th>
               <Th>상태</Th>
-              <Th>조치</Th>
             </Tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <Tr>
-                <Td colSpan={4}>
+                <Td colSpan={3}>
                   <EmptyState description={<> 저장된 비밀값이 없습니다. </>} />
                 </Td>
               </Tr>
             ) : null}
-            {rows.map((r, i) => (
+            {foldCertificateRows(rows).map((r, i) => (
               <Tr key={`${r.group}-${r.label}-${i}`}>
                 <Td cell="meta" label="구분">
                   {r.group}
                 </Td>
-                <Td cell="primary">
+                <Td cell="primary" wrap>
                   {r.href ? <Link href={r.href}>{r.label}</Link> : r.label}
                 </Td>
                 <Td cell="status">
@@ -111,17 +168,6 @@ export function SecretsHealthView({
                   >
                     {STATE_LABEL[r.state]}
                   </StatusBadge>
-                </Td>
-                <Td
-                  cell="meta"
-                  label="조치"
-                  className={styles.rowNote}
-                >
-                  {r.state === "sealed-broken" ? (
-                    <>
-                      <strong>되살리는 법:</strong> {r.recovery}
-                    </>
-                  ) : "—"}
                 </Td>
               </Tr>
             ))}

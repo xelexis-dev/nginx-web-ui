@@ -34,6 +34,11 @@ div.prose {
   margin: 0;
 }
 
+.prose p > strong,
+.scheduleRetry {
+  display: block;
+}
+
 .prose strong,
 .scheduleTime {
   font-weight: var(--fw-medium);

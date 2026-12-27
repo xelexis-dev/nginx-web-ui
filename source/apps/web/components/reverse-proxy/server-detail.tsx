@@ -4,8 +4,9 @@ import type {
   RuntimeDnsStatus,
   NodeLocation,
 } from "@repo/contracts";
-import { TargetNotice, type TargetNoticeData } from "./target-notice";
+import { SkippedApplyNotice, TargetNotice, type TargetNoticeData } from "./target-notice";
 import { RuntimeDnsNotice } from "./runtime-dns";
+import { ResultNotice } from "@/components/result-notice";
 import { runtimeDnsModeLabel } from "./runtime-dns-state";
 import {
   linkClassName,
@@ -28,6 +29,7 @@ import {
 } from "@repo/presentation/nginx/performance";
 import type { NodeFormAction } from "@/lib/node-action-state";
 import { ServerDetailActions } from "./detail-actions";
+import { healthForDetail, tlsOf, type TlsVM } from "./server-status";
 import { locationTarget, type StoredServerConfig } from "./server-vm";
 import styles from "@/app/(app)/reverse-proxy/reverse-proxy.module.css";
 
@@ -53,8 +55,10 @@ export interface ServerDetailCertVM {
   id: string;
   domains: string[];
   staging: boolean;
-  /** `status === "issued"`. 라벨의 「연결됨 …」 / 「발급 대기·실패」 분기. */
+  /** `status === "issued"`. 아니면 HTTP로 동작 중이다 — 대기인지 실패인지는 `tls` 가 말한다. */
   issued: boolean;
+  /** The first issue waits for an administrator since a backup was restored. A node's answer does not say so. */
+  held?: boolean;
   /** Target API certificate readiness, without PEM material. */
   tlsReady: boolean;
 }
@@ -72,6 +76,7 @@ export interface ServerDetailVM extends TargetNoticeData {
   /** 이 게이트웨이/노드의 upstream **전부**. `http://<name>` 로 참조된 것까지 블록에 싣는다. */
   upstreams: ServerDetailUpstreamVM[];
   cert: ServerDetailCertVM | null;
+  tls?: TlsVM;
   /** Computed by the instance that owns the server and its metrics settings. */
   selfProxyNotice: boolean;
 }
@@ -103,6 +108,8 @@ export type ServerConfigOrigin = "this-instance" | "remote-node";
 export interface ServerDetailProps {
   runtimeDns?: RuntimeDnsStatus;
   data: ServerDetailVM;
+  /** null means no skipped entry, undefined means the changes could not be read. */
+  skippedReason?: string | null;
   /** `/reverse-proxy`(로컬) 또는 `/nodes/<id>/reverse-proxy`(노드). */
   basePath: string;
   /** `null` 이면 수정·토글·삭제를 통째로 그리지 않는다(`ServerDetailWrite` 문서). */
@@ -113,6 +120,7 @@ export interface ServerDetailProps {
 
 export function ServerDetail({
   data,
+  skippedReason,
   runtimeDns,
   basePath,
   write,
@@ -188,16 +196,19 @@ export function ServerDetail({
   const cert = data.cert;
   const cfgTls = cfg as { tlsPort?: number };
   const tlsPort = typeof cfgTls.tlsPort === "number" ? cfgTls.tlsPort : 443;
+  // A certificate that is not issued is an error only when its issue failed (`tlsOf`).
+  const issueFailed = !!cert && !cert.issued && data.tls?.tone === "error";
   const tlsLabel = !data.certificateId
     ? "없음 (HTTP)"
     : !cert
       ? "연결된 인증서가 삭제됨 — HTTP로 동작 중"
       : cert.issued
         ? `연결됨: ${cert.domains[0] ?? cert.id} (포트 ${tlsPort}${cert.staging ? " · STAGING" : ""})`
-        : `연결됨: ${cert.domains[0] ?? cert.id} (발급 대기/실패 — HTTP로 동작 중)`;
+        : `연결됨: ${cert.domains[0] ?? cert.id} (${issueFailed ? "발급 실패" : cert.held ? "발급 보류" : "발급 대기"} — HTTP로 동작 중)`;
   // 인증서를 가리키는데 HTTPS 로 동작하지 않는 두 경우는 머리말 아래에서도 말한다.
   const tlsProblem =
     data.certificateId && (!cert || !cert.issued) ? tlsLabel : null;
+  const health = healthForDetail(data.enabled, data.tls ?? tlsOf(data.certificateId, null), skippedReason);
 
   const realIpCfg = cfg.realIp;
   const realIpLabel = !realIpCfg
@@ -246,7 +257,7 @@ export function ServerDetail({
           </Link>
         }
         title={names[0] ?? data.serverName}
-        status={<StatusBadge tone={data.enabled ? (tlsProblem ? "warning" : "success") : "neutral"}>{data.enabled ? "활성" : "비활성"}</StatusBadge>}
+        status={<StatusBadge tone={health.tone}>{health.label}</StatusBadge>}
         description={names.length > 1 ? names.slice(1).join(" ") : undefined}
         actions={
           write ? (
@@ -262,21 +273,27 @@ export function ServerDetail({
         }
       />
 
+      <ResultNotice />
+      {data.enabled && skippedReason ? <SkippedApplyNotice reason={skippedReason} /> : null}
       {tlsProblem ? (
         <Banner
-          tone={cert ? "warning" : "error"}
+          tone={cert && !issueFailed ? "warning" : "error"}
           title={
-            cert
-              ? "인증서가 아직 발급되지 않았습니다"
-              : "연결된 인증서가 삭제됐습니다"
+            !cert
+              ? "연결된 인증서가 삭제됐습니다"
+              : issueFailed
+                ? "인증서 발급 실패"
+                : "인증서가 아직 발급되지 않았습니다"
           }
           role="status"
         >
           {tlsProblem}
         </Banner>
+      ) : !skippedReason && health.reason ? (
+        <Banner tone={health.tone} role="status" title={health.reason} />
       ) : null}
 
-      <TargetNotice data={data} resource="server" />
+      <TargetNotice data={data} resource="server" enabled={data.enabled} />
 
       {data.selfProxyNotice ? (
         <Banner
@@ -285,11 +302,9 @@ export function ServerDetail({
           role="status"
         >
           접속 지표에서 이 도메인의 요청 수가 두 배로 잡힙니다.{" "}
-          {configOrigin === "remote-node" ? "노드 일반 설정" : (
-            <Link href="/admin/settings/general" className={linkClassName()}>
-              일반 설정
-            </Link>
-          )}의 「집계 제외 도메인」에 <code>{data.serverName}</code>을 넣으세요.
+          {configOrigin === "remote-node" ? "노드의 「사이트 설정 › 일반」에 있는" : (
+            <>「<Link href="/admin/settings/general" className={linkClassName()}>사이트 설정 › 일반</Link>」의</>
+          )} 「집계 제외 도메인」에 이 도메인(<code>{data.serverName}</code>)을 넣으세요.
         </Banner>
       ) : null}
 
@@ -311,7 +326,7 @@ export function ServerDetail({
                 { term: "이름 확인", value: runtimeMode },
                 { term: "커스텀 디렉티브", value: directiveLabel },
                 { term: "TLS", value: tlsLabel },
-                { term: "HTTP/2", value: data.certificateId && cfg.tlsOptions?.http2 === true ? "사용" : "사용 안 함" },
+                { term: "HTTP/2", value: data.certificateId && cfg.tlsOptions?.http2 === true ? "켜짐" : "꺼짐" },
                 { term: "엣지/실 IP", value: realIpLabel },
                 { term: "서버 기본 캐시", value: cacheLabel },
                 { term: "서버 기본 gzip", value: gzipLabel },
@@ -368,6 +383,7 @@ export function ServerDetail({
           title="생성되는 nginx 설정"
           description={unresolvedPaths?.length ? (
             <div role="status" className={styles.previewHint}>
+              이름 확인 없이 만든 미리보기입니다. 실제 적용에서는 이 경로의 결과가 다를 수 있습니다.
               <ul className={styles.opsTargets}>
                 {unresolvedPaths.map((path, index) => (
                   <li className={styles.opsTarget} key={index}>
@@ -394,8 +410,8 @@ function locationPerformance(value: boolean | null | undefined): string {
   return value == null
     ? "서버 설정 따름"
     : value === true
-      ? "켜기"
+      ? "켜짐"
       : value === false
-        ? "끄기"
+        ? "꺼짐"
         : "설정 확인 필요";
 }

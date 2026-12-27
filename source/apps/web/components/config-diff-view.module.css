@@ -229,6 +229,10 @@
   }
 }
 
+.chevron {
+  display: inline-flex;
+}
+
 .rotated {
   transform: rotate(180deg);
 }

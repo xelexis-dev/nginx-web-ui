@@ -65,12 +65,19 @@
 }
 
 /* Focus/open has a solid indicator; the Field message still carries the error. */
-.input[aria-expanded="true"]:not(:disabled),
-.input[aria-invalid="true"][aria-expanded="true"]:not(:disabled),
 .input[aria-invalid="true"]:focus:not(:disabled),
 .input[aria-invalid="true"]:focus-visible:not(:disabled) {
   border-color: var(--focus);
   box-shadow: 0 0 0 1px var(--focus);
+}
+
+/* Open: the second pixel lies inside the border, so the field and its list end on one line.
+   After the focus rules on purpose: an open invalid field has the same weight as a focused one. */
+.input[aria-expanded="true"]:not(:disabled),
+.input[aria-invalid="true"][aria-expanded="true"]:not(:disabled) {
+  border-color: var(--focus);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 
 /* Affordance only — the list is reachable from the input with ArrowDown, so
@@ -135,8 +142,7 @@
 }
 
 /* Visible on the elevated popover in both themes (--bg-canvas was nearly identical in light). */
-.optionActive,
-.option[aria-selected="true"] {
+.optionActive {
   background: var(--bg-hover);
 }
 
@@ -165,11 +171,14 @@
   font-size: var(--fs-sm);
 }
 
+/* As Select: one option-high line, left-aligned in the caption size. */
 .empty {
-  padding: var(--sp-3);
+  box-sizing: border-box;
+  min-height: var(--size-ctl);
+  padding: var(--sp-1-5) var(--sp-2);
   color: var(--text-2);
-  font-size: var(--fs-md);
-  text-align: center;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

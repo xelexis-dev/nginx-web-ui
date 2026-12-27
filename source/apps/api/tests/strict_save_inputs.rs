@@ -178,7 +178,7 @@ async fn fx_a_ops1_stream_protocol_ports_and_self_edit_are_distinct() {
     let db=test_db().await;let raw=json!({"listen":18120,"protocol":"tcp","proxyPass":"127.0.0.1:19000"});
     let row=resources::mutate(&db.state,Resource::Stream,Mutation::Create,None,raw.clone(),&actor()).await.unwrap();
     let error=resources::mutate(&db.state,Resource::Stream,Mutation::Create,None,raw.clone(),&actor()).await.expect_err("duplicate TCP stream accepted");
-    assert!(error.field_errors.as_ref().unwrap()["listen"].contains(row["id"].as_str().unwrap()));bad(error,"listen");
+    assert_eq!(error.field_errors.as_ref().unwrap()["listen"],"18120/TCP는 Stream 「127.0.0.1:19000」에서 쓰는 포트라 사용할 수 없습니다.");bad(error,"listen");
     assert!(resources::mutate(&db.state,Resource::Stream,Mutation::Update,row["id"].as_str(),raw.clone(),&actor()).await.is_ok());
     let mut udp=raw.clone();udp["protocol"]=json!("udp");assert!(resources::mutate(&db.state,Resource::Stream,Mutation::Create,None,udp.clone(),&actor()).await.is_ok());
     bad(resources::mutate(&db.state,Resource::Stream,Mutation::Create,None,udp,&actor()).await.expect_err("duplicate UDP stream accepted"),"listen");

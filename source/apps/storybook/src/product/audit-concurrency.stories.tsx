@@ -31,7 +31,7 @@ function ConflictForm({ kind, node, legacy, refreshed }: { kind: "server" | "ups
   const runtimeDns = { available: true, reason: null };
   return (
     <section className={layout.page}>
-      <PageHeader title={kind === "server" ? "서버 수정" : kind === "upstream" ? "Upstream 수정" : "Stream 수정"} actions={<Link href={cancelHref} className={buttonClassName({ variant: "secondary" })}>취소</Link>} />
+      <PageHeader title={kind === "server" ? "서버 수정" : kind === "upstream" ? "Upstream 수정" : "Stream 수정"} description={kind === "server" ? "app.example.test" : kind === "upstream" ? "backend" : "19000/TCP"} actions={<Link href={cancelHref} className={buttonClassName({ variant: "secondary" })}>취소</Link>} />
       <Button type="button" variant="secondary" onClick={() => setVersion("9007199254740994")}>서버 데이터 새로고침 (검증용)</Button>
       {kind === "server" ? <ServerForm target={target} nodeName={node ? "미리보기 노드" : undefined} action={action} cancelHref={cancelHref} certificates={[]} upstreams={[]} runtimeDns={runtimeDns}
         defaultValues={{ id: "example", ...revision, serverName: "app.example.test", listen: 80, upstreamId: null, proxyPass: "http://origin.example.test:9000" }} /> : null}

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CodePane } from "@repo/ui";
+import { Banner, CodePane } from "@repo/ui";
 
 const hooks = vi.hoisted(() => ({
   node: { scrollWidth: 120, clientWidth: 120, scrollHeight: 500, clientHeight: 500 },
@@ -15,7 +15,11 @@ vi.mock("react", async (original) => ({
     : [initial, () => {}],
   useEffect: (effect: () => unknown) => hooks.effects.push(effect),
 }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  hooks.effects.length = 0;
+  hooks.overflow = false;
+  vi.unstubAllGlobals();
+});
 
 it("sets the bounded code body's tab index only when it overflows", () => {
   let resize: () => void = () => {};
@@ -38,5 +42,27 @@ it("sets the bounded code body's tab index only when it overflows", () => {
   hooks.node.scrollHeight = 500;
   resize();
   expect(renderToStaticMarkup(code)).not.toContain('tabindex="0"');
+  cleanup();
+});
+
+it("makes a Banner's raw output a tab stop only while it overflows", () => {
+  let resize: () => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(measure: () => void) { resize = measure; }
+    observe() {}
+    disconnect() {}
+  });
+  const banner = <Banner tone="error" title="검사 실패" output={"line 1\nline 2"} />;
+  const pane = () => renderToStaticMarkup(banner).match(/<pre[^>]*>/)?.[0] ?? "";
+  expect(pane()).toContain("bannerOutput");
+  expect(pane()).not.toContain("tabindex");
+  const cleanup = hooks.effects[0]!() as () => void;
+  expect(pane()).not.toContain("tabindex");
+  hooks.node.scrollHeight = 520;
+  resize();
+  expect(pane()).toContain('tabindex="0"');
+  hooks.node.scrollHeight = 500;
+  resize();
+  expect(pane()).not.toContain("tabindex");
   cleanup();
 });

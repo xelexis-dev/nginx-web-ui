@@ -7,7 +7,7 @@ import { createContext, useContext } from "react";
 import { addons } from "storybook/preview-api";
 import { SELECT_STORY, UPDATE_GLOBALS } from "storybook/internal/core-events";
 
-export type PreviewRole = "editor" | "viewer";
+export type PreviewRole = "admin" | "editor" | "viewer";
 
 export interface PreviewNav {
   /** The story being shown, so a link to the same screen can say so instead of doing nothing. */
@@ -20,7 +20,7 @@ export interface PreviewNav {
 
 export const PreviewNavContext = createContext<PreviewNav | null>(null);
 
-type Variants = { editor: string; viewer?: string };
+type Variants = Partial<Record<PreviewRole, string>>;
 
 // Only routes whose story shows that exact screen. Row links to other servers are not here on
 // purpose: the detail story is srv-api, and opening it from another row would show the wrong server.
@@ -29,7 +29,17 @@ const ROUTES: Record<string, Variants> = {
   "/nodes": { editor: "product-management-pages--nodes" },
   "/nodes/preview-node": { editor: "product-management-pages--node", viewer: "product-management-pages--node-viewer" },
   "/account": { editor: "product-management-pages--account" },
-  "/admin/users": { editor: "product-management-pages--users" },
+  "/admin": { admin: "product-ui-impl-admin--dashboard" },
+  "/admin/users": { admin: "product-ui-impl-admin--users" },
+  "/admin/pending": { admin: "product-ui-impl-admin--pending" },
+  "/admin/oauth": { admin: "product-ui-impl-admin--oauth" },
+  "/admin/security": { admin: "product-ui-impl-admin--security" },
+  "/admin/tokens": { admin: "product-ui-impl-admin--tokens" },
+  "/admin/secrets": { admin: "product-ui-impl-admin--secrets" },
+  "/admin/notifications/mail": { admin: "product-ui-impl-admin--mail" },
+  "/admin/notifications/webhooks": { admin: "product-ui-impl-admin--webhooks" },
+  "/admin/settings/general": { admin: "product-ui-impl-admin--general" },
+  "/admin/settings/smtp": { admin: "product-ui-impl-admin--smtp" },
   "/reverse-proxy/upstreams": { editor: "product-resource-lists--upstream" },
   "/reverse-proxy/upstreams/api-pool": { editor: "product-resource-details--upstream" },
   "/stream/database": { editor: "product-resource-details--stream" },
@@ -56,7 +66,7 @@ const ROUTES: Record<string, Variants> = {
 export function storyFor(href: string, role: PreviewRole): string | null {
   const route = ROUTES[href.split(/[?#]/)[0] ?? href];
   if (!route) return null;
-  return (role === "viewer" ? route.viewer : route.editor) ?? null;
+  return route[role] ?? (role === "admin" ? route.editor ?? null : null);
 }
 
 export function usePreviewNav(): (href: string) => void {

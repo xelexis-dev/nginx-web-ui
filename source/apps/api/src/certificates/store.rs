@@ -53,11 +53,24 @@ impl Certificate {
     }
 }
 pub async fn get(db: &impl GenericClient, id: &str, lock: bool) -> Result<Certificate, ApiError> {
-    let sql = if lock {
+    read(db, id, if lock {
         "SELECT to_jsonb(c) FROM certificates c WHERE id=$1 FOR UPDATE"
     } else {
         "SELECT to_jsonb(c) FROM certificates c WHERE id=$1"
-    };
+    }).await
+}
+/// Locks a certificate that the caller goes on to change.
+///
+/// Lock order against 「적용」 and a rollback (`lock_tables` in `publisher/apply.rs`): both hold the
+/// whole table IN SHARE MODE until they end. That lets a row lock through and stops the UPDATE
+/// after it. The rollback then writes servers, whose foreign key needs KEY SHARE on this row. `FOR
+/// UPDATE` refuses that, and each would wait for the other. So: this weaker lock where the row is
+/// only changed (also `settle` and the end of `cleanup` in `jobs.rs`), and the table before the row
+/// where it is deleted (`service::remove`). The job of the certificate always comes after it.
+pub(super) async fn get_to_change(db: &impl GenericClient, id: &str) -> Result<Certificate, ApiError> {
+    read(db, id, "SELECT to_jsonb(c) FROM certificates c WHERE id=$1 FOR NO KEY UPDATE").await
+}
+async fn read(db: &impl GenericClient, id: &str, sql: &str) -> Result<Certificate, ApiError> {
     let row = db
         .query_opt(sql, &[&id])
         .await
@@ -154,6 +167,21 @@ pub struct JobPayload {
     #[serde(flatten)]
     pub dns_check: DnsCheckOptions,
 }
+impl JobPayload {
+    /// For a job that only hands a saved certificate to nginx: no ACME account, order or token.
+    /// The worker opens the snapshot of every job, so this one is sealed as well.
+    fn deployment(domains: Vec<String>) -> Self {
+        Self {
+            directory: String::new(),
+            account_key: String::new(),
+            email: String::new(),
+            domains,
+            dns_token: None,
+            dns_order: None,
+            dns_check: DnsCheckOptions::default(),
+        }
+    }
+}
 pub async fn payload(
     db: &impl GenericClient,
     state: &AppState,
@@ -199,6 +227,37 @@ pub fn cert_kind(cert: &Certificate) -> &'static str {
     } else {
         "dns_begin"
     }
+}
+/// Ends the open deployment of an uploaded certificate and returns its error. A pass of the worker
+/// or a request that still works on it then writes nothing (`jobs::settle`).
+pub(super) async fn close_deployment(
+    db: &impl GenericClient,
+    id: &str,
+) -> Result<Option<String>, ApiError> {
+    Ok(db.query_opt("UPDATE certificate_jobs SET state='cancelled',deploy_pending=false,payload_enc='',updated_at=now() WHERE certificate_id=$1 AND state IN ('queued','active','cleanup') RETURNING error",&[&id])
+        .await.map_err(|_| db_unavailable())?.and_then(|row| row.get(0)))
+}
+/// The deployment of an uploaded certificate, written with its file. The request that saved the
+/// file deploys it and settles this job; the worker takes it if that request died. A request needs
+/// at most about 5 minutes, counted from here and not from the start of a transaction that may
+/// have waited for the certificate.
+pub(super) async fn open_deployment(
+    db: &impl GenericClient,
+    state: &AppState,
+    cert: &Certificate,
+    domains: &[String],
+    actor: &Actor,
+    error: Option<&str>,
+) -> Result<String, ApiError> {
+    let payload = JobPayload::deployment(domains.to_vec());
+    let sealed = state
+        .secrets
+        .seal(&serde_json::to_string(&payload).map_err(|_| ApiError::internal())?)
+        .map_err(|_| ApiError::internal())?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let name = cert.alias.as_ref().or_else(|| domains.first());
+    db.execute("INSERT INTO certificate_jobs(id,certificate_id,kind,mode,state,deploy_pending,payload_enc,actor,certificate_name,error,updated_at) VALUES($1,$2,'http','renew','cleanup',true,$3,$4,$5,$6,clock_timestamp()+interval '6 minutes')",&[&id,&cert.id,&sealed,&json!(actor),&name,&error]).await.map_err(|_| db_unavailable())?;
+    Ok(id)
 }
 pub async fn enqueue(
     db: &impl GenericClient,

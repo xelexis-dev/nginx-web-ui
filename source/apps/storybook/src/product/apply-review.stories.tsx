@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "@repo/ui";
 import { ApplyDialog } from "@/components/apply-dialog";
 import type { ApplyBarResult } from "@/components/apply-bar";
@@ -75,6 +76,35 @@ const diff: ConfigDiff = {
     excluded,
   ],
 };
+const namedDiff: ConfigDiff = {
+  hasChanges: true,
+  streams: [],
+  upstreams: [],
+  servers: [
+    {
+      key: "api",
+      label: "api.example.com:443",
+      status: "changed",
+      changes: [
+        { field: "upstreamId", before: "old-pool", after: "new-pool" },
+        { field: "certificateId", before: "deleted-cert", after: "wildcard-cert" },
+      ],
+    },
+    {
+      key: "shop",
+      label: "shop.example.com:443",
+      status: "changed",
+      changes: [{ field: "certificateId", before: "592827ea-old", after: "49a5ce29-new" }],
+    },
+  ],
+};
+const reviewNames = {
+  "old-pool": "app_pool",
+  "new-pool": "app_pool_v2",
+  "wildcard-cert": "와일드카드 (*.example.com)",
+  "592827ea-old": "shop.example.com",
+  "49a5ce29-new": "shop.example.com",
+};
 const output = Array.from(
   { length: 12 },
   (_, i) => `nginx: [emerg] 검사 출력 ${i + 1}`,
@@ -88,7 +118,9 @@ type State =
   | "partial-reopened"
   | "toast-list"
   | "three-toasts"
-  | "unknown-empty";
+  | "unknown-empty"
+  | "unknown"
+  | "names";
 function SeedToasts({ state }: { state: State }) {
   const { toast } = useToast();
   useEffect(() => {
@@ -145,7 +177,7 @@ function ApplyPreview({
                   },
                 },
               };
-  const pendingDiff =
+  const pendingDiff = state === "names" ? namedDiff :
     state === "Z" || state === "unknown-empty"
       ? { ...diff, hasChanges: false, servers: [] }
       : state === "S"
@@ -169,8 +201,9 @@ function ApplyPreview({
         targetLabel={state === "N" ? "edge-seoul-02" : "로컬 서버"}
         canApply={state !== "V"}
         pendingCount={pendingDiff.servers.length}
-        pendingHasBaseline={state !== "unknown-empty"}
+        pendingHasBaseline={state !== "unknown-empty" && state !== "unknown"}
         pendingDiff={pendingDiff}
+        names={state === "names" ? reviewNames : undefined}
         applyAction={async () => {
           await new Promise((resolve) => setTimeout(resolve, 4000));
           return result();
@@ -181,6 +214,45 @@ function ApplyPreview({
     </ToastProvider>
   );
 }
+const nodeFailed = "노드에서 오류가 발생했습니다";
+const nodeFailure: ApplyBarResult = {
+  ok: false,
+  nodeError: {
+    nodeId: "preview-node",
+    retryHref: "/nodes/preview-node/reverse-proxy",
+    listHref: "/nodes",
+    failure: { kind: "node_error", message: "fixture" },
+  },
+};
+/** The page is read again within the action, as `router.refresh()` does it. */
+function RefreshPreview({ next, result = nodeFailure }: { next: ConfigDiff | null; result?: ApplyBarResult }) {
+  const [data, setData] = useState<ConfigDiff | null>(diff);
+  return (
+    <ToastProvider>
+      {data && (
+        <ApplyDialog
+          open
+          onClose={() => {}}
+          target={{ kind: "node", id: "preview-node", name: "edge-seoul-02" }}
+          targetLabel="edge-seoul-02"
+          canApply
+          pendingCount={data.servers.length}
+          pendingHasBaseline
+          pendingDiff={data}
+          applyAction={async () => {
+            startTransition(() => setData(next));
+            return result;
+          }}
+        />
+      )}
+      <ToastViewport />
+    </ToastProvider>
+  );
+}
+const submitReview = async (body: ReturnType<typeof within>, said = nodeFailed) => {
+  await userEvent.click(body.getByRole("button", { name: "edge-seoul-02에 적용" }));
+  await waitFor(() => expect(body.getAllByText(said).length).toBeGreaterThan(0));
+};
 const meta = {
   id: "product-apply-review",
   title: "Product/설정 적용 검토",
@@ -211,3 +283,44 @@ export const PartialReopened: Story = {
 export const ToastList: Story = { args: { state: "toast-list" } };
 export const ThreeToasts: Story = { args: { state: "three-toasts" } };
 export const UnknownEmpty: Story = { args: { state: "unknown-empty" } };
+export const UnknownBaseline: Story = { args: { state: "unknown" } };
+export const ResolvedNames: Story = { args: { state: "names" } };
+/** The number changes under an open dialog: the tab and the place in the list stay. */
+export const RefreshKeepsPlace: Story = {
+  render: () => <RefreshPreview next={{ ...diff, servers: diff.servers.slice(0, -1) }} />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = await body.findByRole("dialog", { name: "설정 적용" });
+    const scroller = dialog.querySelector("[data-target-id]")!.parentElement!;
+    scroller.scrollTop = 40;
+    const place = scroller.scrollTop;
+    await userEvent.click(body.getByRole("tab", { name: /nginx 설정 보기/ }));
+    await submitReview(body);
+    await waitFor(() => expect(body.getByRole("tab", { name: `변경 목록 ${diff.servers.length - 1}` })).toBeVisible());
+    await expect(body.getByRole("tab", { name: /nginx 설정 보기/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(body.getByRole("tab", { name: /변경 목록/ }));
+    await expect(scroller.scrollTop).toBe(place);
+  },
+};
+/** The node does not answer the new read, so the shell has no dialog any more: the failure is still said. */
+export const RefreshWithoutNode: Story = {
+  render: () => <RefreshPreview next={null} />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await body.findByRole("dialog", { name: "설정 적용" });
+    await submitReview(body);
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+    await expect(body.getAllByText(nodeFailed).length).toBeGreaterThan(0);
+  },
+};
+/** The same after an apply that went well: the success is still said. */
+export const RefreshWithoutNodeAfterSuccess: Story = {
+  render: () => <RefreshPreview next={null} result={{ ok: true, output: "nginx: test is successful" }} />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await body.findByRole("dialog", { name: "설정 적용" });
+    await submitReview(body, "nginx -t 통과, reload 완료");
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+    await expect(body.getAllByText("nginx -t 통과, reload 완료").length).toBeGreaterThan(0);
+  },
+};

@@ -59,10 +59,10 @@ async fn cutoff_and_initial_or_later_timeout_fallback_only_on_ready_with_origina
         let first=files.conf.keys().find(|name|name.starts_with("server-")).unwrap();
         bin(&config,&if later {format!("if [ ! -e '{}' ]; then touch '{}'; echo 'nginx: [emerg] bad in {}/{}:1' >&2; exit 1; fi\nsleep 60",marker.display(),marker.display(),config.nginx_conf_dir.display(),first)}else{"sleep 60".into()});
         let mut boot=BootView{main:&main,store:&store,data:&data,live_config:&live,view_config:&config,mode,timeout:Some(Duration::from_millis(100))};
-        let report=run(&config,files.clone(),Strategy::Previous(&RenderedConfig::default()),||Duration::ZERO,None,None,Some(&mut boot)).await.unwrap();
+        let report=run(&config,files.clone(),Strategy::Previous(&RenderedConfig::default()),(||Duration::ZERO,None),None,None,Some(&mut boot)).await.unwrap();
         assert!(!report.validation.ok);assert_eq!(report.actions.len(),if mode==BootMode::Ready{2}else{usize::from(later)});
         if mode==BootMode::Ready{assert!(report.actions.iter().any(|a|a.reason.contains("함께 제외")));}
-        let report=run(&config,files.clone(),Strategy::Previous(&RenderedConfig::default()),||Duration::from_secs(60),None,None,Some(&mut boot)).await.unwrap();
+        let report=run(&config,files.clone(),Strategy::Previous(&RenderedConfig::default()),(||Duration::from_secs(60),None),None,None,Some(&mut boot)).await.unwrap();
         assert!(!report.validation.ok);assert_eq!(report.actions.len(),if mode==BootMode::Ready{2}else{0});
     }}
 }

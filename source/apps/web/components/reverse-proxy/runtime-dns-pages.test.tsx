@@ -4,9 +4,9 @@ import { ToastProvider } from "@/components/notifications/toast-provider";
 import type { ReactNode } from "react";
 const renderToStaticMarkup=(node:ReactNode)=>renderMarkup(<ToastProvider>{node}</ToastProvider>);
 const mocks = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock("@/lib/api-page", () => ({ readPageView: mocks.read }));
+vi.mock("@/lib/api-page", () => ({ readPageView: mocks.read, readRefusableView: mocks.read }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useActionState: () => [{ ok: false }, () => {}, false] }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 import NewServer from "@/app/(app)/reverse-proxy/new/page";
 import EditServer from "@/app/(app)/reverse-proxy/[id]/edit/page";
 import ServerPage from "@/app/(app)/reverse-proxy/[id]/page";
@@ -20,7 +20,7 @@ const runtimeDns = { available: false, reason: "5354 포트에 기존 Stream이 
 const upstream = { id: "u", name: "pool", servers: ["px-web:3001"], resolveAtRuntime: true };
 const server = { id: "s", serverName: "app.test", listen: 80, enabled: true, upstreamId: null, certificateId: null, config: { proxyPass: "http://px-web:3001", resolveAtRuntime: true } };
 const stream = { id: "l", listen: 15555, protocol: "tcp", enabled: true, proxyPass: "px-web:3001", resolveAtRuntime: true };
-beforeEach(() => mocks.read.mockReset());
+beforeEach(() => { mocks.read.mockReset(); });
 
 it.each([
   ["server new", () => NewServer({ searchParams: Promise.resolve({}) })],

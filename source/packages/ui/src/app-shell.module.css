@@ -6,7 +6,8 @@
 }
 .skip {
   position: fixed;
-  z-index: var(--z-scrim);
+  /* Above the menu, which shares --z-scrim and comes later in the page. */
+  z-index: var(--z-toast);
   top: -100px;
   left: var(--sp-4);
   padding: var(--sp-3);
@@ -48,6 +49,11 @@
 }
 .brandIdentity svg {
   color: var(--text-1);
+}
+.navLead {
+  flex-shrink: 0;
+  padding: var(--sp-2);
+  border-bottom: var(--bw) solid var(--line);
 }
 .nav {
   flex: 1;
@@ -135,6 +141,33 @@
   min-height: var(--size-topbar);
   background: var(--bg-canvas);
   border-bottom: var(--bw) solid var(--line);
+}
+.navigationProgress {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(-1 * var(--bw));
+  height: var(--size-progress);
+  background: var(--bg-active);
+  overflow: hidden;
+  pointer-events: none;
+}
+.navigationProgress::after {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--accent);
+  animation: navigation-progress 1s linear infinite;
+}
+@keyframes navigation-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .navigationProgress::after {
+    animation: none;
+    margin-inline-start: 24%;
+  }
 }
 .topbarInner {
   box-sizing: border-box;

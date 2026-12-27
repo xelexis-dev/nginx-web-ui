@@ -1,10 +1,11 @@
+import { PageHeader } from "@repo/ui";
 import { beforeEach, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ServerListProps } from "@/components/reverse-proxy/server-list";
 import type { ServerDetailProps } from "@/components/reverse-proxy/server-detail";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock("@/lib/api-page", () => ({ readPageView: mocks.read }));
+vi.mock("@/lib/api-page", () => ({ readPageView: mocks.read, readRefusableView: mocks.read }));
 vi.mock("@repo/db", () => ({ getDb: () => { throw new Error("SSR must read the API view"); } }));
 vi.mock("@/lib/guard", () => ({ requireRole: () => { throw new Error("API owns authorization"); } }));
 vi.mock("@/components/reverse-proxy/server-list", () => ({ ServerList: () => null }));
@@ -13,16 +14,21 @@ vi.mock("@/components/reverse-proxy/server-form", () => ({ ServerForm: () => nul
 vi.mock("@/components/upstreams/upstream-list", () => ({ UpstreamList: () => null }));
 vi.mock("@/components/upstreams/upstream-detail", () => ({ UpstreamDetail: () => null }));
 vi.mock("@/components/upstreams/upstream-form", () => ({ UpstreamForm: () => null }));
-vi.mock("@/components/streams/stream-list", () => ({ StreamList: () => null }));
+vi.mock("@/components/streams/stream-list", async (original) => ({
+  ...await original<typeof import("@/components/streams/stream-list")>(),
+  StreamList: () => null,
+}));
 vi.mock("@/components/streams/stream-detail", () => ({ StreamDetail: () => null }));
 vi.mock("@/components/streams/stream-form", () => ({ StreamForm: () => null }));
+vi.mock("@/components/certificates/certificate-edit-form", () => ({ CertificateEditForm: () => null }));
+vi.mock("@/components/certificates/import-form", () => ({ ImportForm: () => null }));
 
 const upstream = { id: "u1", name: "api-pool", servers: ["backend:8080"] };
 const server = { id: "s1", serverName: "a.test", listen: 80, upstreamId: "u1", certificateId: "c1", config: {}, enabled: false };
 const stream = { id: "l1", listen: 15432, protocol: "tcp", proxyPass: "database:5432", enabled: false };
-const certificate = { id: "c1", domains: ["a.test"], status: "issued", staging: true, alias: "API certificate", tlsReady: false };
+const certificate = { id: "c1", domains: ["a.test"], status: "issued", staging: true, alias: "API certificate", source: "acme", issuedAt: "2026-09-02T00:00:00.000Z", expiresAt: "2026-12-01T00:00:00.000Z", tlsReady: false };
 const pending = { count: 2, hasBaseline: true, diff: { servers: [], streams: [], upstreams: [{ key: "u1", label: "api-pool", status: "added", changes: [] }], hasChanges: true } };
-const reservedPorts = { process: [3000, 3001, 5432], http: [80, 443, 8080, 8443], streamTcp: [15432], owners: { 8443: "API-owned listener" } };
+const reservedPorts = { process: [3000, 3001, 5432], http: [80, 443, 8080, 8443], streamTcp: [15432], owners: { 8443: { kind: "server", name: "api-owned.test" } } };
 const view = { canWrite: true, canApply: true, upstreams: [upstream], servers: [server], streams: [stream], upstream, server, stream, certificates: [certificate], selfProxyNotice: true, selfProxyUncheckedPaths: ["/api"], pending, reservedPorts };
 
 function element<T>(node: ReactNode, type: unknown): ReactElement<T> {
@@ -140,7 +146,7 @@ it("stream list and forms display API reserved listeners including API_PORT", as
   const { StreamForm } = await import("@/components/streams/stream-form");
   const list = element<{ reservedPorts: unknown; data: { items: unknown[]; canWrite: boolean } }>(await List(), StreamList).props;
   expect(list.reservedPorts).toBe(reservedPorts);
-  expect(list.data.items).toHaveLength(1);
+  expect(list.data.items).toEqual([{ ...stream, health: { tone: "neutral", label: "비활성", reason: null }, pending: false }]);
   expect(list).not.toHaveProperty("applyAction");
   const created = element<{ action: unknown; reservedListenPorts: number[] }>(await New(), StreamForm).props;
   const edited = element<{ action: unknown; reservedListenPorts: number[]; defaultValues: unknown }>(await Edit({ params: Promise.resolve({ id: "l1" }) }), StreamForm).props;
@@ -148,6 +154,34 @@ it("stream list and forms display API reserved listeners including API_PORT", as
   expect(created.reservedListenPorts).toEqual([...reservedPorts.process, ...reservedPorts.http]);expect(edited.reservedListenPorts).toEqual(created.reservedListenPorts);
   expect(edited.defaultValues).toMatchObject({ id: "l1", protocol: "tcp", proxyPass: "database:5432" });
   expect(mocks.read.mock.calls.map(c => c[0])).toEqual(["/stream", "/stream/new", "/stream/l1/edit"]);
+});
+
+it("local edit pages name their target under the title as the detail page does", async () => {
+  const description = (tree: ReactNode) => element<{ description?: ReactNode }>(tree, PageHeader).props.description;
+  const page = (id: string) => ({ params: Promise.resolve({ id }) });
+  mocks.read.mockResolvedValue({ ...view, server: { ...server, serverName: "a.test www.a.test" } });
+  expect(description(await (await import("./[id]/edit/page")).default(page("s1")))).toBe("a.test");
+  expect(description(await (await import("./upstreams/[id]/edit/page")).default(page("u1")))).toBe("api-pool");
+  expect(description(await (await import("../stream/[id]/edit/page")).default(page("l1")))).toBe("15432/TCP");
+  const EditCertificate = (await import("../certificates/[id]/edit/page")).default;
+  const ReplaceCertificate = (await import("../certificates/[id]/replace/page")).default;
+  for (const [alias, name] of [["Shop", "Shop"], ["", "shop.example.com"]] as const) {
+    mocks.read.mockResolvedValue({ hasStoredToken: false, defaults: { domains: ["shop.example.com"], alias } });
+    expect(description(await EditCertificate(page("c1")))).toBe(name);
+    mocks.read.mockResolvedValue({ data: { alias: alias || null, domains: { primary: "shop.example.com" } } });
+    expect(description(await ReplaceCertificate(page("c1")))).toBe(name);
+  }
+});
+
+it("stream list passes its local skipped reason from the API", async () => {
+  const List = (await import("../stream/page")).default;
+  const { StreamList } = await import("@/components/streams/stream-list");
+  mocks.read.mockResolvedValue({ ...view, streams: [{ ...stream, enabled: true }], pending: { ...pending, diff: {
+    ...pending.diff,
+    streams: [{ key: stream.id, label: "15432/TCP", status: "skipped", reason: "대상 없음", changes: [] }],
+  } } });
+  const list = element<{ data: { items: unknown[] } }>(await List(), StreamList).props;
+  expect(list.data.items).toMatchObject([{ health: { label: "확인 필요", reason: "적용 제외: 대상 없음" }, pending: false }]);
 });
 
 it("stream detail binds API toggle/delete references and preserves disabled state", async () => {

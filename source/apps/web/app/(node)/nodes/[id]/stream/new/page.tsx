@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { StreamForm } from "@/components/streams/stream-form";
@@ -7,6 +8,10 @@ import { authorizeNodePage } from "@/lib/node-page";
 // `loadNodePage` 가 아니라 `authorizeNodePage` 로 접근만 판정한다(같은 §9 카드를
 // 쓰되 왕복이 없다).
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/stream/new", "새 Stream", props);
+}
 
 export default async function NewNodeStreamPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

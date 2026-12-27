@@ -1,9 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState } from "react";
 import { Banner, Button, buttonClassName, ConfirmDialog } from "@repo/ui";
+import { useActionQuestion } from "@/lib/use-action-question";
 import { useApiAction } from "@/lib/use-api-action";
 import type { MailRecipientState } from "../form-types";
+import { SmtpMessage } from "../recipient-form";
 import Link from "next/link";
 import resourceStyles from "@/components/resource-layout.module.css";
 
@@ -32,9 +34,7 @@ export function MailRecipientDetailActions({
     INITIAL,
   );
 
-  const deleteForm = useRef<HTMLFormElement>(null);
-  const approvedId = useRef<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const { form, question } = useActionQuestion(id, deleteAction, testPending || deletePending);
 
   return (
     <div className={resourceStyles.detailActions}>
@@ -51,13 +51,7 @@ export function MailRecipientDetailActions({
             테스트 발송
           </Button>
         </form>
-        <form ref={deleteForm} action={deleteAction} onSubmit={(event) => {
-          if (testPending || deletePending || approvedId.current !== id) {
-            event.preventDefault();
-            if (!(testPending || deletePending)) setConfirmId(id);
-          }
-          approvedId.current = null;
-        }}>
+        <form {...form}>
           <input type="hidden" name="id" value={id} />
           <Button
             type="submit"
@@ -77,25 +71,18 @@ export function MailRecipientDetailActions({
         </Link>
       </div>
       <ConfirmDialog
-        open={confirmId === id}
-        onClose={() => setConfirmId(null)}
+        {...question}
         title="삭제"
         description="이 메일 수신처를 삭제하시겠습니까?"
         target={address}
         confirmLabel="삭제"
         pending={testPending || deletePending}
-        onConfirm={() => {
-          if (confirmId !== id || testPending || deletePending) return;
-          approvedId.current = id;
-          setConfirmId(null);
-          deleteForm.current?.requestSubmit();
-        }}
       />
 
       {testState.error ? (
         <Banner
           tone={"error"}
-          title={<>테스트 발송 실패 — {testState.error}</>}
+          title={<>테스트 발송 실패: <SmtpMessage text={testState.error} /></>}
           role="alert"
         ></Banner>
       ) : null}

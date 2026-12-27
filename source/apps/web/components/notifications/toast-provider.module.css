@@ -6,6 +6,14 @@
   z-index: var(--z-toast);
   pointer-events: none;
 }
+.announcements {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .viewport {
   display: flex;
   flex-direction: column;
@@ -25,9 +33,6 @@
   border-radius: var(--r-2);
   box-shadow: var(--shadow-1);
   pointer-events: auto;
-}
-.clickable {
-  cursor: pointer;
 }
 .bar {
   flex: none;
@@ -52,9 +57,8 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .body {
   margin: var(--sp-1) 0 0;
@@ -121,11 +125,26 @@
   border-radius: var(--r-2);
   pointer-events: auto;
 }
+.compact {
+  align-items: center;
+  padding-left: var(--sp-4);
+}
+.compact .bar {
+  display: flex;
+  margin: 0;
+}
+.compact .title {
+  flex: 1;
+  min-width: 0;
+}
 .viewport > button {
   pointer-events: auto;
 }
 @media (max-height: 600px) {
   .viewport[data-expanded="true"] {
+    max-height: 50dvh;
+  }
+  .anchor[data-modal="true"] .viewport[data-expanded="true"] {
     max-height: 25dvh;
   }
 }

@@ -12,7 +12,7 @@ const message =
 const samples = {
   // Unparsed lines keep the same row roles and can be expanded to inspect the original.
   access: [
-    '192.0.2.10 - - [28/Sep/2026:10:00:00 +0000] "GET /api/report HTTP/1.1" 200 512 "-" "Example browser" "gateway.example.test"',
+    '192.0.2.10 - - [28/Sep/2026:10:00:00 +0000] "GET /api/report HTTP/1.1" 200 512 "-" "Example browser" "gateway.example.test" nv=1 rt=0.012 rid=0123456789abcdef0123456789abcdef sn=gateway.example.test sp=443 peer=192.0.2.10 us=200 uct=0.001 urt=0.011 ua=192.0.2.20:8080',
     "upstream sent an unparsable access line",
   ],
   error: [

@@ -122,4 +122,5 @@ export {
 } from "./choice-card";
 
 export { InfoTip, type InfoTipProps } from "./info-tip";
+export { NamedIconButton } from "./named-icon-button";
 export { placeFloating, viewportSize, type FloatingRect } from "./floating";

@@ -28,7 +28,7 @@ describe("legacy gateway issuer reporting", () => {
     expect(html).toMatch(
       new RegExp('data-tone="warning"[^>]*>(?:<span[^>]*></span>)?' + label),
     );
-    expect(html).toContain("연결됨");
+    expect(html).toMatch(/data-tone="success"[^>]*><span[^>]*><\/span>연결됨<\/span>/);
     expect(html).toMatch(/<button type="button"[^>]*>연결 끊기<\/button>/);
     expect(html).not.toContain("<form");
   });
@@ -40,7 +40,8 @@ describe("legacy gateway issuer reporting", () => {
     expect(html).toMatch(
       new RegExp('data-tone="neutral"[^>]*>(?:<span[^>]*></span>)?' + label),
     );
-    expect(html).toContain("해지됨");
+    expect(html).toMatch(/data-tone="neutral"[^>]*><span[^>]*><\/span>연결 끊김<\/span> \(<time/);
+    expect(html).not.toContain("해지됨");
     expect(html).not.toContain(notice);
     // Historical rows offer no revoke action.
     expect(html.split("<tbody>")[1]).not.toContain("<button");
@@ -55,6 +56,11 @@ describe("legacy gateway issuer reporting", () => {
       expect(html).toContain("연결 끊기");
     },
   );
+  it("tags the role and names the way back like the disconnect dialog", () => {
+    const html = render();
+    expect(html).toMatch(/data-label="권한"[^>]*><span[^>]*data-tag=""[^>]*>viewer<\/span>/);
+    expect(html).toContain("연결을 끊으면 게이트웨이에서 이 서버를 다시 연결해야 합니다.");
+  });
   it("puts the result slot under the table, outside every row", () => {
     const html = render();
     expect(html).toMatch(/<\/table><\/div><div id="connected-gateways-result"[^>]*><\/div>/);

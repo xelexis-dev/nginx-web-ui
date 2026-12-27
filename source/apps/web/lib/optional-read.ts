@@ -28,3 +28,16 @@ export function optionalFailure(error: unknown): Optional<never> {
   }
   return { ok: false, reason: "error", message: "읽지 못했습니다." };
 }
+
+/** Direct API reads retain page auth navigation while all other failures stay in the panel. */
+export function optionalApiResult<T>(
+  result: PromiseSettledResult<T>,
+): Optional<T> | "/login" | "/account/2fa" {
+  if (result.status === "fulfilled") return { ok: true, data: result.value };
+  const error: unknown = result.reason;
+  if (error instanceof ApiRequestError) {
+    if (error.status === 403 && error.code === "two_factor_required") return "/account/2fa";
+    if (error.status === 401 || error.status === 403) return "/login";
+  }
+  return optionalFailure(error);
+}

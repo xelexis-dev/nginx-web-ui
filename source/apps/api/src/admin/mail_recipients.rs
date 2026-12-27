@@ -182,16 +182,26 @@ pub async fn update(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
     let tx = client.transaction().await.map_err(unavailable)?;
     tx.execute(LOCK_SQL, &[]).await.map_err(unavailable)?;
     let before = tx
-        .query_opt("SELECT label, address, enabled, events FROM mail_recipients WHERE id = $1 FOR UPDATE", &[&id])
+        .query_opt("SELECT label, address, enabled, events, destination_generation FROM mail_recipients WHERE id = $1 FOR UPDATE", &[&id])
         .await
         .map_err(unavailable)?
         .ok_or(AdminError::NotFound)?;
     if is_duplicate(&tx, &parsed.address, Some(&id)).await? {
         return Err(field("address", DUPLICATE_ADDRESS));
     }
+    let replaced = before.get::<_, &str>("address") != parsed.address;
+    if replaced {
+        crate::notifications::queue::cancel_destination(&tx, "mail", &id, before.get("destination_generation"))
+            .await
+            .map_err(unavailable)?;
+    }
     tx.execute(
-        "UPDATE mail_recipients SET label = $2, address = $3, enabled = $4, events = $5, updated_at = now(), actor_id = $6 WHERE id = $1",
-        &[&id, &parsed.label, &parsed.address, &parsed.enabled, &Value::from(parsed.events.clone()), &actor.user_id],
+        "UPDATE mail_recipients SET label = $2, address = $3, enabled = $4, events = $5, updated_at = now(), actor_id = $6, \
+         destination_generation = destination_generation + $7::bool::int, \
+         last_attempt_at = CASE WHEN NOT $7 THEN last_attempt_at END, \
+         last_success_at = CASE WHEN NOT $7 THEN last_success_at END, \
+         last_error = CASE WHEN NOT $7 THEN last_error END WHERE id = $1",
+        &[&id, &parsed.label, &parsed.address, &parsed.enabled, &Value::from(parsed.events.clone()), &actor.user_id, &replaced],
     )
     .await
     .map_err(unavailable)?;
@@ -218,7 +228,7 @@ pub async fn delete(state: &AppState, actor: &UserPrincipal, ctx: &RequestContex
 }
 
 pub const TEST_ADDRESS_REQUIRED: &str = "먼저 올바른 수신 주소를 입력한 뒤 다시 시도하세요.";
-pub const TEST_MAILER_UNAVAILABLE: &str = "메일을 보낼 수 없습니다 — 관리자 › SMTP 설정을 먼저 마치세요.";
+pub const TEST_MAILER_UNAVAILABLE: &str = "메일을 보낼 수 없습니다. 「사이트 설정 › SMTP 설정」을 먼저 마치세요.";
 
 /// `testMailRecipient`: the sample event, as the real notification mail, to the form's address
 /// (possibly unsaved) through the saved SMTP settings. Not recorded as the recipient's last
@@ -243,12 +253,13 @@ pub async fn test_send(state: &AppState, actor: &UserPrincipal, ctx: &RequestCon
         audit::write(&**client, &entry).await.map_err(unavailable)?;
         base_url
     };
-    let event = notify::sample_event(crate::auth::principal::now_unix_ms());
+    let mut event = notify::sample_event(crate::auth::principal::now_unix_ms());
+    event.title.insert_str(0, "테스트 메일: ");
     let content = crate::notifications::mail::mail_content(&event, notify::RenderContext { base_url: base_url.as_deref() });
     let input = crate::notifications::smtp::MailInput { to: address.to_owned(), subject: content.subject, text: content.text, html: Some(content.html), message_id: None };
     let sent = crate::notifications::smtp::send_with_config(&config, &input,&state.config).await;
     Ok(if sent.ok {
-        TestOutcome::Sent(format!("{address} 로 테스트 메일을 보냈습니다."))
+        TestOutcome::Sent(format!("{address} 주소로 테스트 메일을 보냈습니다."))
     } else {
         TestOutcome::Failed(sent.error.unwrap_or_else(|| "발송하지 못했습니다.".into()))
     })

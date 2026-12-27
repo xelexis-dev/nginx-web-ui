@@ -1,9 +1,14 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { readPageApi } from "@/lib/api-page";
 import { tokenPresentation, type TokenApiRow } from "@/lib/token-api";
 import { TokenDetail } from "../token-detail";
 
 // Uses the authenticated Rust API view through the server-side page client.
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/account/tokens/[id]", "액세스 토큰", props);
+}
 
 /**
  * 토큰 상세 + 해지.

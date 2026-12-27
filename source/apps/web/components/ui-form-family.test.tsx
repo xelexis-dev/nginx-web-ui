@@ -407,14 +407,14 @@ it("Switch keeps its visible word and accessible state on either side of a toggl
     const change = vi.fn();
     const props = {
       checked,
-      label: "메일 발송",
+      label: "메일 발송 사용",
       visibleLabel: "사용",
       onCheckedChange: change,
     };
     const html = renderToStaticMarkup(<Switch {...props} />);
     expect(html).toContain('role="switch"');
     expect(html).toContain(`aria-checked="${checked}"`);
-    expect(html).toContain('aria-label="메일 발송"');
+    expect(html).toContain('aria-label="메일 발송 사용"');
     expect(html).toMatch(/<span[^>]*>사용<\/span>/);
     expect(html).not.toMatch(/>비?활성<\/span>/);
     const button = Switch(props);
@@ -453,6 +453,9 @@ import { WebhookForm } from "@/app/admin/notifications/webhooks/webhook-form";
 import { ProviderForm } from "@/app/admin/oauth/provider-form";
 import { UserForm } from "@/app/admin/users/user-form";
 import { TwoFactorEnroll } from "@/app/(app)/account/2fa/two-factor-forms";
+import { UpstreamForm } from "@/components/upstreams/upstream-form";
+import { StreamForm } from "@/components/streams/stream-form";
+import { CertificateForm } from "@/components/certificates/certificate-form";
 import EditOAuthProviderPage from "@/app/admin/oauth/[id]/edit/page";
 const smtpDefaults = {
   enabled: true,
@@ -521,6 +524,8 @@ it.each([false, true])(
       );
     }
     expect(forms[0]).toContain('name="password" value="__keep__"');
+    // The name holds the visible word 「사용」, so that it can be spoken.
+    expect(forms[0]).toMatch(/role="switch"[^>]*aria-label="메일 발송 사용"/);
     const policy = renderToStaticMarkup(
       <SecurityForm
         requireAdmin={enabled}
@@ -574,6 +579,19 @@ it("create submits that only store the record say 「저장」", () => {
     expect(submits[0]).not.toMatch(/생성|공급자 추가/);
   }
 });
+it("leaves blanks to the API in the forms whose answer names every field", () => {
+  const cancelHref = "/list";
+  const action = { id: "preview", args: [] };
+  for (const form of [
+    <UserForm key="user" />,
+    <ProviderForm key="provider" mode="create" />,
+    <SmtpForm key="smtp" defaults={smtpDefaults} hasStoredPassword={false} />,
+    <TwoFactorEnroll key="enroll" hasPassword secret="fixture" qrDataUrl="data:image/png;base64," />,
+    <UpstreamForm key="upstream" action={action} cancelHref={cancelHref} />,
+    <StreamForm key="stream" action={action} cancelHref={cancelHref} />,
+    <CertificateForm key="certificate" action={action} cancelHref={cancelHref} defaultEmail="" />,
+  ]) expect(renderToStaticMarkup(form)).toMatch(/<form[^>]* novalidate=""/i);
+});
 it("2FA enrolment takes the code in the six-cell OTP input", () => {
   const html = renderToStaticMarkup(
     <TwoFactorEnroll hasPassword secret="fixture" qrDataUrl="data:image/png;base64," />,
@@ -592,7 +610,7 @@ it("form exits use approved destinations and OAuth edit has no header action", a
   );
   expect(enroll).toMatch(/href="\/account"[^>]*>취소<\/a>/);
   expect(enroll.indexOf(">취소</a>")).toBeLessThan(
-    enroll.indexOf("2단계 인증 활성화</span>"),
+    enroll.indexOf("2단계 인증 설정</span>"),
   );
   const provider = renderToStaticMarkup(
     <ProviderForm

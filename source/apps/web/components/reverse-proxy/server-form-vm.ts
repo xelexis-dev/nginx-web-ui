@@ -4,6 +4,7 @@ import { parseCacheConfig, parseGzipConfig, parsePerformanceOverride } from "@re
 import { carryDirectives, type DirectiveSubmission } from "@repo/presentation/nginx/directive-carry";
 // Editor conversions are pure presentation helpers shared by local and node forms.
 import { directivesToState, seededLocationDirectiveState, type DirectiveEditorState } from "@repo/presentation/nginx/directive-state";
+import { certificateValidity, instantOrNull } from "@/components/certificates/certificate-vm";
 import { storedConfig, type ServerSourceRow } from "./server-vm";
 
 /**
@@ -77,6 +78,7 @@ export interface CertificateOption {
   label: string;
   staging: boolean;
   domains: string[];
+  note?: string;
 }
 
 /**
@@ -89,8 +91,15 @@ export interface CertificateSourceRow {
   domains: unknown;
   staging: boolean;
   status: string;
+  source: "acme" | "manual";
+  issuedAt?: string | null;
   /** 사람이 붙인 이름. 별칭을 모르는 구 노드의 응답에는 키 자체가 없다 — 그래서 선택. */
   alias?: string | null;
+  expiresAt?: string | null;
+}
+
+export function certificateLabel(alias: string | null | undefined, primary: string | null | undefined) {
+  return alias && primary ? `${alias} (${primary})` : alias || primary || null;
 }
 
 /**
@@ -108,14 +117,18 @@ export interface CertificateSourceRow {
  * 이름으로 보인다.
  */
 export function toCertificateOptions(rows: readonly CertificateSourceRow[]): CertificateOption[] {
+  const now = Date.now();
   return rows
     .filter((c) => c.status === "issued")
     .map((c) => {
       const domains = Array.isArray(c.domains) ? (c.domains as string[]) : [];
-      const primary = domains[0] ?? c.id;
-      // 별칭이 있어도 대표 도메인은 괄호로 남긴다 — 어느 도메인 인증서인지는 계속 보여야 한다.
-      const label = c.alias ? `${c.alias} (${primary})` : primary;
-      return { id: c.id, label, staging: c.staging, domains };
+      const label = certificateLabel(c.alias, domains[0] ?? c.id) ?? c.id;
+      // The words of the certificate list. An unreadable date from an older node does not prevent selection.
+      const note = certificateValidity(
+        { status: c.status, source: c.source, issuedAt: instantOrNull(c.issuedAt), expiresAt: instantOrNull(c.expiresAt) },
+        now,
+      )?.label;
+      return { id: c.id, label, staging: c.staging, domains, note };
     });
 }
 
@@ -167,7 +180,7 @@ function storedDirectives(value: Directive[] | undefined): Directive[] | null {
 
 function runtimeDnsFlag(value: unknown): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") throw new Error("실행 중 이름 확인 값은 참 또는 거짓이어야 합니다.");
+  if (typeof value !== "boolean") throw new Error("「실행 중에 이름 확인」 값은 참 또는 거짓이어야 합니다.");
   return value;
 }
 

@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { ServerForm } from "@/components/reverse-proxy/server-form";
@@ -40,6 +41,10 @@ interface NodeCertificatesResponse {
 interface NewServerFormData {
   upstreams: { id: string; name: string; resolveAtRuntime?: boolean }[];
   certificates: ReturnType<typeof toCertificateOptions>;
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy/new", "새 서버", props);
 }
 
 export default async function NewNodeServerPage({

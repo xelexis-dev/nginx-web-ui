@@ -19,6 +19,11 @@ import type { DirectiveEditorState } from "@repo/presentation/nginx/directive-st
 import type { LocationInput } from "../server-form-vm";
 import { DirectiveEditor, FormDisclosure } from "../directive-editor";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
+const TIMEOUT_LABELS = [
+  ["read", "읽기"],
+  ["send", "전송"],
+  ["connect", "연결"],
+] as const;
 export function CommonView({
   cache,
   gzip,
@@ -67,9 +72,10 @@ export function CommonView({
       route.directives.bodySize
         ? `본문 ${route.directives.bodySize}`
         : "",
-      ...Object.entries(route.directives.timeouts)
-        .filter(([, value]) => value)
-        .map(([key, value]) => `${key} ${value}`),
+      ...TIMEOUT_LABELS.map(([key, label]) => {
+        const value = route.directives.timeouts[key];
+        return value ? `${label} ${value}` : "";
+      }),
     ].filter(Boolean);
     return values.length ? (
       <Button
@@ -94,7 +100,7 @@ export function CommonView({
           <label className={formStyles.pfUseLabel}>
             사용
             <Switch
-              label="서버 기본 캐시"
+              label="서버 기본 캐시 사용"
               checked={c.enabled}
               onCheckedChange={(enabled) => patchCache({ enabled })}
             />
@@ -207,7 +213,7 @@ export function CommonView({
             <label className={formStyles.pfUseLabel}>
               사용
               <Switch
-                label="서버 기본 gzip"
+                label="서버 기본 gzip 사용"
                 checked={g.enabled}
                 onCheckedChange={(enabled) => patchGzip({ enabled })}
               />

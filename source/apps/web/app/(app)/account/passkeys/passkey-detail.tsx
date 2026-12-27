@@ -59,12 +59,6 @@ export function PasskeyDetailView({
       ) : query.renamed === "1" ? (
         <Banner tone="success" title="이름을 변경했습니다." />
       ) : null}
-      {!data.canRemove ? (
-        <Banner
-          tone="info"
-          title="외부 로그인 전용 계정은 패스키를 삭제할 수 없습니다."
-        />
-      ) : null}
       <Surface title="패스키 정보">
         <Facts
           columns={2}
@@ -105,8 +99,12 @@ export function PasskeyDetailView({
                 </StatusBadge>
               ),
             },
-            { term: "등록일", value: <Time value={row.createdAt} precision="minutes" /> },
-            { term: "최근 사용", value: row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" /> : "사용한 적 없음" },
+            { term: "등록한 때", value: <Time value={row.createdAt} precision="minutes" /> },
+            { term: "최근 사용", value: row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" /> : "—" },
+            // Removal asks for the password of the one who removes, and such an account cannot set one.
+            ...(data.canRemove
+              ? []
+              : [{ term: "삭제", value: "외부 로그인 전용 계정은 패스키를 삭제할 수 없습니다. 비밀번호를 사용하는 관리자에게 요청하세요.", wide: true }]),
           ]}
         />
       </Surface>

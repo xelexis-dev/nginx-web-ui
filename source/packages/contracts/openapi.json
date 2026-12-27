@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "nginx-web-ui browser API",
-    "version": "2.3.3",
+    "version": "2.3.4",
     "description": "Use a user API token (Authorization: Bearer nwu_u_…) over HTTPS on operations under /api/ui/v1 that list userToken. The token needs both the listed scopes and the current owner role. A browser session uses a cookie and same-origin protection on writes. A user-token request does not need Origin, and cross-site Fetch Metadata is refused. No CORS access is provided.\n\nOn /api/ui/v1, 401 invalid_token means the user credential could not be accepted (with a Bearer challenge). On protected UI operations, 401 wrong_token_kind with a Bearer challenge means a server-shaped credential was supplied without a usable browser session. A request without a usable user token or browser session can receive 401 unauthorized with a Session challenge. On a valid user-token request, 403 two_factor_required means the owner needs to enroll in two-factor authentication, 403 insufficient_scope means the token lacks effective permission, 403 session_required_for_action means a web sign-in is required, and 403 invalid_origin indicates disallowed Fetch Metadata. HTTP 429 can include Retry-After.\n\nFor gateway-to-node calls under /api/v1, the gateway uses the credential returned by pairing and sends X-Gateway-Version. POST /api/v1/pair uses a server token with node:pair permission in the pairing body. Protected node calls return 401 unauthorized for missing or invalid gateway credentials, 403 forbidden for insufficient gateway role, and 409 version_mismatch for an incompatible or missing gateway version. Pairing can return 403 forbidden for an authenticated credential of the wrong kind, missing node:pair or an inactive issuer. Unknown and revoked credentials share the same rejection.\n\nForms accept multipart/form-data text parts or application/x-www-form-urlencoded. Examples show field names and values before form encoding. Encode each field as text, and repeat the key for any example array of form values. A value such as _apiArgs or ipAccess is itself JSON text in a single form field. JSON request bodies and multipart file parts are unsupported. redirectTo and refresh are optional UI hints in the JSON response.\n\nHTTP errors use error.code, error.message and optional error.fieldErrors (a map of field names to messages). A form can return HTTP 200 with result.ok=false, result.error and optional result.fieldErrors, which may be null. A relayed node failure can instead carry result.nodeError with nodeId, retryHref, listHref and a failure object with kind, message and nodeVersion. Control and relayed node form failures sent to user API tokens also carry result.code. Request errors can identify _form, _apiArgs, a specific argument or id using error.fieldErrors. Check both HTTP status and the documented result for the action. Some successful forms return only navigation or refresh hints.\n\n### Reverse proxy, certificate and apply workflow\n\nEach successful container start publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply.\n\n1. Select a reverse proxy from the /reverse-proxy view by exact serverName and confirm its ID if the name has multiple matches. For a new proxy, submit reverse-proxy.createServer with a direct target or an existing upstream ID.\n2. To add TLS, create a certificate using certificates.createCertificate, or import existing PEM material using certificates.importCertificate. Read the certificate detail view until issuance completes. For manual DNS-01, publish the shown TXT records and call certificates.submitDnsChallengeAction after they propagate.\n3. Read the current server settings and version, and submit reverse-proxy.patchServer with certificateId and the current revision. Use reverse-proxy.updateServer for a complete replacement. Stop and read again if the revision conflicts.\n4. Read preview in the server detail and pending in the list view. Call apply.applyConfig to activate saved changes. Check the HTTP status, result.ok and result.output. For a paired node, use the corresponding /nodes/<id> views and node.* commands, including node.applyNodeConfig.\n\nThe remaining form operations cover upstreams, streams, rollback, node status refresh, notifications, mail recipients, metrics settings and selected user-management tasks. The operation description marks workflows that require a browser session."
   },
   "paths": {
@@ -2934,7 +2934,7 @@
                     "value": {
                       "result": {
                         "ok": true,
-                        "message": "ops@example.test 로 테스트 메일을 보냈습니다."
+                        "message": "ops@example.test 주소로 테스트 메일을 보냈습니다."
                       }
                     }
                   }
@@ -3701,7 +3701,7 @@
           }
         ],
         "summary": "admin.pending.approve",
-        "description": "Approve a pending account and assign its initial role.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
+        "description": "Approve a pending account and assign its initial role.\n\nresult.outcome is approved, or unchanged when the ID is unknown or the account was already approved or rejected.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -3801,7 +3801,16 @@
                 "examples": {
                   "success": {
                     "value": {
-                      "redirectTo": "/admin/pending"
+                      "redirectTo": "/admin/pending",
+                      "result": {
+                        "ok": true,
+                        "outcome": "approved",
+                        "role": "viewer",
+                        "user": {
+                          "email": "user@example.test",
+                          "displayName": null
+                        }
+                      }
                     }
                   }
                 }
@@ -3859,7 +3868,7 @@
           }
         ],
         "summary": "admin.pending.reject",
-        "description": "Reject a pending account.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
+        "description": "Reject a pending account.\n\nresult.outcome is rejected, or unchanged when the ID is unknown or the account was already approved or rejected.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nFor user-token requests, malformed form data or extra _apiArgs return HTTP 400 with error.fieldErrors when details are available.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -3949,7 +3958,15 @@
                 "examples": {
                   "success": {
                     "value": {
-                      "redirectTo": "/admin/pending"
+                      "redirectTo": "/admin/pending",
+                      "result": {
+                        "ok": true,
+                        "outcome": "rejected",
+                        "user": {
+                          "email": "user@example.test",
+                          "displayName": null
+                        }
+                      }
                     }
                   }
                 }
@@ -6139,7 +6156,7 @@
           }
         ],
         "summary": "apply.applyConfig",
-        "description": "Apply saved settings to this instance. Each successful container start publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply. Review pending changes before apply. The reverse-proxy and stream list views expose pending locally and data.pending for a paired node. The paired gateway can read GET /api/v1/pending directly. Pending compares saved settings with the last applied baseline and returns a count, hasBaseline and a field-level diff. Server and stream detail includes preview, containing rendered nginx config or a rendering error and, where available, unresolvedPaths. Review it before applying. Preview uses no live target lookups or certificate material and can differ from the applied configuration. Inspect result.output after apply even if result.ok is true. The output can list omitted settings or changes that could not replace the previous configuration. A short hint follows a name that could not be resolved.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.",
+        "description": "Apply saved settings to this instance. Each successful container start publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply. Review pending changes before apply. The reverse-proxy and stream list views expose pending locally and data.pending for a paired node. The paired gateway can read GET /api/v1/pending directly. Pending compares saved settings with the last applied baseline and returns a count, hasBaseline and a field-level diff. Server and stream detail includes preview, containing rendered nginx config or a rendering error and, where available, unresolvedPaths. Review it before applying. Preview uses no live target lookups or certificate material and can differ from the applied configuration. Inspect result.output after apply even if result.ok is true. The output can list omitted settings or changes that could not replace the previous configuration. A short hint follows a name that could not be resolved.\n\nOmit _apiArgs or send the JSON text [] to supply no arguments.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.notStarted means that this apply changed no nginx file. It is timeout when the preparation ran out of time and the same request can be sent again, or refused when the settings could not be applied.",
         "x-command-arguments": [],
         "requestBody": {
           "required": true,
@@ -7989,7 +8006,7 @@
           }
         ],
         "summary": "history.rollback",
-        "description": "Restore a saved configuration snapshot and apply it. Obtain the snapshot ID from the history view.\n\nRequired ordered arguments: snapshotId.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nRequires both config:write and nginx:reload for a user token.",
+        "description": "Restore a saved configuration snapshot and apply it. Obtain the snapshot ID from the history view.\n\nRequired ordered arguments: snapshotId.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.notStarted means that this rollback changed no nginx file. It is timeout when the preparation ran out of time and the same request can be sent again, or refused when the settings could not be applied.\n\nRequires both config:write and nginx:reload for a user token.",
         "x-command-arguments": [
           "snapshotId"
         ],
@@ -8383,7 +8400,7 @@
           }
         ],
         "summary": "node.applyNodeConfig",
-        "description": "Apply saved settings on a paired node. Each successful start of the node container publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply. The base path determines retry and list navigation on failure. Use the node ID from the gateway list as the first argument. Use that ID as a percent-encoded path segment in the base path. The base must be exactly /nodes/<id>/reverse-proxy or /nodes/<id>/stream. Review pending changes before apply. The reverse-proxy and stream list views expose pending locally and data.pending for a paired node. The paired gateway can read GET /api/v1/pending directly. Pending compares saved settings with the last applied baseline and returns a count, hasBaseline and a field-level diff. Inspect result.output after apply even if result.ok is true. The output can list omitted settings or changes that could not replace the previous configuration. A short hint follows a name that could not be resolved.\n\nRequired nodeId with optional basePath.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nAn optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it. Omit basePath to return to the node reverse-proxy list.",
+        "description": "Apply saved settings on a paired node. Each successful start of the node container publishes the saved settings. A restart can therefore activate saved pending changes without an explicit apply. The base path determines retry and list navigation on failure. Use the node ID from the gateway list as the first argument. Use that ID as a percent-encoded path segment in the base path. The base must be exactly /nodes/<id>/reverse-proxy or /nodes/<id>/stream. Review pending changes before apply. The reverse-proxy and stream list views expose pending locally and data.pending for a paired node. The paired gateway can read GET /api/v1/pending directly. Pending compares saved settings with the last applied baseline and returns a count, hasBaseline and a field-level diff. Inspect result.output after apply even if result.ok is true. The output can list omitted settings or changes that could not replace the previous configuration. A short hint follows a name that could not be resolved.\n\nRequired nodeId with optional basePath.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.nodeError.outcome with the value not_started, with the code config_busy for a user token, means that the preparation on the node ran out of time. That apply changed no nginx file and the same request can be sent again.\n\nAn optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it. Omit basePath to return to the node reverse-proxy list.",
         "x-command-arguments": [
           "nodeId",
           "basePath"
@@ -9128,7 +9145,10 @@
                   "success": {
                     "value": {
                       "redirectTo": "/nodes/node-1/reverse-proxy/server-1",
-                      "refresh": true
+                      "refresh": true,
+                      "result": {
+                        "ok": true
+                      }
                     }
                   },
                   "invalid": {
@@ -9350,7 +9370,10 @@
                   "success": {
                     "value": {
                       "redirectTo": "/nodes/node-1/stream/stream-1",
-                      "refresh": true
+                      "refresh": true,
+                      "result": {
+                        "ok": true
+                      }
                     }
                   },
                   "invalid": {
@@ -9359,7 +9382,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -9560,7 +9583,10 @@
                   "success": {
                     "value": {
                       "redirectTo": "/nodes/node-1/reverse-proxy/upstreams/upstream-1",
-                      "refresh": true
+                      "refresh": true,
+                      "result": {
+                        "ok": true
+                      }
                     }
                   },
                   "invalid": {
@@ -9569,7 +9595,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -11135,7 +11161,7 @@
           }
         ],
         "summary": "node.rollbackNodeSnapshot",
-        "description": "Restore and apply a snapshot on a paired node. The result wraps the node response in value on success or returns a node failure directly.\n\nRequired ordered arguments: nodeId, snapshotId.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.\n\nRequires both config:write and nginx:reload on the gateway and node.\n\nAn optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it.",
+        "description": "Restore and apply a snapshot on a paired node. The result wraps the node response in value on success or returns a node failure directly.\n\nRequired ordered arguments: nodeId, snapshotId.\n\nNo form fields are required apart from any arguments specified above.\n\nHTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.outcome with the value not_started, with the code config_busy for a user token, means that the preparation on the node ran out of time. That rollback changed no nginx file and the same request can be sent again. The value not_sent means that the gateway asked the node first and never sent the rollback. The value unconfirmed, with the code apply_unconfirmed for a user token, means that the node could not confirm the end of the rollback, so check its history first.\n\nRequires both config:write and nginx:reload on the gateway and node.\n\nAn optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it.",
         "x-command-arguments": [
           "nodeId",
           "snapshotId"
@@ -12328,7 +12354,10 @@
                   "success": {
                     "value": {
                       "redirectTo": "/nodes/node-1/reverse-proxy/server-1",
-                      "refresh": true
+                      "refresh": true,
+                      "result": {
+                        "ok": true
+                      }
                     }
                   },
                   "invalid": {
@@ -12593,7 +12622,10 @@
                   "success": {
                     "value": {
                       "redirectTo": "/nodes/node-1/stream/stream-1",
-                      "refresh": true
+                      "refresh": true,
+                      "result": {
+                        "ok": true
+                      }
                     }
                   },
                   "invalid": {
@@ -12602,7 +12634,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -12827,7 +12859,10 @@
                   "success": {
                     "value": {
                       "redirectTo": "/nodes/node-1/reverse-proxy/upstreams/upstream-1",
-                      "refresh": true
+                      "refresh": true,
+                      "result": {
+                        "ok": true
+                      }
                     }
                   },
                   "invalid": {
@@ -12836,7 +12871,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -13844,6 +13879,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "x-nwui-token-scope": [
@@ -14526,6 +14564,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "x-nwui-token-scope": [
@@ -14918,7 +14959,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -14958,6 +14999,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -15456,7 +15500,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -15496,6 +15540,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -15655,7 +15702,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -15695,6 +15742,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -16030,7 +16080,7 @@
                         "ok": false,
                         "error": "입력값이 올바르지 않습니다.",
                         "fieldErrors": {
-                          "resolveAtRuntime": "실행 중 이름 확인 값은 true 또는 false여야 합니다."
+                          "resolveAtRuntime": "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다."
                         }
                       }
                     }
@@ -16070,6 +16120,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -18422,7 +18475,7 @@
             }
           },
           "503": {
-            "description": "Database unavailable or configuration mutation is busy",
+            "description": "Database unavailable or configuration mutation is busy. With config_busy nothing was applied, because another operation was still running or the preparation ran out of time. The same request can be sent again.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -19578,7 +19631,7 @@
             }
           },
           "503": {
-            "description": "Database unavailable or configuration mutation is busy",
+            "description": "Database unavailable or configuration mutation is busy. With config_busy nothing was applied, because another operation was still running or the preparation ran out of time. The same request can be sent again.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -33172,6 +33225,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Certificate-Stop-Target",
+            "in": "header",
+            "description": "Opaque local detail identity for a cancellable job or waiting DNS order.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -33248,6 +33309,14 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Certificate-Stop-Target",
+            "in": "header",
+            "description": "Opaque local detail identity for a cancellable job or waiting DNS order.",
             "schema": {
               "type": "string"
             }
@@ -35186,6 +35255,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "507": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -37176,6 +37248,7 @@
         "required": [
           "id",
           "email",
+          "displayName",
           "role",
           "enabled",
           "approved",
@@ -37189,6 +37262,12 @@
             "type": "string"
           },
           "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayName": {
             "type": [
               "string",
               "null"
@@ -37497,7 +37576,10 @@
               "acme",
               "smtp",
               "webhook",
-              "totp"
+              "totp",
+              "node",
+              "cloudflare",
+              "backup-key"
             ]
           },
           "label": {
@@ -40406,6 +40488,29 @@
           }
         }
       },
+      "BrowserPortHolder": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "database",
+              "dns",
+              "nginx",
+              "server",
+              "stream"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "BrowserReservedPorts": {
         "type": "object",
         "additionalProperties": false,
@@ -40443,7 +40548,13 @@
           "owners": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/components/schemas/BrowserPortHolder"
+            }
+          },
+          "streamOwners": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BrowserPortHolder"
             }
           },
           "processUdp": {
@@ -40465,6 +40576,11 @@
           "alias",
           "staging",
           "status",
+          "source",
+          "issuedAt",
+          "expiresAt",
+          "held",
+          "applyRetry",
           "tlsReady"
         ],
         "properties": {
@@ -40488,6 +40604,33 @@
           },
           "status": {
             "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "acme",
+              "manual"
+            ]
+          },
+          "issuedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "held": {
+            "$ref": "#/components/schemas/CertificateHeldMark"
+          },
+          "applyRetry": {
+            "$ref": "#/components/schemas/CertificateApplyRetry"
           },
           "tlsReady": {
             "type": "boolean"
@@ -41535,6 +41678,38 @@
           }
         }
       },
+      "CertificateHeldMark": {
+        "description": "What is held since a backup was restored: a first issue, a renewal, or only the cleanup of an issued certificate. Null when nothing is held.",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "first",
+              "renew",
+              "cleanup"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "CertificateApplyRetry": {
+        "description": "The job of an issued certificate that nginx has not taken after at least one try, or null. 'replace' is an uploaded certificate whose file a person replaced",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "initial",
+              "renew",
+              "replace"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "CertificateListItemView": {
         "type": "object",
         "additionalProperties": false,
@@ -41545,8 +41720,11 @@
           "status",
           "source",
           "staging",
+          "issuedAt",
           "expiresAt",
-          "linkedCount"
+          "linkedCount",
+          "held",
+          "applyRetry"
         ],
         "properties": {
           "id": {
@@ -41580,6 +41758,13 @@
           "staging": {
             "type": "boolean"
           },
+          "issuedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "expiresAt": {
             "type": [
               "string",
@@ -41590,6 +41775,12 @@
           "linkedCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "held": {
+            "$ref": "#/components/schemas/CertificateHeldMark"
+          },
+          "applyRetry": {
+            "$ref": "#/components/schemas/CertificateApplyRetry"
           }
         }
       },
@@ -41656,7 +41847,8 @@
         "required": [
           "id",
           "serverName",
-          "listen"
+          "listen",
+          "tlsPort"
         ],
         "properties": {
           "id": {
@@ -41667,6 +41859,42 @@
           },
           "listen": {
             "type": "integer"
+          },
+          "tlsPort": {
+            "type": "integer",
+            "description": "HTTPS port of the server. 443 when the server stores none."
+          }
+        }
+      },
+      "CertificateRestoreHoldView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "mode",
+          "step"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "Held job mode, or null for a certificate-level manual DNS order",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "initial",
+                  "renew"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "step": {
+            "type": "string"
           }
         }
       },
@@ -41674,6 +41902,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "restoreHolds",
           "id",
           "alias",
           "status",
@@ -41698,6 +41927,72 @@
           "dnsOrder"
         ],
         "properties": {
+          "renewalPhase": {
+            "type": ["string", "null"]
+          },
+          "jobMode": {
+            "description": "Whether the unfinished job is a first issue or a renewal, or null without a job. An uploaded certificate has 'replace' while nginx has not taken its new file after at least one try, and null otherwise",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "initial",
+                  "renew",
+                  "replace"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stopTarget": {
+            "type": ["string", "null"]
+          },
+          "afterIssue": {
+            "description": "What the last error tells when the certificate itself was issued: nginx has not taken it and the apply is retried, nginx has not taken it and the retry was stopped, the cleanup is retried, or TXT records stayed at Cloudflare. Null after a real failure",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "apply",
+                  "not-applied",
+                  "cleanup",
+                  "txt-left"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "afterIssueMode": {
+            "description": "Whether the certificate nginx has not taken came from a first issue, a renewal or a replaced file. Null for every other value of afterIssue, and when the job is no longer known",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "initial",
+                  "renew",
+                  "replace"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "txtCleanupFailing": {
+            "description": "Whether the cleanup of a failed first issue has failed at least once to remove its TXT record at Cloudflare and is still being tried",
+            "type": "boolean"
+          },
+          "restoreHolds": {
+            "description": "Work held since a backup was restored, waiting for an administrator. Empty when nothing is held.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CertificateRestoreHoldView"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -42174,6 +42469,15 @@
           },
           "nodeErrorTitle": {
             "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "not_sent",
+              "not_started",
+              "unconfirmed"
+            ],
+            "description": "Set when the gateway knows more about the end of the command. not_sent: the gateway asked the node first and never sent the command. not_started: the preparation of an apply on the node ran out of time. In both cases the command changed nothing on the node. unconfirmed: the node took the command and could not confirm its end, so it may have changed the node."
           }
         }
       },

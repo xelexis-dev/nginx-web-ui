@@ -1,6 +1,7 @@
 import type { CertificateListView } from "@repo/contracts";
-import { readInstant } from "@/components/certificates/certificate-vm";
+import { instantOrNull, readInstant } from "@/components/certificates/certificate-vm";
 import { readOptionalView } from "@/lib/optional-read";
+import { certificateLabel } from "./server-form-vm";
 import type { CertificateSummary } from "./server-status";
 
 /**
@@ -17,7 +18,7 @@ export async function readLocalCertificateSummaries(): Promise<CertificateSummar
   const view = await readOptionalView<CertificateListView>("/certificates");
   if (!view.ok) return null;
   try {
-    return view.data.data.items.map((c) => ({ id: c.id, status: c.status, expiresAt: readInstant(c.expiresAt) }));
+    return view.data.data.items.map((c) => ({ id: c.id, status: c.status, source: c.source, issuedAt: readInstant(c.issuedAt), expiresAt: readInstant(c.expiresAt), held: c.held, applyRetry: c.applyRetry }));
   } catch {
     return null;
   }
@@ -25,7 +26,15 @@ export async function readLocalCertificateSummaries(): Promise<CertificateSummar
 
 interface NodeCertificatesView {
   ok: boolean;
-  data?: { certificates?: { certificates?: { id: string; status: string; expiresAt: string | null }[] } };
+  data?: { certificates?: { certificates?: {
+    id: string;
+    status: string;
+    source: CertificateSummary["source"];
+    issuedAt?: string | null;
+    expiresAt: string | null;
+    alias?: string | null;
+    domains?: string[];
+  }[] } };
 }
 
 export async function readNodeCertificateSummaries(nodeId: string): Promise<CertificateSummary[] | null> {
@@ -34,9 +43,34 @@ export async function readNodeCertificateSummaries(nodeId: string): Promise<Cert
   const rows = view.data.data?.certificates?.certificates;
   if (!Array.isArray(rows)) return null;
   try {
-    return rows.map((c) => ({ id: c.id, status: c.status, expiresAt: readInstant(c.expiresAt) }));
+    return rows.map((c) => ({ id: c.id, status: c.status, source: c.source, issuedAt: instantOrNull(c.issuedAt), expiresAt: readInstant(c.expiresAt) }));
   } catch {
     // 날짜를 읽지 못하면(모양이 다른 노드) 추측하지 않고 「확인 불가」로 둔다.
     return null;
   }
+}
+
+function certificateNameEntry(id: unknown, alias: unknown, primary: unknown): [string, string][] {
+  if (typeof id !== "string") return [];
+  const name = certificateLabel(
+    typeof alias === "string" ? alias : null,
+    typeof primary === "string" ? primary : null,
+  );
+  return name ? [[id, name]] : [];
+}
+
+export async function readLocalCertificateNames(): Promise<Record<string, string>> {
+  const view = await readOptionalView<CertificateListView>("/certificates");
+  const rows = view.ok ? view.data?.data?.items : undefined;
+  return Object.fromEntries(Array.isArray(rows)
+    ? rows.flatMap((row) => certificateNameEntry(row?.id, row?.alias, row?.domains?.primary))
+    : []);
+}
+
+export async function readNodeCertificateNames(nodeId: string): Promise<Record<string, string>> {
+  const view = await readOptionalView<NodeCertificatesView>(`/nodes/${encodeURIComponent(nodeId)}/certificates`);
+  const rows = view.ok && view.data?.ok ? view.data.data?.certificates?.certificates : undefined;
+  return Object.fromEntries(Array.isArray(rows)
+    ? rows.flatMap((row) => certificateNameEntry(row?.id, row?.alias, Array.isArray(row?.domains) ? row.domains[0] : null))
+    : []);
 }

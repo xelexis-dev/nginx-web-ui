@@ -6,8 +6,8 @@ import type { RuntimeDnsStatus } from "@repo/contracts";
 
 function unavailableReason(status?: RuntimeDnsStatus): string {
   return status
-    ? status.reason || "실행 중 이름 확인 서비스가 준비되지 않았습니다."
-    : "실행 중 이름 확인 상태를 확인할 수 없습니다.";
+    ? status.reason || "「실행 중에 이름 확인」 서비스가 준비되지 않았습니다."
+    : "「실행 중에 이름 확인」의 상태를 확인할 수 없습니다.";
 }
 
 export function RuntimeDnsOption({ checked, onChange, status, error, id: controlId, label = "실행 중에 이름 확인" }: {
@@ -30,5 +30,5 @@ export function RuntimeDnsOption({ checked, onChange, status, error, id: control
 
 export function RuntimeDnsNotice({ status, active }: { status?: RuntimeDnsStatus; active: boolean }) {
   if (!active || status?.available === true) return null;
-  return <Banner tone="warning" role="status" title={status ? "실행 중 이름 확인을 사용할 수 없습니다" : "실행 중 이름 확인 상태를 확인할 수 없습니다"}>{unavailableReason(status)} DNS 서비스와 포트 설정을 확인하세요.</Banner>;
+  return <Banner tone="warning" role="status" title={status ? "「실행 중에 이름 확인」을 사용할 수 없습니다" : "「실행 중에 이름 확인」의 상태를 확인할 수 없습니다"}>{unavailableReason(status)} DNS 서비스와 포트 설정을 확인하세요.</Banner>;
 }

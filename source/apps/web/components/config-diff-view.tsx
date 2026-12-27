@@ -19,6 +19,7 @@ import styles from "./config-diff-view.module.css";
 
 export interface ConfigDiffViewProps {
   diff: ConfigDiff;
+  names?: Record<string, string>;
   variant?: "inline" | "panel";
   target?: OperationsTarget;
   canEdit?: boolean;
@@ -164,7 +165,7 @@ function DiffItem({
   canEdit,
   onNavigate,
   disabled,
-}: Omit<ConfigDiffViewProps, "diff" | "variant"> & {
+}: Omit<ConfigDiffViewProps, "diff" | "variant" | "names"> & {
   item: ItemDiff;
   group: DiffGroup;
   lookups: Record<string, string>;
@@ -205,7 +206,7 @@ function DiffItem({
                 ) : null}
                 {(item.status !== "changed" || canEdit) && <span className={styles.consequence}>
                   {item.status !== "changed" && "이 항목은 지금 동작하지 않습니다."}
-                  {canEdit && item.status !== "removed" ? (
+                  {canEdit ? (
                     <>
                       {" "}
                       {disabled ? (
@@ -244,7 +245,7 @@ function DiffItem({
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? "전체 설정 접기" : "전체 설정 보기"}
-              <span className={expanded ? styles.rotated : undefined}>
+              <span className={expanded ? `${styles.chevron} ${styles.rotated}` : styles.chevron}>
                 <Icon name="chevronDown" size={12} />
               </span>
             </Button>
@@ -259,11 +260,13 @@ function DiffItem({
 export function ConfigDiffView({
   diff,
   variant = "inline",
+  names,
   ...props
 }: ConfigDiffViewProps) {
-  const lookups = Object.fromEntries(
-    diff.upstreams.map((item) => [item.key, item.label]),
-  );
+  const lookups = {
+    ...names,
+    ...Object.fromEntries(diff.upstreams.map((item) => [item.key, item.label])),
+  };
   return (
     <div className={styles.diffGroups} data-variant={variant}>
       {DIFF_GROUPS.map((group) =>

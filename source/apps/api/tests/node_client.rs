@@ -15,6 +15,21 @@ fn domain_errors_do_not_mark_a_healthy_node_offline() {
 }
 
 #[tokio::test]
+async fn an_unreadable_stored_token_is_told_apart_without_asking_the_node() {
+    let sealed=SecretBox::from_key([42;32]).seal("secret-token").unwrap();
+    // Nobody listens here: a request would end as `unreachable`.
+    let target=NodeTarget{node_version:None,base_url:"http://127.0.0.1:9".into(),token_enc:Some(sealed),allow_insecure_tls:false};
+    let client=NodeHttp::new("2.0.0",&outbound_support::runtime_config()).unwrap();
+    let result=client.call(&SecretBox::from_key([7;32]),&target,reqwest::Method::GET,"/api/v1/info",None,Duration::from_secs(1)).await;
+    // The list and the bar of the node say 「연결 끊김」.
+    assert_eq!(result.status(),Some("unauthorized"));
+    let failure=serde_json::to_value(result).unwrap();
+    assert_eq!(failure["kind"],"unauthorized");
+    // Letter by letter: the web's card takes its title from this text (`STORED_TOKEN_UNREADABLE` in node-error.tsx).
+    assert_eq!(failure["message"],"저장된 노드 토큰을 읽을 수 없습니다. 다시 연결하세요.");
+}
+
+#[tokio::test]
 async fn transport_never_follows_redirects_and_keeps_credentials_out_of_errors() {
     let hits=Arc::new(AtomicUsize::new(0));
     let counter=hits.clone();
@@ -140,6 +155,28 @@ fn audit_e6_r2_nginx_busy_uses_the_existing_visible_conflict_banner() {
     let value=serde_json::to_value(result).unwrap();
     assert_eq!(value["kind"],"conflict");assert_eq!(value["message"],message);
     assert_eq!(classify_response(503,Some("2.0.0".into()),json!({"error":{"code":"other","message":"failure"}})).status(),Some("error"));
+}
+
+#[test]
+fn a_504_without_an_error_of_the_node_is_a_time_over() {
+    for body in [json!(null),json!({}),json!({"message":"upstream timed out"}),json!({"error":"timeout"}),json!({"error":{"message":"upstream timed out"}}),json!({"error":{"code":"x"}})] {
+        // Cloudflare answers 524 where nginx answers 504.
+        for (status,version) in [(504,None),(504,Some("2.0.0".to_owned())),(524,None),(524,Some("2.0.0".to_owned()))] {
+            let result=classify_response(status,version,body.clone());
+            assert_eq!(result.status(),Some("unreachable"),"{status} {body}");
+            let value=serde_json::to_value(result).unwrap();
+            assert_eq!(value["kind"],"unreachable","{status} {body}");
+            assert_eq!(value["message"],"노드 요청 시간이 초과되었습니다.","{status} {body}");
+        }
+    }
+    // An error of the node itself keeps its message, and the other statuses of a proxy stay what they were.
+    let own=serde_json::to_value(classify_response(504,Some("2.0.0".into()),json!({"error":{"code":"other","message":"failure"}}))).unwrap();
+    assert_eq!(own["kind"],"node_error");assert_eq!(own["message"],"failure");
+    for status in [502,503] {
+        let value=serde_json::to_value(classify_response(status,None,json!(null))).unwrap();
+        assert_eq!(value["kind"],"node_error","{status}");
+        assert_eq!(value["message"],"노드가 예상치 못한 응답을 보냈습니다.","{status}");
+    }
 }
 
 #[test]

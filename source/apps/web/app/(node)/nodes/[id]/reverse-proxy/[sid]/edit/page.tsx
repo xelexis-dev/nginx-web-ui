@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { Banner, PageHeader } from "@repo/ui";
 import { ServerForm } from "@/components/reverse-proxy/server-form";
@@ -9,6 +10,7 @@ import {
   type ServerFormValues,
 } from "@/components/reverse-proxy/server-form-vm";
 import { loadNodePageAll } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 리버스 프록시 서버 수정 화면. 폼 본문과 **저장된 행 → 폼 초기값 변환**
 // 둘 다 로컬 수정 화면(`(app)/reverse-proxy/[id]/edit`)과 공유한다.
@@ -50,12 +52,17 @@ interface EditServerFormData {
   certificates: ReturnType<typeof toCertificateOptions>;
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy/[sid]/edit", "서버 수정", props);
+}
+
 export default async function EditNodeServerPage({
   params,
 }: {
   params: Promise<{ id: string; sid: string }>;
 }) {
-  const { id, sid } = await params;
+  const { id, sid: segment } = await params;
+  const sid = routeParam(segment);
   const basePath = `/nodes/${id}/reverse-proxy`;
 
   const loaded = await loadNodePageAll<
@@ -79,7 +86,7 @@ export default async function EditNodeServerPage({
       certificates: "인증서 목록을",
     },
     // 「다시 시도」는 이 수정 화면, 「목록으로 돌아가기」는 목록이다.
-    retryHref: `${basePath}/${sid}/edit`,
+    retryHref: `${basePath}/${encodeURIComponent(sid)}/edit`,
     listHref: basePath,
     toViewModel: (raw) => {
       const { server } = raw.server as NodeServerDetailResponse;
@@ -122,6 +129,7 @@ export default async function EditNodeServerPage({
     <section className={layout.page}>
       <PageHeader
         title="서버 수정"
+        description={loaded.data.values.serverName.trim().split(/\s+/)[0]}
       />
 
       {unsupported ? (
@@ -141,7 +149,7 @@ export default async function EditNodeServerPage({
           upstreams={loaded.data.upstreams}
           certificates={loaded.data.certificates}
           defaultValues={loaded.data.values}
-          cancelHref={`${basePath}/${sid}`}
+          cancelHref={`${basePath}/${encodeURIComponent(sid)}`}
         />
       )}
     </section>

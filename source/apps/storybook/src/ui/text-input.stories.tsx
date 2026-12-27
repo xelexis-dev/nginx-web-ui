@@ -70,7 +70,7 @@ export const Kinds: Story = {
       <Labelled label="이메일"><TextInput type="email" autoComplete="email" placeholder="ops@example.test" /></Labelled>
       <Labelled label="비밀번호"><TextInput type="password" autoComplete="current-password" /></Labelled>
       <Labelled label="포트" hint="1~65535"><TextInput type="number" inputMode="numeric" defaultValue="443" /></Labelled>
-      <Labelled label="웹훅 주소"><TextInput type="url" placeholder="https://hooks.example.test/…" /></Labelled>
+      <Labelled label="Webhook 주소"><TextInput type="url" placeholder="https://hooks.example.test/…" /></Labelled>
       <Labelled label="만료일" hint="브라우저의 날짜 선택을 쓴다."><TextInput type="date" defaultValue="2026-12-31" /></Labelled>
     </div>
   ),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_LOCATION_HEADERS } from "@repo/presentation/nginx/directive-state";
 import { carryDirectives } from "@repo/presentation/nginx/directive-carry";
 import {
@@ -152,9 +152,9 @@ function serverRow(extra: Partial<ServerFormSourceRow> = {}): ServerFormSourceRo
 
 describe("toCertificateOptions", () => {
   const ROWS: CertificateSourceRow[] = [
-    { id: "cert-1", domains: ["a.example.com", "www.a.example.com"], staging: false, status: "issued" },
-    { id: "cert-2", domains: ["b.example.com"], staging: true, status: "pending" },
-    { id: "cert-3", domains: ["c.example.com"], staging: false, status: "failed" },
+    { id: "cert-1", domains: ["a.example.com", "www.a.example.com"], staging: false, status: "issued", source: "acme" },
+    { id: "cert-2", domains: ["b.example.com"], staging: true, status: "pending", source: "acme" },
+    { id: "cert-3", domains: ["c.example.com"], staging: false, status: "failed", source: "acme" },
   ];
 
   /**
@@ -170,9 +170,9 @@ describe("toCertificateOptions", () => {
   it("라벨은 첫 도메인이고, 도메인이 없으면 id 로 떨어진다", () => {
     const options = toCertificateOptions([
       ...ROWS,
-      { id: "cert-4", domains: [], staging: false, status: "issued" },
+      { id: "cert-4", domains: [], staging: false, status: "issued", source: "acme" },
       // jsonb 컬럼이라 배열이 아닐 수 있다 — 그때도 던지지 않는다.
-      { id: "cert-5", domains: null, staging: true, status: "issued" },
+      { id: "cert-5", domains: null, staging: true, status: "issued", source: "acme" },
     ]);
 
     expect(options).toEqual([
@@ -188,14 +188,14 @@ describe("toCertificateOptions", () => {
    */
   it("별칭이 있으면 「별칭 (대표 도메인)」이 라벨이다", () => {
     const [option] = toCertificateOptions([
-      { id: "cert-1", domains: ["a.example.com", "www.a.example.com"], staging: false, status: "issued", alias: "운영 API" },
+      { id: "cert-1", domains: ["a.example.com", "www.a.example.com"], staging: false, status: "issued", source: "acme", alias: "운영 API" },
     ]);
 
     expect(option?.label).toBe("운영 API (a.example.com)");
   });
 
   it("별칭이 있는데 도메인이 없으면 「별칭 (id)」다", () => {
-    const [option] = toCertificateOptions([{ id: "cert-9", domains: [], staging: false, status: "issued", alias: "임시" }]);
+    const [option] = toCertificateOptions([{ id: "cert-9", domains: [], staging: false, status: "issued", source: "acme", alias: "임시" }]);
 
     expect(option?.label).toBe("임시 (cert-9)");
   });
@@ -207,11 +207,47 @@ describe("toCertificateOptions", () => {
    */
   it("별칭이 없거나(구 노드) null 이면 기존 라벨 그대로다", () => {
     const options = toCertificateOptions([
-      { id: "cert-1", domains: ["a.example.com"], staging: false, status: "issued" },
-      { id: "cert-2", domains: ["b.example.com"], staging: false, status: "issued", alias: null },
+      { id: "cert-1", domains: ["a.example.com"], staging: false, status: "issued", source: "acme" },
+      { id: "cert-2", domains: ["b.example.com"], staging: false, status: "issued", source: "acme", alias: null },
     ]);
 
     expect(options.map((o) => o.label)).toEqual(["a.example.com", "b.example.com"]);
+  });
+
+  it("adds notes only for expired or soon-expiring certificates with readable dates", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-24T00:00:00Z"));
+    try {
+      const [row] = ROWS;
+      const dates = ["2026-12-24T00:00:00Z", "2027-01-01T00:00:00Z", "2027-01-24T00:00:00Z", null, undefined, "unreadable"];
+      const options = toCertificateOptions(dates.map((expiresAt, index) => ({
+        ...row!,
+        id: String(index),
+        expiresAt,
+      })));
+      expect(options.map((option) => option.note)).toEqual([
+        "만료됨", "만료 8일 전", undefined, undefined, undefined, undefined,
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("says that an uploaded certificate is not valid yet, in the word of the certificate list", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-24T00:00:00Z"));
+    try {
+      const [row] = ROWS;
+      const later = "2026-12-27T00:00:00Z";
+      const note = (extra: Partial<CertificateSourceRow>) =>
+        toCertificateOptions([{ ...row!, source: "manual", issuedAt: later, expiresAt: "2027-12-27T00:00:00Z", ...extra }])[0]!.note;
+      expect(note({})).toBe("유효 기간 전");
+      expect(note({ expiresAt: "2027-01-10T00:00:00Z" })).toBe("유효 기간 전");
+      expect(note({ issuedAt: "2026-12-24T00:00:00Z" })).toBeUndefined();
+      expect(note({ expiresAt: "2026-12-23T00:00:00Z" })).toBe("만료됨");
+      expect(note({ source: "acme" })).toBeUndefined();
+      for (const issuedAt of [null, undefined, "unreadable"]) expect(note({ issuedAt })).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 
@@ -390,7 +426,7 @@ it("round-trips runtime DNS for direct targets while named references defer to t
 });
 
 it("rejects malformed remote runtime DNS booleans at the viewmodel boundary", () => {
-  expect(() => toServerFormValues(serverRow({ config: { resolveAtRuntime: "true" } }), [])).toThrow();
+  expect(() => toServerFormValues(serverRow({ config: { resolveAtRuntime: "true" } }), [])).toThrow("「실행 중에 이름 확인」 값은 참 또는 거짓이어야 합니다.");
   expect(() => toServerFormValues(serverRow({ upstreamId: "up-1", config: { resolveAtRuntime: "true" } }), UPSTREAMS)).toThrow();
   expect(() => toServerFormValues(serverRow({ config: { locations: [{ path: "/", proxyPass: "http://px-web:3001", resolveAtRuntime: 1 }] } }), [])).toThrow();
 });

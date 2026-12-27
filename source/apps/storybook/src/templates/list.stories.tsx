@@ -7,12 +7,13 @@ import {
   EmptyState,
   FilterChips,
   Icon,
+  InfoTip,
   PageHeader,
   SearchField,
   SectionNav,
   StatusBadge,
   Surface,
-  Facts,
+  Switch,
   Table,
   Td,
   Th,
@@ -30,100 +31,115 @@ import Link from "../product/adapters/next-link";
 interface Row {
   id: string;
   name: string;
-  status: { tone: Tone; label: string };
-  used: boolean;
-  targets: number;
-  servers: string;
-  changed: string;
+  enabled: boolean;
+  /** What an enabled server says; a disabled one says only that. */
+  health: { tone: Tone; label: string; reason?: string };
+  port: number;
+  target: string;
+  tls: { tone?: Tone; label: string };
   pending?: boolean;
 }
 
 const ROWS: Row[] = [
   {
-    id: "u1",
-    name: "app_pool",
-    status: { tone: "success", label: "사용 중" },
-    used: true,
-    targets: 3,
-    servers: "app.example.test 외 1",
-    changed: "2026-09-27 10:02",
+    id: "s1",
+    name: "app.example.test",
+    enabled: true,
+    health: { tone: "success", label: "활성" },
+    port: 80,
+    target: "app_pool",
+    tls: { tone: "success", label: "HTTPS · 62일" },
   },
   {
-    id: "u2",
-    name: "api_v2",
-    status: { tone: "success", label: "사용 중" },
-    used: true,
-    targets: 2,
-    servers: "api.example.test",
-    changed: "2026-09-26 18:40",
+    id: "s2",
+    name: "api.example.test",
+    enabled: true,
+    health: { tone: "warning", label: "주의", reason: "DNS TXT 대기" },
+    port: 80,
+    target: "http://192.0.2.12:8080",
+    tls: { tone: "warning", label: "TXT 대기" },
     pending: true,
   },
   {
-    id: "u3",
-    name: "legacy-backend-pool-for-the-old-billing-system",
-    status: { tone: "neutral", label: "미사용" },
-    used: false,
-    targets: 1,
-    servers: "—",
-    changed: "2026-08-30 09:15",
+    id: "s3",
+    name: "legacy-billing-system-with-a-long-name.example.test",
+    enabled: false,
+    health: { tone: "success", label: "활성" },
+    port: 8080,
+    target: "http://192.0.2.31:9000",
+    tls: { label: "HTTP" },
   },
 ];
 
-function ListTemplate({ rows }: { rows: Row[] }) {
-  const [filter, setFilter] = useState("all");
+type Filter = "all" | "active" | "disabled" | "attention";
+
+const FILTERS: Record<Filter, { label: string; has: (r: Row) => boolean }> = {
+  all: { label: "전체", has: () => true },
+  active: { label: "활성", has: (r) => r.enabled },
+  disabled: { label: "비활성", has: (r) => !r.enabled },
+  attention: {
+    label: "확인 필요",
+    has: (r) => r.enabled && r.health.tone !== "success",
+  },
+};
+
+function Health({ row }: { row: Row }) {
+  if (!row.enabled) return <StatusBadge tone="neutral">비활성</StatusBadge>;
+  const badge = (
+    <StatusBadge tone={row.health.tone}>{row.health.label}</StatusBadge>
+  );
+  return row.health.reason ? (
+    <InfoTip trigger={badge}>{row.health.reason}</InfoTip>
+  ) : (
+    badge
+  );
+}
+
+function ListTemplate({ rows: initial }: { rows: Row[] }) {
+  const [rows, setRows] = useState(initial);
+  const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const count = (f: string) =>
-    rows.filter((r) => f === "all" || (f === "used") === r.used).length;
+  const q = query.trim().toLowerCase();
   const shown = rows.filter(
     (r) =>
-      (filter === "all" || (filter === "used") === r.used) &&
-      r.name.includes(query.trim()),
+      FILTERS[filter].has(r) &&
+      `${r.name} ${r.port} ${r.target}`.toLowerCase().includes(q),
   );
   return (
     <TemplatePreview className={styles.page}>
       <PageHeader
-        title="업스트림"
-        description="서버가 요청을 넘길 대상 묶음입니다."
+        title="리버스 프록시"
         actions={
           <a href="#new" className={buttonClassName()}>
-            <Icon name="plus" />새 업스트림
+            <Icon name="plus" />새 서버
           </a>
         }
       />
       <SectionNav
-        label="프록시"
+        label="프록시 구성"
         items={PROXY_TABS}
-        currentPath="/reverse-proxy/upstreams"
+        currentPath="/reverse-proxy"
         renderLink={(props) => <Link {...props} />}
       />
-      <Surface>
-        <Facts
-          columns={2}
-          items={[
-            { term: "업스트림", value: rows.length },
-            { term: "사용 중", value: count("used") },
-          ]}
-        />
-      </Surface>
       <Surface
         flush
         toolbar={
           <>
             <FilterChips
-              label="사용 여부"
+              label="상태 필터"
               value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all", label: "전체", count: count("all") },
-                { value: "used", label: "사용 중", count: count("used") },
-                { value: "unused", label: "미사용", count: count("unused") },
-              ]}
+              onChange={(value) => setFilter(value as Filter)}
+              options={Object.entries(FILTERS).map(([value, { label, has }]) => ({
+                value,
+                label,
+                count: rows.filter(has).length,
+              }))}
             />
             <SearchField
-              label="업스트림 검색"
+              label="서버 검색"
               value={query}
               onChange={setQuery}
-              placeholder="이름"
+              placeholder="도메인 · 포트 · 대상"
             />
             <p className={styles.count} aria-live="polite">
               {shown.length}/{rows.length}
@@ -131,14 +147,15 @@ function ListTemplate({ rows }: { rows: Row[] }) {
           </>
         }
       >
-        <Table label="업스트림" density="comfortable" narrow="stacked">
+        <Table label="리버스 프록시 서버" density="comfortable" narrow="stacked">
           <thead>
             <tr>
+              <Th>서버</Th>
               <Th>상태</Th>
-              <Th>이름</Th>
-              <Th align="end">대상</Th>
-              <Th>쓰는 서버</Th>
-              <Th>마지막 변경</Th>
+              <Th align="end">포트</Th>
+              <Th>대상</Th>
+              <Th>TLS</Th>
+              <Th>활성</Th>
               <Th>
                 <span className={styles.srOnly}>작업</span>
               </Th>
@@ -147,20 +164,26 @@ function ListTemplate({ rows }: { rows: Row[] }) {
           <tbody>
             {shown.length === 0 ? (
               <Tr>
-                <Td colSpan={6}>
-                  <EmptyState
-                    title={
-                      rows.length === 0
-                        ? "업스트림이 없습니다"
-                        : "조건에 맞는 업스트림이 없습니다"
-                    }
-                    description={
-                      rows.length === 0
-                        ? "대상 서버 묶음을 만들면 요청을 나눠 보낼 수 있습니다."
-                        : undefined
-                    }
-                    action={
-                      rows.length ? (
+                <Td colSpan={7}>
+                  {rows.length === 0 ? (
+                    <EmptyState
+                      title="등록된 서버가 없습니다"
+                      action={
+                        <a
+                          href="#new"
+                          className={buttonClassName({
+                            variant: "secondary",
+                            size: "sm",
+                          })}
+                        >
+                          새 서버
+                        </a>
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      title="조건에 맞는 서버가 없습니다"
+                      action={
                         <Button
                           size="sm"
                           variant="secondary"
@@ -171,37 +194,71 @@ function ListTemplate({ rows }: { rows: Row[] }) {
                         >
                           필터 초기화
                         </Button>
-                      ) : undefined
-                    }
-                  />
+                      }
+                    />
+                  )}
                 </Td>
               </Tr>
             ) : null}
             {shown.map((r) => (
               <Tr key={r.id} pending={r.pending}>
-                <Td cell="status">
-                  <StatusBadge tone={r.status.tone}>
-                    {r.status.label}
-                  </StatusBadge>
-                </Td>
-                <Td cell="primary" wrap>
+                <Td
+                  cell="primary"
+                  wrap
+                  icon={<Icon name="server" size={16} />}
+                >
                   <a href={`#${r.id}`}>{r.name}</a>
-                  {r.pending ? " · 미적용" : null}
+                  {r.pending ? (
+                    <>
+                      {" "}
+                      <StatusBadge
+                        tone="info"
+                        variant="outline"
+                        size="sm"
+                        dot={false}
+                      >
+                        미적용
+                      </StatusBadge>
+                    </>
+                  ) : null}
                 </Td>
-                <Td numeric label="대상">
-                  {r.targets}개
+                <Td cell="status" label="상태">
+                  <Health row={r} />
                 </Td>
-                <Td label="쓰는 서버">{r.servers}</Td>
-                <Td label="변경">{r.changed}</Td>
-                <Td cell="action">
+                <Td numeric label="포트">
+                  {r.port}
+                </Td>
+                <Td mono wrap label="대상">
+                  {r.target}
+                </Td>
+                <Td label="TLS" tone={r.tls.tone}>
+                  {r.tls.label}
+                </Td>
+                <Td cell="action" label="활성">
+                  <Switch
+                    size="sm"
+                    checked={r.enabled}
+                    onCheckedChange={(enabled) =>
+                      setRows((all) =>
+                        all.map((row) =>
+                          row.id === r.id ? { ...row, enabled } : row,
+                        ),
+                      )
+                    }
+                    label={`${r.name} 활성`}
+                  />
+                </Td>
+                <Td cell="action" label="작업">
                   <a
                     href={`#${r.id}-edit`}
                     className={buttonClassName({
                       variant: "ghost",
                       size: "sm",
                     })}
+                    title="수정"
+                    aria-label={`${r.name} 수정`}
                   >
-                    수정
+                    <Icon name="pencil" size={16} />
                   </a>
                 </Td>
               </Tr>
@@ -221,8 +278,8 @@ const meta = {
   parameters: { layout: "fullscreen", viewport: { options: productViewports } },
   decorators: [
     productFrame(() => ({
-      path: "/reverse-proxy/upstreams",
-      label: "업스트림",
+      path: "/reverse-proxy",
+      label: "리버스 프록시",
       role: "editor",
     })),
   ],

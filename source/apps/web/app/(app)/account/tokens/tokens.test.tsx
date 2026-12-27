@@ -558,7 +558,8 @@ describe("발급 직후", () => {
     const html = await renderPage(NewTokenPage);
 
     expect(html.split(PLAINTEXT)).toHaveLength(2); // 정확히 한 번 등장
-    expect(html).toContain("다시 볼 수 없습니다.");
+    expect(html).toContain("이 화면을 떠나면 다시 볼 수 없습니다. 지금 복사해 안전한 곳에 보관하세요.");
+    expect(html).toMatch(/토큰<\/h2><\/div><div[^>]*><time[^>]*>\d{2}:\d{2}<\/time> 보여 줌<\/div>/);
   });
 
   it("평문을 value 속성에 담지 않는다 — 본문 텍스트로만 그린다", async () => {
@@ -759,7 +760,7 @@ describe("목록 페이지", () => {
     // 날짜 문자열은 도는 곳의 TZ 를 타므로 **없을 때의 문구**로 붙든다 — 그쪽이
     // TZ 와 무관하고, 칸이 비었는지도 함께 본다.
     expect(bodyRows(html)).toEqual([
-      ["노트북 CLI", MASKED, "config:read", "사용한 적 없음", "무기한", "유효"],
+      ["노트북 CLI", MASKED, "config:read", "—", "무기한", "유효"],
     ]);
     expect(hrefs(html)).toContain("/account/tokens/tok-1");
     // Account lists have no totals strip (design review B-15).
@@ -805,11 +806,23 @@ describe("상세", () => {
     expect(dlPairs(html)).toEqual({
       토큰: MASKED,
       권한: "config:read (설정 읽기) nginx:reload (저장된 전체 변경사항 적용)",
-      "만든 날": "2026-08-01 09:00 UTC+9",
+      "만든 때": "2026-08-01 09:00 UTC+9",
       "마지막 사용": "2026-08-02 09:00 UTC+9",
       만료: "2026-09-01 09:00 UTC+9",
       해지: "2026-08-03 09:00 UTC+9",
     });
+  });
+
+  it("쓴 적도 만료도 해지도 없으면 「—」와 「무기한」으로 적는다", () => {
+    const html = renderToStaticMarkup(
+      <TokenDetail
+        view={view({ lastUsedAt: null, expiresAt: null, revokedAt: null })}
+        basePath="/account/tokens"
+        revoke={noopRevoke}
+      />,
+    );
+
+    expect(dlPairs(html)).toMatchObject({ "마지막 사용": "—", 만료: "무기한", 해지: "—" });
   });
 
   it("가림 표시만 그린다 — 평문은 여기 없다", () => {
@@ -835,7 +848,7 @@ describe("상세", () => {
     );
 
     expect(html).toContain('name="id"');
-    expect(html).toMatch(/<button[^>]*class="[^"]*dangerOutline[^"]*"[^>]*>토큰 해지<\/button>/);
+    expect(html).toMatch(/<button[^>]*class="[^"]*dangerOutline[^"]*"[^>]*><span[^>]*><span[^>]*>토큰 해지<\/span>/);
     const dialog = html.match(/<dialog[\s\S]*?<\/dialog>/)?.[0] ?? "";
     expect(dialog).toContain("해지하면 되돌릴 수 없습니다.");
     expect(dialog).toContain(`노트북 CLI · ${MASKED}`);
@@ -937,7 +950,7 @@ describe("상세 페이지", () => {
     expect(Object.keys(pairs)).toEqual([
       "토큰",
       "권한",
-      "만든 날",
+      "만든 때",
       "마지막 사용",
       "만료",
       "해지",
@@ -946,10 +959,10 @@ describe("상세 페이지", () => {
     expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("유효");
     expect(pairs["토큰"]).toBe(MASKED);
     expect(pairs["권한"]).toBe("config:read (설정 읽기)");
-    expect(pairs["해지"]).toBe("해지되지 않음");
+    expect(pairs["해지"]).toBe("—");
     // 날짜 셋은 TZ 를 타므로 **연도**로 붙든다 — 고정 시각이 정오(UTC)라 어떤 TZ 에서도
     // 연도가 넘어가지 않고, 셋이 서로 다른 연도라 칸이 뒤바뀌면 그대로 죽는다.
-    expect(pairs["만든 날"]).toContain("2024");
+    expect(pairs["만든 때"]).toContain("2024");
     expect(pairs["마지막 사용"]).toContain("2025");
     expect(pairs["만료"]).toContain("2026");
     expect(html).toContain("토큰 해지");
@@ -979,7 +992,7 @@ describe("상세 페이지", () => {
 it("requires enrollment before rendering the user issue form", async () => {
   currentUserMock.mockResolvedValue({ user: { id: "u1", role: "editor", totpEnabled: false } });
   const html = renderToStaticMarkup(await NewTokenPage());
-  expect(html).toContain("사용자 API 토큰을 발급하려면 먼저 2단계 인증을 등록하세요.");
+  expect(html).toContain("액세스 토큰을 발급하려면 먼저 2단계 인증을 설정하세요.");
   expect(html).toContain('href="/account/2fa"');
   expect(html).not.toContain("<form");
   expect(html).not.toContain('type="submit"');

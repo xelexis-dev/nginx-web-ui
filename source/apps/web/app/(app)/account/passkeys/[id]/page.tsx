@@ -1,7 +1,13 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { readPageApi } from "@/lib/api-page";
 import type { PasskeyDetail } from "@/lib/passkey-api";
 import { PasskeyDetailView } from "../passkey-detail";
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/account/passkeys/[id]", "패스키", props);
+}
+
 export default async function PasskeyDetailPage({
   params,
   searchParams,

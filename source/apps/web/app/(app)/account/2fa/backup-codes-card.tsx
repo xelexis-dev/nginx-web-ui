@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Surface, CodePane, Button, buttonClassName, Banner, Icon } from "@repo/ui";
-import { ApiForm } from "@/components/api-form";
+import { ApiForm, ApiFormButton } from "@/components/api-form";
+import { ShownNow } from "@/components/time/time";
 import styles from "./two-factor.module.css";
 
 /**
@@ -96,13 +97,14 @@ export function BackupCodesCard({
   context = "enrollment",
 }: BackupCodesCardProps) {
   const [saved, setSaved] = useState<"idle" | "started" | "failed">("idle");
-  const title = context === "enrollment" ? "2단계 인증이 활성화되었습니다" : "백업 코드를 새로 발급했습니다";
+  const title = context === "enrollment" ? "2단계 인증을 설정했습니다" : "백업 코드를 새로 발급했습니다";
   return (
     <Surface id="two-factor-backup-codes" title={title}>
       <div className={styles.backupCard}>
-        <Banner tone="warning" title="안전한 곳에 보관하세요. 이 화면을 벗어나면 다시 볼 수 없습니다." />
+        <Banner tone="warning" title="이 화면을 떠나면 다시 볼 수 없습니다. 지금 복사해 안전한 곳에 보관하세요." />
         <CodePane
           title="백업 코드"
+          description={<ShownNow />}
           variant="secret"
           code={codes.join("\n")}
           actions={
@@ -134,9 +136,9 @@ export function BackupCodesCard({
 
         {context === "enrollment" ? (
           <ApiForm action={{ id: "account.finishTwoFactorSetup", args: [] }}>
-            <Button type="submit" className={styles.doneAction}>
+            <ApiFormButton className={styles.doneAction} pendingLabel="처리 중…">
               완료
-            </Button>
+            </ApiFormButton>
           </ApiForm>
         ) : (
           <Link

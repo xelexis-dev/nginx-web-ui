@@ -36,7 +36,7 @@ import { tokenWireFixture, tokenScopeFixture } from "@/lib/token-api-fixtures.te
 
 let actionStateOverride: unknown;
 /**
- * 마지막으로 `useActionState` 에 들어온 액션.
+ * 마지막으로 `useApiAction` 에 들어온 액션. 폼은 그 결과를 감싸서 `useActionState` 에 넘긴다.
  *
  * ⚠ **이 파일에서 유일하게 「그려진 값」이 아닌 것을 보는 자리다.** 서버 액션은
  * 마크업에 아무 흔적도 남기지 않아(제출 경로는 React 런타임 안에 있다) 렌더 결과로는
@@ -50,10 +50,7 @@ vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
-    useActionState: (action: unknown, initial: unknown) => {
-      lastActionArg = action;
-      return [actionStateOverride ?? initial, () => {}, false];
-    },
+    useActionState: (_action: unknown, initial: unknown) => [actionStateOverride ?? initial, () => {}, false],
   };
 });
 
@@ -83,18 +80,23 @@ const listTokensMock = vi.fn();
 // Backend role/ownership enforcement is covered by Rust auth_tokens_db/admin_http.
 const readPageApiMock = vi.fn(async (path: string) => {
   const user = sessionUser;
-  if (!user || (path.includes("/admin/") && user.role !== "admin")) redirectMock("/login");
+  if (!user || (path.includes("/admin/") && user.role !== "admin")) return redirectMock("/login");
   if (path === "/api/ui/v1/account") return { hasPassword: true, totpEnabled: true };
 
   const tokens = ((await listTokensMock()) as TokenListRow[]).map(tokenWireFixture);
   const id = path.split("/tokens/")[1];
   if (id !== undefined) return tokens.find((row) => row.id === decodeURIComponent(id)) ?? notFoundMock();
-  return { tokens, issuableScopes: tokenScopeFixture(path.includes("/admin/") ? "server" : "user", user!.role) };
+  return { tokens, issuableScopes: tokenScopeFixture(path.includes("/admin/") ? "server" : "user", user.role) };
 });
 vi.mock("@/lib/api-page", () => ({ readPageApi: readPageApiMock }));
 const apiReadMock = vi.fn();
 vi.mock("@/lib/api-client", () => ({ apiRead: apiReadMock }));
-vi.mock("@/lib/use-api-action", () => ({ useApiAction: (action: unknown) => action }));
+vi.mock("@/lib/use-api-action", () => ({
+  useApiAction: (action: unknown) => {
+    lastActionArg = action;
+    return action;
+  },
+}));
 
 const { default: ListPage } = await import("./page");
 const ServerTokensPage = (revoked?: string | string[]) =>
@@ -214,7 +216,7 @@ describe("등급 게이트", () => {
   /**
    * ⚠ **`listTokens` 앞이어야 한다.** 서비스는 비-admin 의 서버 범위 호출에
    * **던지므로**, 게이트가 없거나 뒤에 있으면 화면이 막히는 게 아니라 **500 이
-   * 난다.** 그래서 「리다이렉트됐다」만 보지 않고 **읽지 않았다**를 함께 붙든다.
+   * 난다.** 그래서 「거절됐다」만 보지 않고 **읽지 않았다**를 함께 붙든다.
    */
   it.each([
     ["editor", "editor"],
@@ -287,7 +289,7 @@ describe("목록 페이지", () => {
       const html = await renderPage(() => ServerTokensPage(id));
 
       expect(html).toContain("서버 토큰");
-      expect(html).toContain("<table");
+      expect(html).toMatch(/<table[^>]*aria-label="서버 토큰"/);
       expect(html).not.toContain("토큰을 해지했습니다.");
       expect(apiReadMock).toHaveBeenCalledTimes(["absent", "repeated", "dot-segment"].includes(reason) ? 0 : 1);
     },
@@ -310,8 +312,8 @@ describe("목록 페이지", () => {
     expect(readPageApiMock).toHaveBeenCalledExactlyOnceWith("/api/ui/v1/admin/tokens");
     // 날짜 문자열은 도는 곳의 TZ 를 타므로 **없을 때의 문구**로 붙든다.
     expect(bodyRows(html)).toEqual([
-      ["node.example.com 연결용", MASKED, "node:pair", "사용한 적 없음", "무기한", "유효"],
-      ["옛 노드 연결용", MASKED, "node:pair config:read", "사용한 적 없음", expect.stringContaining("2026"), "만료됨"],
+      ["node.example.com 연결용", MASKED, "node:pair", "—", "무기한", "유효"],
+      ["옛 노드 연결용", MASKED, "node:pair config:read", "—", expect.stringContaining("2026"), "만료됨"],
     ]);
   });
 
@@ -369,9 +371,7 @@ describe("목록 페이지", () => {
    * 바뀌면 그 자리에서 죽는다. `toContain` 만 두면 링크가 통째로 없어져도 초록이다.
    */
   /**
-   * `← 관리자 패널로`(`/admin`)를 두지 않는다 — `app/admin/page.tsx` 가 즉시
-   * `/admin/users` 로 리다이렉트해 라벨이 거짓이 되고, `href="/admin"` 을 가진
-   * 관리자 화면은 이 화면 하나뿐이었다(나머지는 사이드바에 맡긴다).
+   * 별도 돌아가기 링크 없이 관리자 사이드 메뉴의 「대시보드」에서 `/admin`으로 이동한다.
    */
   it("제목과 나가는 길이 전부 제자리에 있다", async () => {
     const html = await renderPage(ServerTokensPage);
@@ -395,12 +395,13 @@ describe("사이드바", () => {
     const admin = ADMIN_CATEGORIES.find((c) => c.id === "admin");
 
     expect(admin?.items).toEqual([
-      { href: "/admin/users", label: "사용자" },
-      { href: "/admin/pending", label: "승인 대기" },
-      { href: "/admin/oauth", label: "OAuth 로그인" },
-      { href: "/admin/security", label: "보안" },
-      { href: "/admin/tokens", label: "서버 토큰" },
-      { href: "/admin/secrets", label: "저장된 비밀값" },
+      { href: "/admin", label: "대시보드", icon: "overview" },
+      { href: "/admin/users", label: "사용자", icon: "users" },
+      { href: "/admin/pending", label: "승인 대기", icon: "pending" },
+      { href: "/admin/oauth", label: "OAuth 로그인", icon: "oauth" },
+      { href: "/admin/security", label: "보안", icon: "security" },
+      { href: "/admin/tokens", label: "서버 토큰", icon: "tokens" },
+      { href: "/admin/secrets", label: "저장된 비밀값", icon: "secrets" },
     ]);
   });
 });
@@ -545,7 +546,7 @@ describe("상세 페이지", () => {
     expect(Object.keys(pairs)).toEqual([
       "토큰",
       "권한",
-      "만든 날",
+      "만든 때",
       "마지막 사용",
       "만료",
       "해지",
@@ -554,10 +555,10 @@ describe("상세 페이지", () => {
     expect(html.match(/<header\b[\s\S]*?<\/header>/)?.[0]).toContain("유효");
     expect(pairs["토큰"]).toBe(MASKED);
     expect(pairs["권한"]).toBe("node:pair (노드 연결) config:read (설정 읽기)");
-    expect(pairs["해지"]).toBe("해지되지 않음");
+    expect(pairs["해지"]).toBe("—");
     // 날짜 셋은 TZ 를 타므로 **연도**로 붙든다 — 고정 시각이 정오(UTC)라 어떤 TZ 에서도
     // 연도가 넘어가지 않고, 셋이 서로 다른 연도라 칸이 뒤바뀌면 그대로 죽는다.
-    expect(pairs["만든 날"]).toContain("2024");
+    expect(pairs["만든 때"]).toContain("2024");
     expect(pairs["마지막 사용"]).toContain("2025");
     expect(pairs["만료"]).toContain("2026");
     expect(html).toContain("토큰 해지");
@@ -612,7 +613,7 @@ describe("상세 페이지", () => {
     expect(gateway).toMatch(/class="[^"]*secondary[^"]*"/);
     expect(gateway).toMatch(/연결된 게이트웨이<svg[^>]*width="14"[\s\S]*?<\/svg>/);
     expect(html.indexOf(gateway)).toBeLessThan(html.indexOf("<form"));
-    expect(html).toMatch(/<button[^>]*class="[^"]*dangerOutline[^"]*"[^>]*>토큰 해지<\/button>/);
+    expect(html).toMatch(/<button[^>]*class="[^"]*dangerOutline[^"]*"[^>]*><span[^>]*><span[^>]*>토큰 해지<\/span>/);
 
     const dialog = html.match(/<dialog[\s\S]*?<\/dialog>/)?.[0] ?? "";
     expect(dialog).toMatch(/<h2[^>]*>토큰 해지<\/h2>/);

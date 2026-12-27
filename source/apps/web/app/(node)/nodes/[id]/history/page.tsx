@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { HistoryList, type HistoryListVM, type HistoryRowVM } from "@/components/history/history-list";
@@ -17,6 +18,10 @@ interface NodeSnapshotRow {
 
 interface NodeHistoryResponse {
   snapshots: NodeSnapshotRow[];
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/history", "적용 이력", props);
 }
 
 export default async function NodeHistoryPage({ params }: { params: Promise<{ id: string }> }) {

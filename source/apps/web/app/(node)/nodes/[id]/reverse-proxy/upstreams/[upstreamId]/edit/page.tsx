@@ -1,7 +1,9 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { UpstreamForm } from "@/components/upstreams/upstream-form";
 import { loadNodePage } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 upstream 수정 화면. 폼 초기값을 위해 `GET /api/v1/upstreams/:id` 를
 // 부른다 — 읽기지만 **`config:write` 로 연다**: 쓰기 화면이라 그 등급이 없으면
@@ -20,12 +22,17 @@ interface NodeUpstreamDetailResponse {
   };
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/reverse-proxy/upstreams/[upstreamId]/edit", "Upstream 수정", props);
+}
+
 export default async function EditNodeUpstreamPage({
   params,
 }: {
   params: Promise<{ id: string; upstreamId: string }>;
 }) {
-  const { id, upstreamId } = await params;
+  const { id, upstreamId: segment } = await params;
+  const upstreamId = routeParam(segment);
   const basePath = `/nodes/${id}/reverse-proxy/upstreams`;
 
   const loaded = await loadNodePage<{
@@ -38,7 +45,7 @@ export default async function EditNodeUpstreamPage({
     nodeId: id,
     action: "config:write",
     path: `/api/v1/upstreams/${encodeURIComponent(upstreamId)}`,
-    retryHref: `${basePath}/${upstreamId}/edit`,
+    retryHref: `${basePath}/${encodeURIComponent(upstreamId)}/edit`,
     // `not_found` 면 그 항목이 이미 없다 — 수정 화면으로 되돌리지 않는다.
     listHref: basePath,
     toViewModel: (raw) => {
@@ -67,6 +74,7 @@ export default async function EditNodeUpstreamPage({
     <section className={layout.page}>
       <PageHeader
         title="Upstream 수정"
+        description={loaded.data.name}
       />
 
       <UpstreamForm
@@ -75,7 +83,7 @@ export default async function EditNodeUpstreamPage({
         runtimeDns={loaded.runtimeDns}
         action={{ id: "node.updateNodeUpstream", args: [id] }}
         defaultValues={loaded.data}
-        cancelHref={`${basePath}/${upstreamId}`}
+        cancelHref={`${basePath}/${encodeURIComponent(upstreamId)}`}
       />
     </section>
   );

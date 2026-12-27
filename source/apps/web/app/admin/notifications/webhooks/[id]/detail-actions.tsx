@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState } from "react";
 import { Banner, Button, buttonClassName, ConfirmDialog } from "@repo/ui";
 import type { WebhookFormat } from "@repo/presentation/webhook";
+import { useActionQuestion } from "@/lib/use-action-question";
 import { useApiAction } from "@/lib/use-api-action";
 import type { WebhookFormState } from "../form-types";
 import Link from "next/link";
@@ -14,18 +15,20 @@ const INITIAL: WebhookFormState = { ok: false };
 const KEEP_SECRET = "__keep__";
 
 /**
- * 상세 페이지의 액션 줄: 테스트 전송 + 삭제.
+ * 상세 페이지의 액션 줄: 테스트 발송 + 삭제.
  *
  * 테스트는 저장된 값(URL·헤더)으로 보낸다 — 폼은 그것들을 되받지 못하므로 서버가
  * DB 에서 채운다. 형식과 템플릿만 함께 보내면 된다.
  */
 export function WebhookDetailActions({
   id,
+  editRevision,
   targetName = id,
   format,
   bodyTemplate,
 }: {
   id: string;
+  editRevision: string | null;
   targetName?: string;
   format: WebhookFormat;
   bodyTemplate: string | null;
@@ -39,15 +42,14 @@ export function WebhookDetailActions({
     INITIAL,
   );
 
-  const deleteForm = useRef<HTMLFormElement>(null);
-  const approvedId = useRef<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const { form, question } = useActionQuestion(id, deleteAction, testPending || deletePending);
 
   return (
     <div className={resourceStyles.detailActions}>
       <div className={resourceStyles.actionRow}>
         <form action={testAction}>
           <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="editRevision" value={editRevision ?? ""} />
           <input type="hidden" name="format" value={format} />
           <input type="hidden" name="url" value={KEEP_SECRET} />
           {bodyTemplate ? (
@@ -60,16 +62,10 @@ export function WebhookDetailActions({
             pending={testPending}
             pendingLabel="보내는 중…"
           >
-            테스트 전송
+            테스트 발송
           </Button>
         </form>
-        <form ref={deleteForm} action={deleteAction} onSubmit={(event) => {
-          if (testPending || deletePending || approvedId.current !== id) {
-            event.preventDefault();
-            if (!(testPending || deletePending)) setConfirmId(id);
-          }
-          approvedId.current = null;
-        }}>
+        <form {...form}>
           <input type="hidden" name="id" value={id} />
           <Button
             type="submit"
@@ -89,25 +85,18 @@ export function WebhookDetailActions({
         </Link>
       </div>
       <ConfirmDialog
-        open={confirmId === id}
-        onClose={() => setConfirmId(null)}
+        {...question}
         title="삭제"
-        description="이 Webhook 수신처를 삭제하시겠습니까?"
+        description="이 Webhook을 삭제하시겠습니까?"
         target={targetName}
         confirmLabel="삭제"
         pending={testPending || deletePending}
-        onConfirm={() => {
-          if (confirmId !== id || testPending || deletePending) return;
-          approvedId.current = id;
-          setConfirmId(null);
-          deleteForm.current?.requestSubmit();
-        }}
       />
 
       {testState.error ? (
         <Banner
           tone={"error"}
-          title={<>테스트 전송 실패 — {testState.error}</>}
+          title={<>테스트 발송 실패: {testState.error}</>}
           role="alert"
         ></Banner>
       ) : null}

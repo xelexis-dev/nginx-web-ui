@@ -12,8 +12,8 @@ const meta = {
         component: [
           "`TextLink`는 네이티브 `<a>`다. `href` 등 링크 속성을 그대로 넘긴다. 라우터 링크(웹은 `next/link`)에는 같은 모양의 `linkClassName()`을 입힌다.",
           "",
-          "- **variant**: `inline`(기본, 항상 밑줄과 주변 크기·굵기를 유지하는 accent-text 링크) · `back`(제목 위의 돌아가기 링크: --fs-sm/500, hover 밑줄) · `ink`(메타·바닥 줄의 이동 링크: 13/20 --text-1, hover 밑줄).",
-          "- inline은 문단뿐 아니라 Banner·CodePane 같은 설명 안에서도 항상 밑줄과 주변 크기·굵기를 유지한다. back은 마우스를 올리면 밑줄이 생긴다. 키보드로 오면 2px 포커스 링이 2px 떨어져 보인다.",
+          "- **variant**: `inline`(기본, 항상 밑줄과 주변 크기·굵기를 유지하는 accent-text 링크) · `back`(제목 위의 돌아가기 링크: --fs-sm/500, hover와 키보드 포커스에 밑줄) · `ink`(메타·바닥 줄의 이동 링크: 13/20 --text-1, hover와 키보드 포커스에 밑줄).",
+          "- inline은 문단뿐 아니라 Banner·CodePane 같은 설명 안에서도 항상 밑줄과 주변 크기·굵기를 유지한다. back과 ink는 마우스를 올리거나 키보드로 오면 밑줄이 생긴다. 키보드로 오면 2px 포커스 링도 2px 떨어져 보인다.",
           "- 다른 화면으로 가는 **버튼 모양**의 동작은 `buttonClassName`을 쓴다(UI/Button의 「링크」).",
         ].join("\n"),
       },
@@ -78,12 +78,12 @@ export const Ink: Story = {
 /** 제목 위의 돌아가기 링크. 아이콘은 장식이라 이름은 문구다. */
 export const Back: Story = {
   name: "돌아가기",
-  args: { variant: "back", href: "#list", children: "리버스 프록시" },
+  args: { variant: "back", href: "#list", children: "리버스 프록시 목록" },
   render: (args) => (
     <PageHeader
       eyebrow={
         <TextLink {...args}>
-          <Icon name="back" size={14} />
+          <Icon name="arrowLeft" size={14} />
           {args.children}
         </TextLink>
       }
@@ -115,7 +115,7 @@ export const WithClassName: Story = {
     >
       <a href="#list" className={linkClassName({ variant: "back" })}>
         <Icon name="arrowLeft" size={14} />
-        인증서
+        인증서 목록
       </a>
       <p
         style={{
@@ -148,7 +148,7 @@ function LinkStates() {
       <h2>{({ default: "기본", hover: "마우스 올림", focus: "키보드 포커스" })[state]}</h2>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 24, padding: 8 }}>
         <TextLink href="#history">적용 이력</TextLink>
-        <TextLink variant="back" href="#list"><Icon name="back" size={14} />리버스 프록시</TextLink>
+        <TextLink variant="back" href="#list"><Icon name="arrowLeft" size={14} />리버스 프록시 목록</TextLink>
         <a href="#metrics" className={linkClassName()}>접속 지표</a>
       </div>
     </section>)}

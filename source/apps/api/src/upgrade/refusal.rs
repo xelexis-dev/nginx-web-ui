@@ -129,7 +129,7 @@ pub(super) fn status_value(roots:&Roots,j:&JournalV1,outcome:Outcome,current:&su
             }
             retry=StatusRetry{next_eligible_at:None,reason:None};
             let f=failure.as_mut().ok_or_else(failed)?;f.message="업그레이드는 완료됐지만 서비스 시작에 실패했습니다".into();
-            f.next_action=match &backup{Some(backup)=>format!("컨테이너를 중지하고 2.0.3 이미지의 오프라인 진입점으로 nwui-db-upgrade restore-pg15 --confirm-loss {} 명령을 실행하세요. 복원하면 업그레이드 이후의 변경은 사라집니다. 2.0.3 이미지를 정상 시작해 2.1 이상에서 사용한 데이터를 열지 마세요.",backup.id),None=>"컨테이너를 다시 시작하면 이어서 진행합니다.".into()};
+            f.next_action="컨테이너 로그에서 원인을 확인해 해결한 뒤 컨테이너를 다시 시작하세요.".into();
         },
         Outcome::RestoreIncomplete=>{
             backup=None;locations.clear();retry=StatusRetry{next_eligible_at:None,reason:None};
@@ -173,10 +173,10 @@ mod tests {
         }
     }
     #[test]
-    fn activation_failure_offers_restore_only_while_the_backup_directory_exists(){
+    fn activation_failure_lists_backup_only_while_the_backup_directory_exists(){
         let(_t,r,_l,mut j)=fixture();j.record(Step::P1Backup,StepState::Done,Some(serde_json::json!({"sourceBytes":12}))).unwrap();j.fail_attempt(Step::S4Activate,&StepError{code:"activation_timeout",message:"fixture",detail:None},Outcome::ActivationFailed,chrono::Utc::now()).unwrap();
         let value=status_value(&r,j.load(),Outcome::ActivationFailed,&j.load().candidate,None).unwrap();assert!(value.backup.is_none());assert!(!value.failure.unwrap().next_action.contains("restore-pg15"));
-        let parent=r.db.join(".nwui-pg15-backup");fs::create_dir(&parent).unwrap();fs::set_permissions(&parent,fs::Permissions::from_mode(0o700)).unwrap();let backup=parent.join(&j.load().attempt_id);fs::create_dir(&backup).unwrap();fs::set_permissions(&backup,fs::Permissions::from_mode(0o700)).unwrap();assert!(status_value(&r,j.load(),Outcome::ActivationFailed,&j.load().candidate,None).unwrap().failure.unwrap().next_action.contains("restore-pg15"));
+        let parent=r.db.join(".nwui-pg15-backup");fs::create_dir(&parent).unwrap();fs::set_permissions(&parent,fs::Permissions::from_mode(0o700)).unwrap();let backup=parent.join(&j.load().attempt_id);fs::create_dir(&backup).unwrap();fs::set_permissions(&backup,fs::Permissions::from_mode(0o700)).unwrap();assert!(status_value(&r,j.load(),Outcome::ActivationFailed,&j.load().candidate,None).unwrap().backup.is_some());
         fs::remove_dir(&backup).unwrap();assert!(status_value(&r,j.load(),Outcome::ActivationFailed,&j.load().candidate,None).unwrap().backup.is_none());
         fs::create_dir(&backup).unwrap();fs::set_permissions(&backup,fs::Permissions::from_mode(0o700)).unwrap();let data=Some(serde_json::json!({"backupId":j.load().attempt_id}));j.record(Step::CmdRemoveBackup,StepState::Intent,data.clone()).unwrap();j.record(Step::CmdRemoveBackup,StepState::Done,data).unwrap();assert!(!status_value(&r,j.load(),Outcome::ActivationFailed,&j.load().candidate,None).unwrap().failure.unwrap().next_action.contains("restore-pg15"));
     }
@@ -251,7 +251,7 @@ mod tests {
         if outcome==Outcome::Restored {if operator {assert!(offline.failure.is_none());assert!(offline.retry.reason.is_some());}else{assert_eq!(offline.failure.as_ref().unwrap().message,"업그레이드를 끝내지 못해 원본 PG15 데이터를 검증 후 복원했습니다.");}}
         if outcome==Outcome::ActivationFailed {
             assert_eq!(offline.failure.as_ref().unwrap().message,"업그레이드는 완료됐지만 서비스 시작에 실패했습니다");
-            assert_eq!(offline.failure.as_ref().unwrap().next_action,format!("컨테이너를 중지하고 2.0.3 이미지의 오프라인 진입점으로 nwui-db-upgrade restore-pg15 --confirm-loss {} 명령을 실행하세요. 복원하면 업그레이드 이후의 변경은 사라집니다. 2.0.3 이미지를 정상 시작해 2.1 이상에서 사용한 데이터를 열지 마세요.",j.load().attempt_id));
+            assert_eq!(offline.failure.as_ref().unwrap().next_action,"컨테이너 로그에서 원인을 확인해 해결한 뒤 컨테이너를 다시 시작하세요.");
             assert!(offline.retry.next_eligible_at.is_none());assert!(offline.retry.reason.is_none());
         }
         assert_eq!(fs::read(roots.app.join(".nwui-auto/journal-v1.json")).unwrap(),before);
@@ -276,12 +276,33 @@ mod tests {
         j.record_retry_failure(Step::S4Activate,"privilege_activate_failed",chrono::Utc::now()).unwrap();j.set_outcome(Outcome::ActivationFailed).unwrap();let identity="a".repeat(64);record(&roots,&locks,&mut j,&identity).unwrap();
         let path=t.path().join("runner-status");publish_at(&roots,&locks,&j,&identity,&j.load().candidate,None,&t.path().join("selection"),&path).unwrap();
         let online=super::super::status::read_at(&path).unwrap();let offline=super::super::commands::offline_status(&roots,&j.load().candidate,chrono::Utc::now()).unwrap().unwrap();
-        for value in [&online,&offline] {assert!(value.backup.is_none());assert_eq!(value.failure.as_ref().unwrap().next_action,"컨테이너를 다시 시작하면 이어서 진행합니다.");}
+        for value in [&online,&offline] {assert!(value.backup.is_none());assert_eq!(value.failure.as_ref().unwrap().next_action,"컨테이너 로그에서 원인을 확인해 해결한 뒤 컨테이너를 다시 시작하세요.");}
         assert_eq!(serde_json::to_value((&offline.failure,&offline.retry)).unwrap(),serde_json::to_value((&online.failure,&online.retry)).unwrap());
     }
 
     #[test]
-    fn activation_restore_guidance_requires_p1_unremoved_and_present_backup() {
+    fn nginx_activation_failure_with_retained_backup_guides_to_logs() {
+        let (_t, roots, _locks, mut j) = fixture();
+        j.record(Step::P1Backup, StepState::Done, Some(serde_json::json!({"sourceBytes":12}))).unwrap();
+        let backup = roots.db.join(".nwui-pg15-backup").join(&j.load().attempt_id);
+        fs::create_dir_all(&backup).unwrap();
+        j.fail_attempt(
+            Step::S4Activate,
+            &StepError { code: "restore_incomplete", message: "fixture", detail: None },
+            Outcome::ActivationFailed,
+            chrono::Utc::now(),
+        ).unwrap();
+        let value = status_value(&roots, j.load(), Outcome::ActivationFailed, &j.load().candidate, None).unwrap();
+        assert!(value.backup.is_some());
+        assert_eq!(value.locations, vec![backup.display().to_string()]);
+        let failure = value.failure.unwrap();
+        assert_eq!(failure.code, "restore_incomplete");
+        assert_eq!(failure.next_action, "컨테이너 로그에서 원인을 확인해 해결한 뒤 컨테이너를 다시 시작하세요.");
+        assert!(!failure.next_action.contains("restore-pg15"));
+    }
+
+    #[test]
+    fn activation_failure_backup_listing_requires_p1_unremoved_and_present_backup() {
         for case in ["no-p1","missing-bk","retained","removed"] {
             let(t,roots,locks,mut j)=fixture();
             if case!="no-p1" {j.record(Step::P1Backup,StepState::Done,Some(serde_json::json!({"sourceBytes":12}))).unwrap();}
@@ -295,8 +316,8 @@ mod tests {
             assert_eq!(serde_json::to_value((&online.failure,&online.retry)).unwrap(),serde_json::to_value((&offline.failure,&offline.retry)).unwrap(),"{case}");
             for value in [&online,&offline] {
                 assert!(value.retry.next_eligible_at.is_none());assert!(value.retry.reason.is_none());
-                if case=="retained" {assert!(value.backup.is_some());assert!(value.failure.as_ref().unwrap().next_action.contains(&format!("restore-pg15 --confirm-loss {}",j.load().attempt_id)));}
-                else {assert!(value.backup.is_none(),"{case}");assert_eq!(value.failure.as_ref().unwrap().next_action,"컨테이너를 다시 시작하면 이어서 진행합니다.","{case}");}
+                assert_eq!(value.backup.is_some(),case=="retained","{case}");
+                assert_eq!(value.failure.as_ref().unwrap().next_action,"컨테이너 로그에서 원인을 확인해 해결한 뒤 컨테이너를 다시 시작하세요.","{case}");
             }
             assert_eq!(fs::read(roots.app.join(".nwui-auto/journal-v1.json")).unwrap(),before);
         }

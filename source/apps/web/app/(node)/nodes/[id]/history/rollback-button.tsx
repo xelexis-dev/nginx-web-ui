@@ -5,13 +5,19 @@ import { useTimeZone } from "@/components/time/time";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { Banner, Button, ConfirmDialog, Icon } from "@repo/ui";
-import { NodeErrorCard } from "@/components/node-error";
+import { NodeErrorCard, type NodeErrorCardProps } from "@/components/node-error";
 import type { NodeResult } from "@/lib/node-result";
 import historyStyles from "@/components/history/history.module.css";
+import { rollbackDescription } from "@/components/history/rollback-description";
 import { useApiAction } from "@/lib/use-api-action";
 interface RollbackResponse { output: string }
 
-type RollbackState = NodeResult<RollbackResponse> | { ok: false; error: string } | null;
+/**
+ * `outcome`: what the gateway knows about the end (see `NodeErrorCardProps`). `timedOut`: the browser itself got no
+ * usable answer, so the rollback may have run.
+ */
+type RollbackState = (NodeResult<RollbackResponse> & { outcome?: NodeErrorCardProps["outcome"] })
+  | { ok: false; error: string; timedOut?: boolean } | null;
 
 interface NodeRollbackProps {
   nodeId: string;
@@ -20,9 +26,11 @@ interface NodeRollbackProps {
   iso: string;
   retryHref: string;
   listHref: string;
+  /** Read by the page; null or missing means unknown. */
+  pendingCount?: number | null;
 }
 
-export function NodeRollbackButton({ nodeId, nodeName, snapshotId, iso, retryHref, listHref }: NodeRollbackProps) {
+export function NodeRollbackButton({ nodeId, nodeName, snapshotId, iso, retryHref, listHref, pendingCount }: NodeRollbackProps) {
   const rollbackAction = useApiAction<RollbackState>({ id: "node.rollbackNodeSnapshot", args: [nodeId, snapshotId] });
 
   const [result, formAction, pending] = useActionState<RollbackState, FormData>(rollbackAction, null);
@@ -37,7 +45,8 @@ export function NodeRollbackButton({ nodeId, nodeName, snapshotId, iso, retryHre
   return (
     <div className={historyStyles.rollbackCell}>
       <form
-        action={formAction}
+        // Not the command: React calls this for a press from before the page was ready, and no `onSubmit`.
+        action={() => setConfirmOpen(true)}
         ref={formRef}
         onSubmit={(event) => { event.preventDefault(); setConfirmOpen(true); }}
       >
@@ -47,14 +56,18 @@ export function NodeRollbackButton({ nodeId, nodeName, snapshotId, iso, retryHre
         </Button>
       </form>
       <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="이 스냅샷으로 롤백"
-        description="현재 설정을 이 스냅샷으로 덮어쓰며 되돌릴 수 없습니다." target={`${nodeName} · ${snapshotLabel}`} confirmLabel="이 스냅샷으로 롤백" pending={pending}
+        description={rollbackDescription(pendingCount)} target={`${nodeName} · ${snapshotLabel}`} confirmLabel="이 스냅샷으로 롤백" pending={pending}
         onConfirm={() => { if (formRef.current && !pending) startTransition(() => formAction(new FormData(formRef.current!))); }} />
 
       {result && (result.ok ? (
         <Banner tone="success" role="status" title="롤백 완료 — nginx -t 통과, reload 완료" output={result.value.output} />
+      ) : "kind" in result && result.outcome === "not_started" ? (
+        <Banner tone="error" role="alert" title="롤백 실패 — 이전 설정을 유지합니다." output={result.message} />
       ) : (
         <NodeErrorCard
           failure={"kind" in result ? result : { kind: "node_error", message: result.error }}
+          outcome={"kind" in result ? result.outcome : result.timedOut ? "unconfirmed" : undefined}
+          command="rollback"
           nodeId={nodeId}
           retryHref={retryHref}
           listHref={listHref}

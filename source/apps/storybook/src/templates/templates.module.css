@@ -148,7 +148,3 @@
 :is(.cards, .overviewMain) [data-layout="grid"] {
   grid-template-columns: minmax(0, 1fr);
 }
-
-.authForm label {
-  color: var(--text-1);
-}

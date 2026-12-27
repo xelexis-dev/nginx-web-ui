@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { IconButton } from "./button";
 import { Icon } from "./icon";
 import styles from "./controls.module.css";
 
@@ -27,7 +28,10 @@ export function FilterChips({ label, options, value, onChange, disabled = false 
   );
 }
 
-/** A search box with a leading icon. The label is for screen readers (the icon and placeholder show it). */
+/**
+ * A search box with a leading icon and, while it holds text, a clear button. The label is for screen
+ * readers (the icon and placeholder show it).
+ */
 export interface SearchFieldProps {
   label: string;
   value: string;
@@ -40,13 +44,29 @@ export interface SearchFieldProps {
 export function SearchField({ label, value, onChange, placeholder, id, size = "md" }: SearchFieldProps) {
   const fallback = useId();
   const inputId = id ?? `search-${fallback.replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const input = useRef<HTMLInputElement>(null);
   return (
     <div className={styles.search} data-size={size}>
       <label htmlFor={inputId} className={styles.srOnly}>
         {label}
       </label>
       <Icon name="search" />
-      <input id={inputId} className={styles.searchInput} type="search" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+      <input ref={input} id={inputId} className={styles.searchInput} type="search" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+      {value ? (
+        <IconButton
+          size="xs"
+          variant="ghost"
+          label="검색어 지우기"
+          className={styles.searchClear}
+          onClick={() => {
+            onChange("");
+            // The button leaves with the text; the focus stays in the box.
+            input.current?.focus();
+          }}
+        >
+          <Icon name="close" size={14} />
+        </IconButton>
+      ) : null}
     </div>
   );
 }

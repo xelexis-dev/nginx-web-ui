@@ -1,12 +1,15 @@
 import {
   StatusBadge,
   Icon,
+  Banner,
   Button,
   PageHeader,
   buttonClassName,
 } from "@repo/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { useState } from "react";
+import { expect, fn, userEvent, within } from "storybook/test";
+import { webFont } from "../web-font";
 
 const meta = {
   title: "UI/PageHeader",
@@ -107,7 +110,7 @@ export const Detail: Story = {
   args: {
     eyebrow: (
       <a href="#list">
-        <Icon name="arrowLeft" size={14} /> 리버스 프록시
+        <Icon name="arrowLeft" size={14} /> 리버스 프록시 목록
       </a>
     ),
     title: "api.example.test",
@@ -130,8 +133,43 @@ export const Detail: Story = {
       "api.example.test",
     );
     await expect(
-      canvas.getByRole("link", { name: "리버스 프록시" }),
+      canvas.getByRole("link", { name: "리버스 프록시 목록" }),
     ).toBeVisible();
+  },
+};
+
+function ResultActions() {
+  const [sent, setSent] = useState(false);
+  return (
+    <div>
+      <div style={{ display: "flex", gap: "var(--gap-actions)" }}>
+        <Button variant="secondary" onClick={() => setSent(true)}>테스트 발송</Button>
+        <a href="#edit" className={buttonClassName({ variant: "secondary" })}>수정</a>
+      </div>
+      {sent ? <Banner tone="error" title="테스트 발송 실패: HTTP 500 Internal Server Error" /> : null}
+    </div>
+  );
+}
+/** 동작의 결과는 제목과 버튼 아래의 따로 된 한 줄에 나온다. 제목과 버튼은 움직이지 않는다. */
+export const ActionResult: Story = {
+  name: "동작의 결과",
+  args: { ...Detail.args, title: "Operations", description: undefined, actions: <ResultActions /> },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("heading", { level: 1 });
+    const button = canvas.getByRole("button", { name: "테스트 발송" });
+    const place = (element: Element) => {
+      const { x, y, width } = element.getBoundingClientRect();
+      return [x, y, width].map(Math.round);
+    };
+    await webFont(canvasElement);
+    const before = [place(title), place(button)];
+    await userEvent.click(button);
+    const result = canvas.getByRole("alert");
+    await expect([place(title), place(button)]).toEqual(before);
+    await expect(result.getBoundingClientRect().top).toBeGreaterThan(button.getBoundingClientRect().bottom);
+    const header = canvasElement.querySelector("[data-page-header]")!;
+    await expect(result.getBoundingClientRect().width).toBeCloseTo(header.getBoundingClientRect().width, 0);
   },
 };
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Banner, Button, EmptyState, Icon, PageHeader, SettingRow, SettingRows, StatusBadge,
-  Surface, Table, Td, Th, Tr, buttonClassName, linkClassName,
+  Surface, Table, Td, Th, Tr, buttonClassName,
 } from "@repo/ui";
 import { formatTime, zoneLabel } from "@repo/presentation/time";
 import { Time, ZoneLabel, ZoneSuffix, useTimeZone } from "@/components/time/time";
@@ -12,41 +12,13 @@ import { useToast } from "@/components/notifications/toast-provider";
 import layout from "@/components/page-layout.module.css";
 import styles from "./backup.module.css";
 import { RestoreNotice, type RestoreRecord } from "./restore-notice";
+import { BackupStorageStatus, RunHealth } from "./backup-health";
 import { ArchiveStatus, KeyStatus } from "./backup-views";
-import { BACKUPS, HOST_BACKUP_FOLDER, KIND, backupReason, backupRequest, backupSize, runBanner, type BackupSchema } from "./backup-api";
+import { BACKUPS, HOST_BACKUP_FOLDER, KIND, backupReason, backupRequest, backupScheduleTimes, backupSize, type BackupSchema } from "./backup-api";
 
 type List = BackupSchema<"BackupList">;
 
-function RunHealth({ data }: { data: List }) {
-  const reason = backupReason(data.settings.lastResult);
-  const retry = data.settings.enabled ? data.settings.retryAt ?? data.settings.nextRunAt : null;
-  const latestFailure = data.archives.find((archive) => !archive.historical && archive.result === data.settings.lastResult);
-  switch (runBanner(data)) {
-    case "backup_disk_full": return <Banner tone="error" title="저장 공간이 부족해 백업을 만들 수 없습니다">
-      남은 공간 {backupSize(data.storage.freeBytes)}, 필요한 공간 약 {backupSize(data.storage.requiredBytes)}입니다.
-      디스크 공간을 늘리거나, 필요 없는 백업을 내려받은 뒤 지우세요.
-    </Banner>;
-    case "backup_location_unavailable": return <Banner tone="error" title="백업 저장 위치를 쓸 수 없습니다">
-      {data.storage.readOnlyHostMount
-        ? <><code>{data.settings.location}</code>에 연결된 호스트 폴더가 읽기 전용입니다. 쓰기 가능하게 다시 연결한 뒤 컨테이너를 다시 시작하세요.</>
-        : "폴더가 연결되어 있고 쓰기 가능한지 확인하세요. 다른 볼륨 안에 중첩한 마운트도 사용할 수 없습니다."}
-    </Banner>;
-    case "stale": return <Banner tone="warning" title="48시간 넘게 자동 백업에 성공하지 못했습니다">
-      <p>{data.settings.lastSuccessAt ? <>마지막 성공은 <Time value={data.settings.lastSuccessAt} />입니다.</> : "아직 성공한 백업이 없습니다."}
-        {reason && data.settings.lastResult !== "verified" ? <> 마지막 이유는 「{reason.replace(/\.$/, "")}」입니다.</> : null}
-        {retry && <> 다음 시도는 <Time value={retry} />입니다.</>}</p>
-      {reason && data.settings.lastResult !== "verified" && <p className={styles.bannerQualifier}>오류 코드 <code>{data.settings.lastResult}</code></p>}
-    </Banner>;
-    case "failed": return <Banner tone="error" title="마지막 백업에 실패했습니다">
-      <p>{latestFailure && <><Time value={latestFailure.createdAt} /> {KIND[latestFailure.kind]} 백업 — </>}
-        {reason}</p>
-      <p className={styles.bannerQualifier}>오류 코드 <code>{data.settings.lastResult}</code></p>
-    </Banner>;
-    default: return null;
-  }
-}
-
-export function BackupList({ initial, requestId, restore = null }: { initial: List; requestId?: string; restore?: RestoreRecord | null }) {
+export function BackupList({ initial, requestId, restore = null, openHolds }: { initial: List; requestId?: string; restore?: RestoreRecord | null; openHolds?: number }) {
   const [data, setData] = useState(initial);
   const [observed, setObserved] = useState(requestId);
   const { toast } = useToast();
@@ -56,6 +28,7 @@ export function BackupList({ initial, requestId, restore = null }: { initial: Li
   const activeRun = running && !data.storage.code;
   const blocked = !!data.storage.code || running || pending.length > 0;
   const hostFolder = data.settings.location === HOST_BACKUP_FOLDER;
+  const { retryAt, regularAt, retryElapsed } = backupScheduleTimes(data.settings);
 
   useEffect(() => {
     if (!observed && pending.length === 0 && !running) return;
@@ -90,7 +63,13 @@ export function BackupList({ initial, requestId, restore = null }: { initial: Li
   }, [observed, pending.length, running, toast]);
 
   const current = data.keys.find((key) => key.current);
-  const keyArchives = data.archives.filter((row) => row.filePresent && row.keyId === current?.id).length;
+  const archiveCounts = new Map<string, number>();
+  for (const row of data.archives) {
+    if (row.filePresent && row.keyId) archiveCounts.set(row.keyId, (archiveCounts.get(row.keyId) ?? 0) + 1);
+  }
+  const keyArchives = current ? archiveCounts.get(current.id) ?? 0 : 0;
+  const unexported = data.keys.filter((key) => !key.savedAt && archiveCounts.has(key.id));
+  const singleKey = unexported.length === 1 ? unexported[0] : undefined;
   const waiting = pending.filter((row) => !row.startedAt || !running);
   const failedBeforeStart = data.requests.filter((row) => row.finishedAt && row.result !== "ok" && !row.archiveId
     && !data.archives.some((archive) => archive.result === row.result && archive.createdAt >= (row.startedAt ?? row.createdAt) && archive.createdAt <= row.finishedAt!));
@@ -105,46 +84,52 @@ export function BackupList({ initial, requestId, restore = null }: { initial: Li
           </Button>
             : <Link className={buttonClassName({ variant: "primary" })} href={`${BACKUPS}/new`}>지금 백업</Link>}
         </>} />
-      <RestoreNotice record={restore} />
+      <RestoreNotice record={restore} openHolds={openHolds} />
       <RunHealth data={data} />
-      {current && !current.savedAt && keyArchives > 0 && <Banner tone="warning" title="백업 키를 아직 내보내지 않았습니다"
-        action={<Link className={buttonClassName({ variant: "secondary", size: "sm" })} href={`${BACKUPS}/keys/${current.id}/export`}>키 내보내기</Link>}>
-        키를 내보내 서버 밖에 보관하세요. 키 없이는 복원할 수 없습니다.
+      {unexported.length > 0 && <Banner tone="warning"
+        title={singleKey ? singleKey.current ? "백업 키를 아직 내보내지 않았습니다" : "이전 백업 키를 아직 내보내지 않았습니다"
+          : `백업 키 ${unexported.length}개를 아직 내보내지 않았습니다`}
+        action={<Link className={buttonClassName({ variant: "secondary", size: "sm" })}
+          href={singleKey ? `${BACKUPS}/keys/${singleKey.id}/export` : `${BACKUPS}/keys`}>
+          {singleKey ? "키 내보내기" : "키 관리"}
+        </Link>}>
+        {singleKey && !singleKey.current
+          ? `이 서버의 백업 ${archiveCounts.get(singleKey.id)}개를 복원하려면 이전 키(${singleKey.id.slice(0, 8)})가 필요합니다. 키를 내보내 서버 밖에 보관하세요.`
+          : "키를 내보내 서버 밖에 보관하세요. 키 없이는 복원할 수 없습니다."}
       </Banner>}
       <Surface title="상태" flush>
         <SettingRows>
           <SettingRow label="자동 백업"
             status={<StatusBadge tone={data.settings.enabled ? "success" : "neutral"}>{data.settings.enabled ? "켜짐" : "꺼짐"}</StatusBadge>}
             detail={<>매일 <strong className={styles.scheduleTime}>{data.settings.localTime}</strong>
-                {data.settings.retryAt ? <> · 다음 시도 <Time value={data.settings.retryAt} precision="minutes" /></>
-                  : data.settings.nextRunAt ? <> · 다음 실행 <Time value={data.settings.nextRunAt} precision="minutes" /></>
-                    : <ZoneSuffix text={zoneLabel(Date.now(), zone)} />}
-                {" · "}예약 백업 {data.settings.keepScheduled}개 보관</>}
+                {regularAt ? <> · 다음 정기 실행 <Time value={regularAt} precision="minutes" /></>
+                  : <ZoneSuffix text={zoneLabel(Date.now(), zone)} />}
+                {" · "}예약 백업 {data.settings.keepScheduled}개 보관
+                {retryAt && <span className={styles.scheduleRetry}>
+                  기록된 재시도 <Time value={retryAt} precision="minutes" />{retryElapsed && " · 지난 시각"}
+                </span>}</>}
             action={<Link className={buttonClassName({ variant: "secondary", size: "sm" })} href={`${BACKUPS}/settings`}>설정</Link>} />
           <SettingRow label="저장 위치"
             detail={data.storage.readOnlyHostMount ? "호스트 폴더 · 읽기 전용으로 연결됨" : <>
               {!hostFolder && "앱 볼륨 안 "}<code>{data.settings.location}</code>{hostFolder && "에 연결된 폴더"}
               {data.storage.freeBytes !== null && <> · 남은 공간 {backupSize(data.storage.freeBytes)}</>}
             </>}
-            status={<StatusBadge tone={data.storage.code ? "error" : "success"}>{data.storage.code === "backup_disk_full" ? "공간 부족" : data.storage.code ? "사용할 수 없음" : hostFolder ? "호스트 폴더" : "기본 폴더"}</StatusBadge>}
-            message={<div className={styles.storageNote}>
+            status={<BackupStorageStatus data={data} />}
+            message={hostFolder ? <div className={styles.storageNote}>
               <Icon name="info" />
-              <span>{hostFolder
-                ? "호스트 폴더가 이 서버의 같은 디스크라면 그 디스크와 함께 사라집니다. 다른 디스크나 NAS를 연결하거나 백업을 내려받아 두세요."
-                : <>이 서버의 디스크에만 있는 백업은 디스크를 잃거나 앱 볼륨을 지우면 함께 사라집니다. 백업을 내려받아 두거나, 다른 디스크의 호스트 폴더를 연결하세요.{" "}
-                  <Link className={linkClassName()} href={`${BACKUPS}/settings#backup-location`}>호스트 폴더 연결 방법</Link></>}</span>
-            </div>} />
+              <span>호스트 폴더가 이 서버의 같은 디스크라면 그 디스크와 함께 사라집니다. 다른 디스크나 NAS를 연결하거나 백업을 내려받아 두세요.</span>
+            </div> : undefined} />
           <SettingRow label="백업 키" status={current && <KeyStatus keyInfo={current} archiveCount={keyArchives} />} detail={current ? <>
             키 {current.id}{current.savedAt
               ? <> · <Time value={current.savedAt} precision="date" /> 내보냄</>
-              : keyArchives === 0 ? " · 첫 백업을 만든 뒤 내보내세요." : null}
+              : keyArchives === 0 ? " · 지금 내보내 서버 밖에 보관하세요." : null}
           </> : "아직 키를 만들지 않았습니다."}
             action={<Link className={buttonClassName({ variant: "secondary", size: "sm" })} href={`${BACKUPS}/keys`}>키 관리</Link>} />
         </SettingRows>
       </Surface>
       <Surface title="백업 목록" flush>
         <Table label="백업 목록" density="comfortable" narrow="stacked">
-          <thead><Tr><Th>만든 시각<ZoneLabel values={createdTimes} /></Th><Th>종류</Th><Th align="end">크기</Th><Th>결과</Th><Th>키</Th></Tr></thead>
+          <thead><Tr><Th>만든 때<ZoneLabel values={createdTimes} /></Th><Th>종류</Th><Th align="end">크기</Th><Th>결과</Th><Th>키</Th></Tr></thead>
           <tbody>
             {!data.archives.length && !waiting.length && !failedBeforeStart.length && <Tr><Td colSpan={5}><EmptyState title="아직 백업이 없습니다" /></Td></Tr>}
             {[...waiting, ...failedBeforeStart].map((row) => <Tr key={row.id}>

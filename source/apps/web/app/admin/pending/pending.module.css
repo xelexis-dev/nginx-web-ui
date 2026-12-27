@@ -1,0 +1,12 @@
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+@media (max-width: 768px) {
+  .approval {
+    min-width: calc(var(--size-filter) - var(--size-ctl-sm));
+  }
+}

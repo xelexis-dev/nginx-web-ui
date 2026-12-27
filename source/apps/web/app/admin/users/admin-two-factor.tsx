@@ -16,6 +16,8 @@ import {
 } from "@repo/ui";
 import type { BasicFormState } from "@repo/contracts";
 import type { AdminUserView } from "@/lib/admin-api";
+import { formError } from "@/components/form-errors";
+import { userTarget } from "@/lib/user-name";
 import { useApiAction } from "@/lib/use-api-action";
 
 export function AdminUserResultNotice({ message }: { message: string }) {
@@ -59,7 +61,7 @@ export function AdminTwoFactor({
             term: "인증 앱(OTP)",
             value: (
               <StatusBadge tone={user.totpEnabled ? "success" : "neutral"}>
-                {user.totpEnabled ? "사용 중" : "미설정"}
+                {user.totpEnabled ? "켜짐" : "설정 안 됨"}
               </StatusBadge>
             ),
           },
@@ -69,7 +71,7 @@ export function AdminTwoFactor({
         <Link href="/account/2fa" className={linkClassName({ className: layout.sectionLink })}>
           계정 화면에서 관리
         </Link>
-      ) : !canReset ? (
+      ) : !canReset && user.totpEnabled ? (
         <Banner
           tone="info"
           title="외부 로그인 전용 관리자 계정은 2단계 인증을 초기화할 수 없습니다."
@@ -107,20 +109,19 @@ export function ResetDialog({
   );
   const password = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!pending && (state.error || state.fieldErrors?.currentPassword))
-      password.current?.focus();
+    if (!pending) password.current?.focus();
   }, [pending, state]);
   return (
     <Modal
       open
       onClose={onClose}
       dismissible={!pending}
-      title={`${user.email ?? "이메일 없음"}의 2단계 인증을 초기화하시겠습니까?`}
+      title={`${userTarget(user)}의 2단계 인증을 초기화하시겠습니까?`}
       icon="danger"
       description={
         passkeyCount
-          ? `인증 앱 등록·백업 코드·패스키 ${passkeyCount}개와 API 토큰을 모두 삭제하며 되돌릴 수 없습니다.`
-          : "인증 앱 등록·백업 코드와 API 토큰을 모두 삭제하며 되돌릴 수 없습니다."
+          ? `인증 앱 등록·백업 코드·패스키 ${passkeyCount}개를 모두 삭제하고 액세스 토큰을 모두 해지합니다. 되돌릴 수 없습니다. 로그인이 막힌 계정이라면 2단계 인증을 초기화하기 전에 비밀번호부터 재설정하세요. 다른 사람이 비밀번호를 알고 있을 수 있습니다.`
+          : "인증 앱 등록과 백업 코드를 모두 삭제하고 액세스 토큰을 모두 해지합니다. 되돌릴 수 없습니다. 로그인이 막힌 계정이라면 2단계 인증을 초기화하기 전에 비밀번호부터 재설정하세요. 다른 사람이 비밀번호를 알고 있을 수 있습니다."
       }
       footer={
         <>
@@ -139,10 +140,10 @@ export function ResetDialog({
         </>
       }
     >
-      <form id={id} action={action}>
+      <form id={id} action={action} noValidate>
         <input type="hidden" name="id" value={user.id} />
         <Field
-          label="현재 비밀번호"
+          label="내 관리자 비밀번호"
           htmlFor={`${id}-password`}
           required
           error={state.fieldErrors?.currentPassword}
@@ -156,7 +157,7 @@ export function ResetDialog({
             disabled={pending}
           />
         </Field>
-        {state.error ? (
+        {formError(state) ? (
           <Banner tone="error" role="alert" title={state.error} />
         ) : null}
       </form>

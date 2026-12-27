@@ -1,12 +1,19 @@
+import { renewalButtonLabel } from "@/components/certificates/certificate-vm";
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { CertificateDetailView } from "@repo/contracts";
 import { CertificateDetail } from "@/components/certificates/certificate-detail";
 import { CertificateDetailActions } from "@/components/certificates/certificate-detail-actions";
 import { DnsChallengePanel } from "@/components/certificates/dns-challenge-panel";
-import { RestoreHoldActions, type RestoreHold } from "@/components/certificates/restore-hold-actions";
+import type { RestoreHold } from "@/components/certificates/restore-hold-actions";
 import { readSession } from "@/lib/api-client";
 import { readPageApi, readPageView } from "@/lib/api-page";
 import { certificateDetailPresentation } from "@/lib/certificate-api";
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/certificates/[id]", "인증서", props);
+}
+
 export default async function CertificateDetailPage({
   params,
   searchParams,
@@ -19,41 +26,54 @@ export default async function CertificateDetailPage({
     readPageView<CertificateDetailView>(`/certificates/${id}`, await searchParams),
     readSession(),
   ]);
-  const holds = session.user.role === "admin"
+  // Only an admin can clear a hold, and only the admin's list has its id. Everybody else reads it from the view.
+  const admin = session.user.role === "admin";
+  const reviews = admin
     ? await readPageApi<RestoreHold[]>(`/api/ui/v1/certificates/${encodeURIComponent(id)}/restore-holds`)
     : [];
-  const hold = holds[0];
+  const [hold, ...rest] = reviews;
+  const holds = admin ? reviews : view.data.restoreHolds;
+  const held = holds.length > 0;
   const { canWrite, uncovered } = view;
-  const data = certificateDetailPresentation(hold ? { ...view.data, dnsOrder: null } : view.data);
+  const data = certificateDetailPresentation(held ? { ...view.data, dnsOrder: null } : view.data);
+  const activeJob = !!data.renewalPhase && data.renewalPhase !== "awaiting-txt";
+  const orderTarget = data.stopTarget?.startsWith("order:") ? data.stopTarget : null;
+  const jobTarget = data.stopTarget?.startsWith("job:") ? data.stopTarget : undefined;
   const issued = data.status === "issued";
   const restartLabel = !issued ? "새로 발급"
     : data.dnsProvider === "cloudflare" ? "지금 갱신 (자동)" : "지금 갱신";
+  const renewLabel = canWrite && !held ? renewalButtonLabel(data) : undefined;
   return (
     <CertificateDetail
-      restore={hold ? { holds } : undefined}
+      renewLabel={renewLabel}
+      restore={held ? { holds, review: admin } : undefined}
       data={data}
       basePath="/certificates"
       serverBasePath="/reverse-proxy"
       uncovered={uncovered}
       dnsPanel={
-        !hold && data.dnsOrder?.phase === "awaiting-txt" ? (
+        !held && data.dnsOrder?.phase === "awaiting-txt" ? (
           <DnsChallengePanel
             id={data.id}
             submitAction={{id:"certificates.submitDnsChallengeAction",args:[]}}
             cancelPath={`/api/certificates/${data.id}/cancel`}
             records={data.dnsOrder.records}
             mode={data.status === "awaiting-dns" ? "initial" : "renew"}
-            canWrite={canWrite}
+            canWrite={canWrite && (!data.renewalPhase || data.renewalPhase === "awaiting-txt")}
+            stopTarget={orderTarget}
           />
         ) : null
       }
       actions={
-        canWrite ? (
+        canWrite && (!held || admin) ? (
           <CertificateDetailActions
-            holdActions={hold && <RestoreHoldActions key={hold.id} hold={hold} detail restartLabel={restartLabel} showRelease={issued} />}
+            hold={hold && { hold, rest, restartLabel, showRelease: issued }}
             targetName={data.alias ?? data.domains.primary ?? "인증서"}
             id={data.id}
             cancelPath={`/api/certificates/${data.id}/cancel`}
+            local
+            activeJob={activeJob}
+            stopTarget={hold ? undefined : jobTarget}
             editHref={`/certificates/${data.id}/edit`}
             replaceHref={`/certificates/${data.id}/replace`}
             status={data.status}
@@ -61,8 +81,7 @@ export default async function CertificateDetailPage({
             source={data.source}
             challengeType={data.challengeType}
             dnsCheckStopReason={data.dnsCheckStopped ? data.lastError : null}
-            dnsAutomated={data.dnsProvider === "cloudflare"}
-            dnsOrderInFlight={!!data.dnsOrder}
+            renewLabel={renewLabel}
             dnsVerifying={data.dnsOrder?.phase === "verifying"}
             retryAction={{id:"certificates.retryCertificate",args:[]}}
             renewAction={{id:"certificates.renewCertificate",args:[]}}

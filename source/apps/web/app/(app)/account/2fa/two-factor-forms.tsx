@@ -1,5 +1,7 @@
 "use client";
 
+import { useSecretFields } from "@/lib/form-refusal";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import {
@@ -19,7 +21,7 @@ import { SixDigitCodeInput } from "@/components/auth/six-digit-code-input";
 import { BackupCodesCard } from "./backup-codes-card";
 import type { AccountState, TwoFactorState } from "../form-types";
 import { IdentityCheck } from "../identity-check";
-import { FormErrors } from "@/components/form-errors";
+import { FormErrors, formError } from "@/components/form-errors";
 import styles from "./two-factor.module.css";
 
 const ENROLL_INITIAL: TwoFactorState = { ok: false };
@@ -31,11 +33,12 @@ export function TwoFactorVerify() {
     useApiAction<AccountState>({ id: "account.verifyTwoFactor", args: [] }),
     DISABLE_INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
   const [code, setCode] = useState("");
   const error = state.fieldErrors?.code ?? state.error;
 
   return (
-    <form action={formAction} className={styles.form}>
+    <form action={formAction} onSubmit={focusError} className={styles.form} noValidate>
       <FormErrors
         errors={error ? { code: error } : undefined}
         targets={{ code: "verify-code" }}
@@ -50,7 +53,7 @@ export function TwoFactorVerify() {
             <Field
               label="인증 코드 또는 백업 코드"
               htmlFor="verify-code"
-              error={error ? <span role="alert">{error}</span> : undefined}
+              error={error}
             >
               <TextInput
                 name="code"
@@ -87,20 +90,22 @@ export function TwoFactorEnroll({
   qrDataUrl: string;
   hasPassword: boolean;
 }) {
-  const [state, formAction, pending] = useActionState(
+  const { action, ref } = useSecretFields(
     useApiAction<TwoFactorState>({ id: "account.enableTwoFactor", args: [] }),
-    ENROLL_INITIAL,
+    ["currentPassword"],
   );
+  const [state, formAction, pending] = useActionState(action, ENROLL_INITIAL);
+  const focusError = useFormErrorFocus(state);
 
   if (state.ok && state.backupCodes) {
     return <BackupCodesCard codes={state.backupCodes} />;
   }
 
   return (
-    <form action={formAction} className={styles.form}>
+    <form ref={ref} action={formAction} onSubmit={focusError} className={styles.form} noValidate>
       <FormErrors
         errors={state.fieldErrors}
-        targets={{ currentPassword: "enroll-current-password" }}
+        targets={{ code: "totp-code", currentPassword: "enroll-current-password" }}
       />
       <FormStack>
         <Card id="two-factor-qr" title="1 · QR 스캔">
@@ -125,16 +130,16 @@ export function TwoFactorEnroll({
           </div>
         </Card>
 
-        <Card id="two-factor-confirm" title="2 · 코드 확인">
+        <Card id="two-factor-confirm" title="2 · 코드 확인" errorCount={state.fieldErrors?.code ? 1 : 0}>
           <div className={formFieldsClassName({ columns: 1 })}>
             <input type="hidden" name="secret" value={secret} />
-            <Field label="인증 앱의 6자리 코드" htmlFor="totp-code">
+            <Field label="인증 앱의 6자리 코드" htmlFor="totp-code" error={state.fieldErrors?.code}>
               <SixDigitCodeInput name="code" autoComplete="one-time-code" required />
             </Field>
           </div>
         </Card>
         <IdentityCheck inputId="enroll-current-password" hasPassword={hasPassword} state={state} />
-        <FormBar note={hasPassword ? undefined : "로그인 후 10분 안에만 활성화할 수 있습니다."}>
+        <FormBar note={hasPassword ? undefined : "로그인 후 10분 안에만 설정할 수 있습니다."}>
           <Link
             href="/account"
             className={buttonClassName({ variant: "secondary" })}
@@ -142,7 +147,7 @@ export function TwoFactorEnroll({
             취소
           </Link>
           <Button type="submit" pending={pending} pendingLabel="확인 중…">
-            2단계 인증 활성화
+            2단계 인증 설정
           </Button>
         </FormBar>
       </FormStack>
@@ -156,14 +161,15 @@ export function TwoFactorDisable() {
     useApiAction<AccountState>({ id: "account.disableTwoFactor", args: [] }),
     DISABLE_INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
 
   return (
-    <form action={formAction} className={styles.form}>
+    <form action={formAction} onSubmit={focusError} className={styles.form} noValidate>
       <FormErrors errors={state.fieldErrors} />
       <FormStack>
         <Banner
-          tone="info"
-          title="해제하면 등록한 패스키가 모두 삭제되고 API 토큰도 모두 폐기됩니다."
+          tone="warning"
+          title="해제하면 등록한 패스키가 모두 삭제되고 액세스 토큰도 모두 해지됩니다."
         />
         <Card
           id="two-factor-disable"
@@ -172,7 +178,7 @@ export function TwoFactorDisable() {
             Object.values(state.fieldErrors ?? {}).filter(Boolean).length
           }
         >
-          <div className={formFieldsClassName({ columns: 1 })}>
+          <div className={formFieldsClassName({ columns: 2 })}>
             <Field
               label="현재 비밀번호"
               htmlFor="disable-current"
@@ -185,8 +191,8 @@ export function TwoFactorDisable() {
                 required
               />
             </Field>
-            {state.error ? (
-              <Banner tone="error" role="alert" title={state.error} />
+            {formError(state) ? (
+              <Banner tone="error" role="alert" title={state.error} data-wide />
             ) : null}
           </div>
         </Card>

@@ -177,14 +177,22 @@ async fn two_factor_enrollment_round_trip() {
     assert_eq!(reply.body["pending"]["otpauthUri"], totp::otpauth_uri(&secret, "u1@example.test"));
 
     let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &session, Some(&format!("secret={secret}&code=000000"))).await;
-    assert_eq!((reply.status, reply.body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("코드가 올바르지 않습니다. 인증 앱의 6자리 코드를 다시 입력하세요.")));
+    // The code is a field error, and the blank password is told with it.
+    assert_eq!((reply.status, &reply.body["error"]["fieldErrors"]), (StatusCode::BAD_REQUEST, &json!({
+        "code": "코드가 올바르지 않습니다. 인증 앱의 6자리 코드를 다시 입력하세요.", "currentPassword": "현재 비밀번호를 입력하세요.",
+    })));
+    let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &session, Some(&format!("secret={secret}&code=&currentPassword=anything"))).await;
+    // An empty code is asked for, not called wrong.
+    assert_eq!((reply.status, &reply.body["error"]["fieldErrors"]), (StatusCode::BAD_REQUEST, &json!({
+        "code": "인증 앱의 6자리 코드를 입력하세요.",
+    })));
     let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &session, Some("secret=&code=123456")).await;
     assert_eq!(reply.body["error"]["message"], "설정 세션이 만료되었습니다. 페이지를 새로고침해 다시 시도하세요.");
     // A self-chosen 80-bit secret is refused (RFC 4226 R6) even with a matching code.
     let weak = "JBSWY3DPEHPK3PXP";
     let weak_code = totp::code_at(&totp::decode_secret(weak).unwrap(), principal::now_unix_ms() as u64);
     let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &session, Some(&format!("secret={weak}&code={weak_code}"))).await;
-    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
 
     let now = principal::now_unix_ms();
     let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), now as u64);
@@ -215,6 +223,9 @@ async fn two_factor_enrollment_round_trip() {
     auth_support::clear_last_seen(&db, "u1").await;
     let reply = call(&app, "GET", "/api/ui/v1/account/2fa", &proved, None).await;
     assert_eq!(reply.body, json!({"enabled": true, "pending": null, "verificationRequired": false}));
+    let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), principal::now_unix_ms() as u64);
+    let reply = call(&app, "POST", "/api/ui/v1/forms/account.enableTwoFactor", &proved, Some(&format!("secret={secret}&code={code}&currentPassword={PASSWORD}"))).await;
+    assert_eq!((reply.status, reply.body["error"]["message"].as_str()), (StatusCode::CONFLICT, Some("이미 2단계 인증이 설정되어 있습니다.")));
     assert_eq!(call(&app, "GET", "/api/ui/v1/account", &proved, None).await.status, StatusCode::OK);
 
     seed_user_token(&db).await;
@@ -305,6 +316,28 @@ async fn changing_the_own_password_requires_proof_of_an_enrolled_second_factor()
     assert_eq!((changed.status, changed.body), (StatusCode::OK, json!({"redirectTo": "/login"})));
     assert_eq!(me(&db).await.4, 4);
     assert_eq!(audit_rows(&db.client, "user:change-own-password").await.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn a_blank_verification_code_is_named_and_costs_no_attempt() {
+    let db = test_db().await;
+    let app = app(&db);
+    insert_user(&db.client, UserRow { totp_enabled: true, ..UserRow::default() }, None).await;
+    let secret = totp::generate_secret();
+    let sealed = db.state.secrets.seal(&secret).unwrap();
+    db.client.execute("UPDATE users SET totp_secret=$1 WHERE id='u1'", &[&sealed]).await.unwrap();
+    let session = cookie("u1", 3, false);
+    let path = "/api/ui/v1/forms/account.verifyTwoFactor";
+    for _ in 0..=nwui_api::auth::throttle::MAX_FAILURES {
+        let blank = call(&app, "POST", path, &session, Some("code=+")).await;
+        assert_eq!((blank.status, &blank.body["error"]["fieldErrors"]), (StatusCode::BAD_REQUEST, &json!({
+            "code": "코드가 올바르지 않습니다. 인증 앱의 6자리 코드나 백업 코드를 입력하세요.",
+        })));
+    }
+    let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), principal::now_unix_ms() as u64);
+    let verified = call(&app, "POST", path, &session, Some(&format!("code={code}"))).await;
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.body);
 }
 
 #[tokio::test]
@@ -488,4 +521,32 @@ async fn optional_policy_still_offers_local_factor_proof_before_token_issue() {
     let issued=call(&app,"POST",issue,verified,Some(form)).await;
     assert_eq!(issued.status,StatusCode::OK,"{}",issued.body);
     assert!(issued.body["result"]["token"].as_str().is_some());
+}
+
+#[tokio::test]
+#[ignore = "real DB"]
+async fn closed_sign_in_codes_leave_the_session_step_open() {
+    let db = test_db().await;
+    insert_user(&db.client, UserRow { totp_enabled: true, ..Default::default() }, Some(&password::hash_password(PASSWORD).unwrap())).await;
+    let secret = totp::generate_secret();
+    db.client.execute("UPDATE users SET totp_secret=$1 WHERE id='u1'", &[&db.state.secrets.seal(&secret).unwrap()]).await.unwrap();
+    let app = app(&db);
+    let open = cookie("u1", 3, false);
+    let verify = "/api/ui/v1/forms/account.verifyTwoFactor";
+    let key = auth_support::wrong_app_codes(&db, "u1", nwui_api::auth::throttle::MAX_FAILURES - 1).await;
+    // A wrong code inside a session counts for the session step alone.
+    let code = totp::code_at(&totp::decode_secret(&secret).unwrap(), principal::now_unix_ms() as u64);
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    assert!(call(&app, "POST", verify, &open, Some(&format!("code={wrong}"))).await.set_cookies.is_empty());
+    assert!(!auth_support::app_codes_closed(&db, &key));
+    auth_support::wrong_app_codes(&db, "u1", 1).await;
+    assert!(auth_support::app_codes_closed(&db, &key));
+    let proved = call(&app, "POST", verify, &open, Some(&format!("code={code}"))).await;
+    assert_eq!(proved.status, StatusCode::OK, "{}", proved.body);
+    // The current password is asked again for a sensitive action, and passes as well.
+    let verified = proved.set_cookies[0].split(';').next().unwrap();
+    let form = format!("name=automation&scopes=config%3Aread&expiry=never&currentPassword={PASSWORD}");
+    let issued = call(&app, "POST", "/api/ui/v1/forms/account.tokens.issue", verified, Some(&form)).await;
+    assert_eq!(issued.status, StatusCode::OK, "{}", issued.body);
+    assert!(auth_support::app_codes_closed(&db, &key));
 }

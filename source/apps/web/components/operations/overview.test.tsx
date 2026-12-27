@@ -31,7 +31,8 @@ describe("OperationsOverview", () => {
   });
 });
 
-it("shows one location and a collapsed disclosure in 서버 상태", () => {
+it.each([false, true])("keeps the collapsed disclosure when the hidden upstream is missing: %s", (missingUpstream) => {
+  const label = missingUpstream ? "Upstream 없음" : "proxy_pass: http://static.test";
   if (!vm.servers.ok) throw new Error("fixture");
   const servers: OverviewVM["servers"] = {
     ok: true,
@@ -44,22 +45,26 @@ it("shows one location and a collapsed disclosure in 서버 상태", () => {
         enabled: true,
         certificateId: null,
         pending: false,
-        health: { tone: "success", label: "활성", reason: null },
+        health: { tone: "error", label: "확인 필요", reason: "적용 제외: 대상 없음" },
         tls: { tone: "neutral", label: "HTTP", problem: null, unknown: false },
-        targetLabel: "/api → upstream: api_pool · /static → proxy_pass: http://static.test",
+        targetLabel: `/api → upstream: api_pool · /static → ${label}`,
         targets: [
           { path: "/api", label: "upstream: api_pool" },
-          { path: "/static", label: "proxy_pass: http://static.test" },
+          { path: "/static", label, missingUpstream },
         ],
       }],
     },
   };
   const html = renderToStaticMarkup(<OperationsOverview vm={{ ...vm, servers }} />);
-  expect(html).toContain('aria-label="서버 상태"');
+  const table = html.match(/<table[^>]*aria-label="서버 상태"[^>]*>.*?<\/table>/)?.[0];
+  expect(table?.match(/<td[^>]*data-cell="primary"[^>]*>.*?<\/td>/)?.[0]).not.toContain("적용 제외: 대상 없음");
+  expect(table).toMatch(/role="tooltip" hidden=""[^>]*>적용 제외: 대상 없음</);
+  expect(html).toContain(">적용 제외: 대상 없음</span>");
   expect(html).toContain(">/api<");
   expect(html).toContain(">upstream: api_pool<");
   expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>\+1<span[^>]*> 경로 더 보기<\/span>/);
   expect(html).not.toContain("/static");
+  expect(html).not.toContain("Upstream 없음");
 });
 
 it.each([0,2])("overview never claims unconfirmed settings are applied with %s changes", (pendingCount) => {
@@ -68,6 +73,40 @@ it.each([0,2])("overview never claims unconfirmed settings are applied with %s c
   const html = renderToStaticMarkup(<OperationsOverview vm={{...vm, servers}} />);
   expect(html).toContain("동작 중인 설정을 확인하지 못했습니다. 다시 적용하세요.");
   expect(html).not.toContain("모든 변경이 nginx에 반영되어 있습니다");
+});
+
+it("names an item that an apply left out in the pending list", () => {
+  if (!vm.servers.ok) throw new Error("fixture");
+  const servers = { ok: true as const, data: { ...vm.servers.data, pendingCount: 2, pendingItems: [
+    { key: "a", label: "new.example.test:80", status: "added" },
+    { key: "b", label: "out.example.test:80", status: "skipped" },
+  ] } };
+  const html = renderToStaticMarkup(<OperationsOverview vm={{ ...vm, servers }} />);
+  const card = html.slice(html.indexOf("미적용 변경 2건"), html.indexOf(">구성</h2>"));
+  expect(card.match(/<li\b/g)).toHaveLength(2);
+  expect(card.replace(/<[^>]*>/g, " ")).toMatch(/new\.example\.test:80\s+추가\s+out\.example\.test:80\s+적용에서 제외됨/);
+});
+
+it("tells on the label of a left-out item whether earlier settings still run, and why it was left out", () => {
+  if (!vm.servers.ok) throw new Error("fixture");
+  const servers = { ok: true as const, data: { ...vm.servers.data, pendingCount: 4, pendingItems: [
+    { key: "a", label: "out.example.test:80", status: "skipped", reason: "대상 없음", keepsPrevious: false },
+    { key: "b", label: "kept.example.test:80", status: "skipped", reason: "포트 충돌", keepsPrevious: true },
+    { key: "c", label: "bare.example.test:80", status: "skipped" },
+    { key: "d", label: "gone.example.test:80", status: "removed", reason: "포트 충돌", keepsPrevious: false },
+  ] } };
+  const html = renderToStaticMarkup(<OperationsOverview vm={{ ...vm, servers }} />);
+  const card = html.slice(html.indexOf("미적용 변경 4건"), html.indexOf(">구성</h2>"));
+  const [out, kept, bare, gone] = card.split("<li").slice(1);
+  expect(out).toContain("이 항목은 지금 동작하지 않습니다.<br/>대상 없음");
+  expect(kept).toContain("이전 설정을 유지합니다.<br/>포트 충돌");
+  expect(kept).not.toContain("지금 동작하지 않습니다");
+  expect(bare).toContain("이 항목은 지금 동작하지 않습니다.");
+  expect(bare).not.toContain("<br");
+  for (const row of [out, kept, bare]) expect(row).toContain(styles.excluded);
+  // The next apply deletes it: no word about an earlier refusal.
+  expect(gone).toContain("삭제");
+  expect(gone).not.toContain("tooltip");
 });
 
 it("keeps one page heading and reports only the supplied attention counts", () => {
@@ -142,6 +181,22 @@ it("frames all overview sections and keeps only records flush", () => {
   for (const href of ["/metrics", "/reverse-proxy", "/stream", "/certificates", "/audit", "/history", "/nodes"]) {
     expect(html).toContain(`href="${href}"`);
   }
+});
+
+it("says that TLS cannot be checked while the certificate states cannot be read", () => {
+  if (!vm.servers.ok) throw new Error("fixture");
+  const { data } = vm.servers;
+  const view = (certificatesUnknown: boolean) => {
+    const servers: OverviewVM["servers"] = { ok: true, data: { ...data, certificatesUnknown, rows: [{
+      id: "s1", serverName: "app.example.test", listen: 80, enabled: true, certificateId: "c1", pending: false,
+      health: { tone: "success", label: "활성", reason: null },
+      tls: { tone: "neutral", label: "확인 불가", problem: null, unknown: true },
+      targetLabel: "proxy_pass: http://app.test", targets: [],
+    }] } };
+    return renderToStaticMarkup(<OperationsOverview vm={{ ...vm, servers }} />);
+  };
+  expect(view(true)).toContain("인증서 상태를 읽지 못해 TLS를 확인할 수 없습니다.");
+  expect(view(false)).not.toContain("인증서 상태를 읽지 못해");
 });
 
 it("renders the server empty state in its centred inset", () => {

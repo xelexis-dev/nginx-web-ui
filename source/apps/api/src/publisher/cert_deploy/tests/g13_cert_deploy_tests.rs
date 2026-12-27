@@ -17,7 +17,19 @@ async fn w11_dns_drift_after_certificate_reload_is_report_only() {
     let internal=|_:&str,_:u16|vec!["127.0.0.1".parse().unwrap()];
     let _store=f.store.lock(Duration::from_secs(3)).await.unwrap();let _apply=f.state.runtime.apply_lock.lock().await;
     let mut operation=operation(&f.store);
-    let result=deploy_core(&f.state,&f.store,&mut operation,&f.cert,&f.digest,&actor(),&confirmation::Budget::new(),Some(&internal)).await.unwrap();
+    let result = deploy_core(
+        &f.state,
+        &f.store,
+        &mut operation,
+        &f.cert,
+        &f.digest,
+        &actor(),
+        &confirmation::Budget::new(),
+        Some(&internal),
+        None,
+    )
+    .await
+    .unwrap();
     let response=json!({"applyError":if result.ok{serde_json::Value::Null}else{json!(result.output)}});
     assert!(response["applyError"].is_null(),"{response}");
     let after=model::RenderedConfig{conf:files::managed_files(&f.state.config.nginx_conf_dir,files::ManagedKind::Conf).await.unwrap(),stream:files::managed_files(&f.state.config.nginx_stream_dir,files::ManagedKind::Stream).await.unwrap()};

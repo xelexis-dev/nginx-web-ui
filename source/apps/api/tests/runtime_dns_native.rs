@@ -185,7 +185,7 @@ fn native_adapter_matrix_fixtures_use_the_real_renderer() {
                             )
                         ) =>
                 {
-                    assert!(error.to_string().contains("add_header·expires"));
+                    assert!(error.to_string().contains("add_header와 expires"));
                     pair.push(Value::Null);
                     continue;
                 }

@@ -66,7 +66,7 @@ pub enum PasskeyError {
     ClientData,
     #[error("패스키 요청 종류가 일치하지 않습니다.")]
     ClientType,
-    #[error("패스키 확인 요청이 일치하지 않습니다. 다시 시도해 주세요.")]
+    #[error("패스키 확인 요청이 일치하지 않습니다. 다시 시도하세요.")]
     Challenge,
     #[error("패스키를 요청한 주소가 일치하지 않습니다.")]
     Origin,
@@ -80,7 +80,7 @@ pub enum PasskeyError {
     RpIdHash,
     #[error("인증기에서 사용자 동작을 확인하지 못했습니다.")]
     UserPresence,
-    #[error("인증기에서 본인 확인을 완료해 주세요.")]
+    #[error("인증기에서 본인 확인을 완료하세요.")]
     UserVerification,
     #[error("패스키 등록 정보가 없습니다.")]
     AttestedData,
@@ -91,7 +91,7 @@ pub enum PasskeyError {
     #[error("지원하지 않는 패스키 알고리즘입니다.")]
     UnsupportedAlgorithm,
     #[error(
-        "브라우저가 패스키 공개키를 제공하지 않았습니다. 다른 브라우저나 인증기를 사용해 주세요."
+        "브라우저가 패스키 공개키를 제공하지 않았습니다. 다른 브라우저나 인증기를 사용하세요."
     )]
     MissingPublicKey,
     #[error("패스키 공개키가 올바르지 않습니다.")]

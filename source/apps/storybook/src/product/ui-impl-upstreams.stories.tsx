@@ -1,12 +1,11 @@
-import { StoryPathContext } from "./adapters/next-navigation";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { PageHeader } from "@repo/ui";
-import { OperationsSectionNav } from "@/components/operations/operations-shell";
+import { PageHeader, SectionNav } from "@repo/ui";
 import { PROXY_TABS } from "@/app/(app)/nav-links";
 import { UpstreamList } from "@/components/upstreams/upstream-list";
 import { UpstreamDetail } from "@/components/upstreams/upstream-detail";
 import { UpstreamForm } from "@/components/upstreams/upstream-form";
 import { NodeErrorCard } from "@/components/node-error";
+import Link from "./adapters/next-link";
 import { ProductFrame } from "./frame";
 import { SERVER_DETAIL } from "./fixtures";
 import layout from "@/components/page-layout.module.css";
@@ -18,7 +17,7 @@ interface PreviewProps {
   offline: boolean;
 }
 const target = { kind: "node", id: "node-a", name: "서울 운영 노드" } as const;
-const upstream = SERVER_DETAIL.upstreams[0]!;
+const upstream = { ...SERVER_DETAIL.upstreams[0]!, version: "preview-version", resolveAtRuntime: false };
 function route({ mode, node }: PreviewProps) {
   const base = `${node ? "/nodes/node-a" : ""}/reverse-proxy/upstreams`;
   return mode === "list"
@@ -48,7 +47,7 @@ function UpstreamRoute({ mode, node, offline }: PreviewProps) {
           listHref={base}
           failure={{
             kind: "unreachable",
-            message: "노드에 연결할 수 없습니다.",
+            message: "노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요.",
           }}
         />
       </section>
@@ -59,9 +58,12 @@ function UpstreamRoute({ mode, node, offline }: PreviewProps) {
         data={{ items: SERVER_DETAIL.upstreams, canWrite: true }}
         basePath={base}
         navigation={
-          !node ? (
-            <StoryPathContext.Provider value={base}><OperationsSectionNav items={PROXY_TABS} label="프록시 구성" /></StoryPathContext.Provider>
-          ) : undefined
+          <SectionNav
+            items={node ? PROXY_TABS.map((tab) => ({ ...tab, href: `/nodes/${target.id}${tab.href}` })) : PROXY_TABS}
+            currentPath={base}
+            label="프록시 구성"
+            renderLink={(link) => <Link {...link} />}
+          />
         }
       />
     );
@@ -82,12 +84,11 @@ function UpstreamRoute({ mode, node, offline }: PreviewProps) {
     <section className={layout.page}>
       <PageHeader
         title={title}
-        info={
-          mode === "new" ? "새 upstream 그룹을 등록합니다." : undefined
-        }
+        description={mode === "edit" ? upstream.name : undefined}
       />
       <UpstreamForm
         target={node ? target : undefined}
+        nodeVersionFamily={node && mode === "edit" ? "2.0" : undefined}
         runtimeDns={{ available: true, reason: null }}
         defaultValues={mode === "edit" ? upstream : undefined}
         cancelHref={cancel}
@@ -116,7 +117,7 @@ const meta = {
       <ProductFrame
         path={route(context.args)}
         label="Upstream"
-        role={context.args.offline ? "viewer" : "editor"}
+        role="editor"
         storyId={context.id}
         viewport={undefined}
         available={!context.args.offline}

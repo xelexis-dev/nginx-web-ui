@@ -1,18 +1,24 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import type { WebhookFormat } from "@repo/presentation/webhook";
-import { readPageApi } from "@/lib/api-page";
+import { readPageWebhookEdit } from "@/lib/api-page";
 import type { WebhookDetail } from "../form-types";
 import { WebhookDetailActions } from "./detail-actions";
 
 import { WebhookDetailView } from "../webhook-detail";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/admin/notifications/webhooks/[id]", "Webhook", props);
+}
+
 export default async function WebhookDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const target = await readPageApi<WebhookDetail>(
+  const { target, editRevision } = await readPageWebhookEdit<WebhookDetail>(
     `/api/ui/v1/admin/notifications/webhooks/${encodeURIComponent(id)}`,
   );
   const { maskedUrl, headerNames } = target;
@@ -29,6 +35,7 @@ export default async function WebhookDetailPage({
       detailActions={
         <WebhookDetailActions
           id={target.id}
+          editRevision={editRevision}
           targetName={target.name}
           format={target.format as WebhookFormat}
           bodyTemplate={target.bodyTemplate}

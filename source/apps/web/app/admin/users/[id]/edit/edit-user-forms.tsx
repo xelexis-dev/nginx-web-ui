@@ -1,15 +1,10 @@
 "use client";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { Card, CardFoot, FormStack, formFieldsClassName } from "@repo/ui";
 import resourceStyles from "@/components/resource-layout.module.css";
-import { FormErrors } from "@/components/form-errors";
+import { FormErrors, formError } from "@/components/form-errors";
 import { useActionState, useRef, useState } from "react";
-import {
-  TextInput,
-  Button,
-  Select,
-  Field,
-  Banner,
-} from "@repo/ui";
+import { TextInput, Button, Select, Field, Banner } from "@repo/ui";
 import type { Role, BasicFormState as ActionState } from "@repo/contracts";
 import { useApiAction } from "@/lib/use-api-action";
 
@@ -44,19 +39,24 @@ export function EditUserForms({
     useApiAction<ActionState>({ id: "admin.users.resetPassword", args: [] }),
     INITIAL,
   );
-  const [mismatch, setMismatch] = useState<string | null>(null);
+  const [mismatch, setMismatch] = useState<Record<string, string> | null>(null);
+  const focusMismatch = useFormErrorFocus(mismatch, { failed: Boolean(mismatch) });
+  const focusError = useFormErrorFocus(passwordState);
+  const focusRoleError = useFormErrorFocus(roleState);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
+  // The API's older answer was about other values: after a stopped submit only the browser's error is drawn.
+  const passwordErrors = mismatch ?? passwordState.fieldErrors;
 
   return (
     <FormStack>
       {!hasPassword ? (
         <Banner
           tone="info"
-          title="OAuth 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다."
+          title="외부 로그인 전용 계정이라 비밀번호를 재설정할 수 없습니다."
         />
       ) : null}
-      <form action={roleAction} className={resourceStyles.form}>
+      <form action={roleAction} onSubmit={focusRoleError} className={resourceStyles.form}>
         <FormErrors errors={roleState.fieldErrors} />
         <FormStack>
           <Card
@@ -96,7 +96,7 @@ export function EditUserForms({
                   aria-label="역할"
                 />
               </Field>
-              {roleState.error ? (
+              {formError(roleState) ? (
                 <Banner
                   tone="error"
                   role="alert"
@@ -112,21 +112,22 @@ export function EditUserForms({
       {hasPassword ? (
         <form
           action={passwordAction}
+          noValidate
           className={resourceStyles.form}
           onSubmit={(event) => {
             if (passwordRef.current?.value !== confirmRef.current?.value) {
+              focusMismatch(event);
               event.preventDefault();
-              setMismatch("비밀번호가 일치하지 않습니다.");
+              setMismatch({ confirmPassword: "비밀번호가 일치하지 않습니다." });
               return;
             }
             setMismatch(null);
+            focusError(event);
           }}
         >
           <FormErrors
-            errors={{
-              ...passwordState.fieldErrors,
-              ...(mismatch ? { confirmPassword: mismatch } : {}),
-            }}
+            errors={passwordErrors}
+            targets={{ password: "edit-user-password", confirmPassword: "edit-user-password-confirm" }}
           />
           <FormStack>
             <Card
@@ -144,51 +145,44 @@ export function EditUserForms({
               }
               id="admin-user-edit-1"
               title={<>비밀번호 재설정</>}
-              description="비밀번호를 재설정하면 이 사용자의 API 토큰도 모두 폐기됩니다."
-              errorCount={
-                Object.values({
-                  ...passwordState.fieldErrors,
-                  ...(mismatch ? { confirmPassword: mismatch } : {}),
-                }).filter(Boolean).length
-              }
+              description="비밀번호를 재설정하면 이 사용자의 액세스 토큰도 모두 해지됩니다."
+              errorCount={Object.values(passwordErrors ?? {}).filter(Boolean).length}
             >
               <div className={formFieldsClassName({ columns: 2 })}>
                 <input type="hidden" name="id" value={id} />
 
-                <Field
-                  label="새 비밀번호"
-                  htmlFor="edit-user-password"
-                  hint="8자 이상, 영문·숫자 포함"
-                  error={passwordState.fieldErrors?.password}
-                >
-                  <TextInput
-                    ref={passwordRef}
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </Field>
-                <Field
-                  label="새 비밀번호 확인"
-                  htmlFor="edit-user-password-confirm"
-                  error={
-                    [mismatch, passwordState.fieldErrors?.confirmPassword]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                >
-                  <TextInput
-                    ref={confirmRef}
-                    name="confirmPassword"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </Field>
-                {passwordState.error ? (
+                <div className={formFieldsClassName({ columns: 1 })}>
+                  <Field
+                    label="새 비밀번호"
+                    htmlFor="edit-user-password"
+                    hint="8자 이상, 영문·숫자 포함"
+                    error={passwordErrors?.password}
+                  >
+                    <TextInput
+                      ref={passwordRef}
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </Field>
+                  <Field
+                    label="새 비밀번호 확인"
+                    htmlFor="edit-user-password-confirm"
+                    error={passwordErrors?.confirmPassword}
+                  >
+                    <TextInput
+                      ref={confirmRef}
+                      name="confirmPassword"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </Field>
+                </div>
+                {formError({ ...passwordState, fieldErrors: passwordErrors }) ? (
                   <Banner
                     tone="error"
                     role="alert"

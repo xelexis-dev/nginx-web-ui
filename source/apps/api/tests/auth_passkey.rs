@@ -246,6 +246,29 @@ async fn registration_requires_password_verified_mfa_and_has_a_stable_handle_and
         .status,
         400
     );
+    // Every blank is named at once, and none of them counts as a wrong password.
+    for _ in 0..nwui_api::auth::throttle::MAX_FAILURES {
+        for (body, errors) in [
+            (
+                "name=&currentPassword=",
+                json!({"name": "이름을 1~64자로 입력하세요.", "currentPassword": "현재 비밀번호를 입력하세요."}),
+            ),
+            (
+                "name=key&currentPassword=",
+                json!({"currentPassword": "현재 비밀번호를 입력하세요."}),
+            ),
+        ] {
+            let blank = command(
+                &app,
+                "account.passkeys.start",
+                &cookie("owner", 3, false),
+                body,
+            )
+            .await;
+            assert_eq!(blank.status, 400);
+            assert_eq!(blank.body["error"]["fieldErrors"], errors);
+        }
+    }
     db.client
         .execute("UPDATE users SET totp_enabled=true WHERE id='owner'", &[])
         .await
@@ -332,17 +355,20 @@ async fn rename_and_remove_are_scoped_reauthenticated_versioned_and_audited() {
             .status,
         404
     );
-    assert_eq!(
-        command(
+    for name in [String::new(), "x".repeat(65)] {
+        let refused = command(
             &app,
             "account.passkeys.rename",
             &c,
-            &form(&[("id", "one"), ("name", &"x".repeat(65))])
+            &form(&[("id", "one"), ("name", name.as_str())]),
         )
-        .await
-        .status,
-        409
-    );
+        .await;
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.body["error"]["fieldErrors"],
+            json!({"name": "이름을 1~64자로 입력하세요."})
+        );
+    }
     let renamed = command(&app, "account.passkeys.rename", &c, "id=one&name=Renamed").await;
     assert_eq!(renamed.status,200);
     assert_eq!(renamed.body["redirectTo"],"/account/passkeys/one?renamed=1");
@@ -359,6 +385,22 @@ async fn rename_and_remove_are_scoped_reauthenticated_versioned_and_audited() {
         .status,
         400
     );
+    for _ in 0..nwui_api::auth::throttle::MAX_FAILURES {
+        let blank = command(
+            &app,
+            "account.passkeys.remove",
+            &c,
+            "id=one&currentPassword=",
+        )
+        .await;
+        assert_eq!(
+            (blank.status.as_u16(), &blank.body["error"]["fieldErrors"]),
+            (
+                400,
+                &json!({"currentPassword": "현재 비밀번호를 입력하세요."})
+            )
+        );
+    }
     assert_eq!(
         command(
             &app,
@@ -465,6 +507,13 @@ async fn admin_removal_requires_admin_password_and_supports_one_or_all() {
         assert_eq!(count(&db,"target").await,2);
         assert_eq!(sv(&db,"target").await,3);
     }
+    // The dialog of the users page calls the field 「내 관리자 비밀번호」.
+    for (password, told) in [("", "내 관리자 비밀번호를 입력하세요."), ("wrong", "내 관리자 비밀번호가 올바르지 않습니다.")] {
+        let refused = command(&app,"admin.users.passkeys.remove",&cookie("admin",3,false),&format!("userId=target&id=one&currentPassword={password}")).await;
+        assert_eq!(refused.status,400);
+        assert_eq!(refused.body["error"]["fieldErrors"],json!({"currentPassword":told}));
+        assert_eq!(count(&db,"target").await,2);
+    }
     let reply = command(
         &app,
         "admin.users.passkeys.remove",
@@ -514,7 +563,8 @@ async fn starts_have_their_own_budget_and_failed_finishes_use_the_existing_ip_ce
             .login_throttle
             .is_ip_locked("203.0.113.42", principal::now_unix_ms())
     );
-    for _ in 0..nwui_api::auth::throttle::MAX_IP_FAILURES {
+    db.state.runtime.login_throttle.record_ip_failure("::ffff:203.0.113.42", principal::now_unix_ms());
+    for _ in 1..nwui_api::auth::throttle::MAX_IP_FAILURES {
         let reply = command(&app, "login.passkeyFinish", "", "credential=bad").await;
         assert_eq!(reply.body["redirectTo"], "/login?error=passkey");
         assert!(
@@ -540,7 +590,7 @@ async fn starts_have_their_own_budget_and_failed_finishes_use_the_existing_ip_ce
     command(&app, "login.passkeyFinish", "", "credential=bad").await;
     let log = std::fs::read_to_string(&db.auth_log).unwrap();
     assert!(log.lines().last().unwrap().ends_with("reason=ip_throttled"));
-    assert_eq!(log.lines().filter(|line| line.ends_with("reason=bad_credentials")).count(), nwui_api::auth::throttle::MAX_IP_FAILURES);
+    assert_eq!(log.lines().filter(|line| line.ends_with("reason=bad_credentials")).count(), nwui_api::auth::throttle::MAX_IP_FAILURES - 1);
     assert_eq!(audit_rows(&db.client, "auth:ip-locked").await.len(), 1);
 }
 
@@ -688,10 +738,13 @@ async fn chromium_es256_and_rs256_enroll_and_sign_in_without_password_or_second_
             .runtime
             .pending_logins
             .create(
-                "owner",
+                nwui_api::auth::login::PendingFactor {
+                    user_id: "owner".into(),
+                    session_version: 4,
+                    factor: "factor".into(),
+                    limit_key: "factor:owner:x".into(),
+                },
                 "email:owner@example.test",
-                4,
-                "factor".into(),
                 principal::now_unix_ms(),
             )
             .unwrap();
@@ -1655,6 +1708,10 @@ async fn admin_two_factor_reset_refusals_leave_factors_and_audits_unchanged() {
         let password=match case { "empty-password"=>"", "wrong-password"=>"wrong", _=>PASSWORD };
         let reply=command(&app(&db),"admin.users.resetTwoFactor",&cookie("admin",3,case!="unverified"),&form(&[("id",id),("currentPassword",password)])).await;
         assert_eq!(reply.status,status,"{case}: {}",reply.body); assert!(reply.cookies.is_empty());
+        if case=="self" { assert_eq!(reply.body["error"]["message"],"본인 계정의 2단계 인증은 계정 화면에서 관리하세요."); }
+        // The field of this dialog is called 「내 관리자 비밀번호」.
+        let told=match case { "empty-password"=>json!({"currentPassword":"내 관리자 비밀번호를 입력하세요."}), "wrong-password"=>json!({"currentPassword":"내 관리자 비밀번호가 올바르지 않습니다."}), _=>Value::Null };
+        assert_eq!(reply.body["error"]["fieldErrors"],told,"{case}");
         assert_eq!(disable_state(&db).await,before,"{case}");
         assert!(audit_rows(&db.client,"user:2fa-reset").await.is_empty()); assert!(audit_rows(&db.client,"user:passkey-remove").await.is_empty());
     }
@@ -1781,7 +1838,7 @@ async fn admin_two_factor_reset_blocks_pending_login_finalisation() {
     use nwui_api::auth::pending_login::{self, Pending};
     let db=test_db().await; two_factor_owner(&db).await; reset_admin(&db).await;
     let secret:Option<String>=db.client.query_one("SELECT totp_secret FROM users WHERE id='owner'",&[]).await.unwrap().get(0);
-    let pending=Pending {user_id:"owner".into(),throttle_key:"owner@example.test".into(),session_version:3,factor:pending_login::factor_digest(secret.as_deref()),expires_ms:principal::now_unix_ms()+300_000,attempts:0,finished:true};
+    let pending=Pending {user_id:"owner".into(),throttle_key:"owner@example.test".into(),limit_key:"factor:owner:x".into(),session_version:3,factor:pending_login::factor_digest(secret.as_deref()),expires_ms:principal::now_unix_ms()+300_000,attempts:0,finished:true};
     let mut client=db.state.db.get().await.unwrap(); let tx=client.transaction().await.unwrap();
     tx.query_one("SELECT id FROM users WHERE id='owner' FOR UPDATE",&[]).await.unwrap();
     let pid=tx.query_one("SELECT pg_backend_pid()",&[]).await.unwrap().get(0);
@@ -1896,4 +1953,28 @@ async fn backup_passkey_assertion_is_bound_to_the_admin_session_and_command() {
     assert_eq!(post(issue, &browser, finish).await.unwrap().status(), 403);
     let proved: Value = serde_json::from_slice(&axum::body::to_bytes(proved.into_body(), 1<<20).await.unwrap()).unwrap();
     assert_eq!(post(rotate, &browser, json!({"proofId":proved["id"]})).await.unwrap().status(), 202);
+}
+
+#[tokio::test]
+#[ignore = "real PostgreSQL"]
+async fn a_passkey_signs_in_while_app_codes_are_closed() {
+    let db = test_db().await;
+    let hash = password::hash_password(PASSWORD).unwrap();
+    user(&db, "owner", "editor", Some(&hash)).await;
+    let f = vector("es256");
+    assert_eq!(enroll(&db, &f, "owner").await.status, 200);
+    let secret = db.state.secrets.seal(&nwui_api::auth::totp::generate_secret()).unwrap();
+    db.client.execute("UPDATE users SET totp_enabled=true,totp_secret=$1 WHERE id='owner'", &[&secret]).await.unwrap();
+    let key = auth_support::wrong_app_codes(&db, "owner", nwui_api::auth::throttle::MAX_FAILURES - 1).await;
+    // A failed passkey is not a wrong app code.
+    let mut bad = f["assertion"].clone();
+    let mut signature = bytes(&bad["response"]["signature"]);
+    signature[0] ^= 1;
+    bad["response"]["signature"] = json!(URL_SAFE_NO_PAD.encode(signature));
+    assert!(!signed_in(&finish(&db, &f, &f["assertionChallenge"], &bad, "bad-signature").await));
+    assert!(!auth_support::app_codes_closed(&db, &key));
+    auth_support::wrong_app_codes(&db, "owner", 1).await;
+    assert!(auth_support::app_codes_closed(&db, &key));
+    assert!(signed_in(&finish(&db, &f, &f["assertionChallenge"], &f["assertion"], "while-closed").await));
+    assert!(auth_support::app_codes_closed(&db, &key), "signing in opens nothing");
 }

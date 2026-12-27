@@ -32,8 +32,10 @@ export default function GlobalError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
+  const title = "화면을 불러오지 못했습니다";
   return (
     <html lang="ko">
+      <head><title>{`${title} · nginx-web-ui`}</title></head>
       <body>
         <style>{CSS}</style>
         <div className="wrap">
@@ -41,7 +43,7 @@ export default function GlobalError({
             <div className="protocol">HTTP/1.1</div>
             <p className="status">500 Internal Server Error</p>
             <div className="rule" />
-            <h1 className="title">화면을 불러오지 못했습니다</h1>
+            <h1 className="title">{title}</h1>
             <p className="desc">
               계속 같은 화면이 뜨면 아래 오류 ID로 서버 로그를 확인하세요.
             </p>
@@ -56,7 +58,7 @@ export default function GlobalError({
                 다시 시도
               </button>
               <a className="action" href="/">
-                처음으로
+                개요로 가기
               </a>
             </div>
           </div>
@@ -70,7 +72,7 @@ export default function GlobalError({
    그대로 옮겨 적었다 — 토큰이 바뀌면 여기도 함께 고칠 것. */
 const CSS = `${FALLBACK_THEME_CSS}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg-canvas); color: var(--text-1); font-family: var(--font); font-size: var(--fs-md); line-height: var(--lh-md); }
+body { margin: 0; background: var(--bg-canvas); color: var(--text-1); font-family: var(--font); font-size: var(--fs-md); line-height: var(--lh-md); word-break: keep-all; overflow-wrap: break-word; }
 .wrap { display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: var(--sp-6) var(--page-x); }
 .card { display: grid; gap: var(--sp-4); width: 100%; max-width: var(--size-content); padding-top: var(--pad-section-top); border-top: var(--bw) solid var(--line-strong); }
 .protocol { font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-medium); color: var(--text-3); }

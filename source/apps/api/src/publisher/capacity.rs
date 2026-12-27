@@ -11,6 +11,11 @@ pub(super) fn stage_error(error:anyhow::Error)->anyhow::Error {
 }
 pub(super) fn is_full(error:&anyhow::Error)->bool {error.downcast_ref::<StepError>().is_some_and(|error|error.code=="publisher_storage_full")}
 pub(super) fn result()->super::protocol::OpResult {super::protocol::OpResult::Failed{code:"publisher_storage_full".into(),output:OUTPUT.into()}}
+/// The same refusal for an apply or a rollback, once it is certain that this operation wrote no live file.
+pub(super) fn not_started(uncertain:bool)->super::protocol::OpResult {
+    use crate::control::model::{ApplyResult,NotStarted};
+    super::protocol::OpResult::Ok{apply:Some(ApplyResult{ok:false,output:OUTPUT.into(),rolled_back_to:None,not_started:Some(NotStarted::Refused)}),skipped:Vec::new(),uncertain,phase:"done".into()}
+}
 pub(super) fn step(error:anyhow::Error)->StepError {
     if is_full(&error){StepError{code:"publisher_storage_full",message:OUTPUT,detail:None}}else{super::store::step_error("publish_failed",error)}
 }
@@ -91,6 +96,7 @@ pub(super) fn needed(store:&PublisherStore,id:&str,files:&BTreeMap<String,Vec<u8
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::model::NotStarted;
     use super::super::{dispatcher::Dispatcher,journal::{Admission,Phase},protocol::{Actor,Op,OpResult,Request},store::{Origin,FileDigest,PayloadManifest}};
     use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
     fn request(op:Op)->Request {Request{v:1,id:uuid::Uuid::new_v4().to_string(),op,deadline_ms:280000,actor:Actor{via: None,user_id:None,label:None,ip:None}}}
@@ -125,12 +131,13 @@ mod tests {
                 let budget=StageBudget::new(&config,&operation,&previous,!uncertain);
                 match writer.stage_with_budget(&staged,Origin::Publisher,None,BTreeMap::new(),live,&budget){Err(error)if is_full(&error)=>super::result(),Err(error)=>panic!("{error:#}"),Ok(_)=>OpResult::Ok{apply:None,skipped:Vec::new(),uncertain:false,phase:"done".into()}}
             }).await;
-            assert!(matches!(result,OpResult::Failed{ref code,ref output}if code=="publisher_storage_full"&&output==OUTPUT));
+            // Nothing was written, so it is an apply that never started. It still tells an uncertain earlier state.
+            assert!(matches!(&result,OpResult::Ok{apply:Some(apply),uncertain:told,..}if !apply.ok&&apply.output==OUTPUT&&apply.not_started==Some(NotStarted::Refused)&&*told==uncertain),"uncertain before: {uncertain}");
             assert!(!store.root.join("payloads").join(new).exists());assert_eq!(std::fs::read(store.root.join("manifest.json")).unwrap(),pointers);
             assert_eq!(store.payload(&old).unwrap().manifest_sha256,protected);
             assert_eq!(super::super::files::capture_payload_files(&dispatcher.config).await.unwrap(),store.payload(&old).unwrap().files);
             assert_eq!(std::fs::read(dispatcher.config.nginx_conf_dir.join(".nwui-apply-uncertain")).ok(),marker);
-            let closed=Operation::load(&store,&operation_id).unwrap();assert_eq!(closed.phase,Phase::Done);assert_eq!(closed.result.unwrap()["code"],"publisher_storage_full");
+            let closed=Operation::load(&store,&operation_id).unwrap();assert_eq!(closed.phase,Phase::Done);assert_eq!(closed.result.unwrap()["apply"]["notStarted"],"refused");
         }
     }
     #[tokio::test]

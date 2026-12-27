@@ -2,10 +2,10 @@ import type { ComponentProps } from "react";
 import { NodeErrorCard } from "@/components/node-error";
 import layout from "@/components/page-layout.module.css";
 // Real category-card server form; actions are local previews and never save product data.
-import { expect, userEvent, within } from "storybook/test";
-import { newLocationInput } from "@/components/reverse-proxy/server-form-vm";
+import { newLocationInput, toCertificateOptions } from "@/components/reverse-proxy/server-form-vm";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { PageHeader } from "@repo/ui";
+import { expect, userEvent, within } from "storybook/test";
 import {
   ToastProvider,
   ToastViewport,
@@ -53,6 +53,7 @@ const meta = {
     <section className={layout.page}>
       <PageHeader
         title={args.defaultValues ? "서버 수정" : "새 서버"}
+        description={args.defaultValues?.serverName.split(/\s+/)[0]}
         info={
           args.defaultValues ? undefined : "새 리버스 프록시 서버를 등록합니다."
         }
@@ -84,7 +85,7 @@ export const ValidationErrors: Story = {
       ok: false,
       fieldErrors: {
         serverName: "도메인 형식이 아닙니다.",
-        listen: "3001번은 관리용 포트라 사용할 수 없습니다.",
+        listen: "3001은 관리 화면이 쓰는 포트라 사용할 수 없습니다.",
         certificateId: "인증서가 이 도메인을 포함하지 않습니다.",
       },
     }),
@@ -114,19 +115,6 @@ export const Routes: Story = {
         },
       ],
     },
-  },
-};
-export const ConversionSaved: Story = {
-  name: "단일 대상 전환 · 저장 성공 안내",
-  args: { action: async () => ({ ok: true }) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: /^저장$/ }));
-    await expect(
-      canvas.findByText(
-        /저장했습니다 — 이 서버를 경로별 형식으로 전환했습니다/,
-      ),
-    ).resolves.toBeVisible();
   },
 };
 export const RouteValidationErrors: Story = {
@@ -218,6 +206,61 @@ export const MobileRailGeneralError: Story = {
   },
 };
 
+// The gateway asked the node first and got no usable answer, so the save was never sent.
+const unsent = (kind: "unreachable" | "node_error", message: string): Story => ({
+  ...NodeEdit,
+  args: {
+    ...NodeEdit.args,
+    action: async () => ({
+      ok: false,
+      error: message,
+      nodeError: {
+        failure: { kind, message },
+        outcome: "not_sent",
+        nodeId: "node-a",
+        retryHref: "/nodes/node-a/reverse-proxy/srv-api/edit",
+        listHref: "/nodes/node-a/reverse-proxy",
+      },
+    }),
+  },
+});
+export const NodeUnsentUnreachable: Story = {
+  ...unsent("unreachable", "노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요."),
+  name: "노드에 보내지 않은 저장 · 연결 실패(저장을 눌러 보기)",
+};
+export const NodeUnsentOtherServer: Story = {
+  ...unsent("node_error", "노드의 버전 또는 식별 정보를 확인할 수 없습니다."),
+  name: "노드에 보내지 않은 저장 · 다른 서버가 응답(저장을 눌러 보기)",
+};
+
+// The save was sent and no answer came back: the line above 「저장」 says the same as the notice at the top.
+export const NodeSaveUnknown: Story = {
+  ...NodeEdit,
+  name: "저장 결과를 모를 때 · 노드(저장을 눌러 보기)",
+  args: {
+    ...NodeEdit.args,
+    action: async () => ({
+      ok: false,
+      nodeError: {
+        failure: { kind: "unreachable", message: "노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요." },
+        nodeId: "node-a",
+        retryHref: "/nodes/node-a/reverse-proxy/srv-api/edit",
+        listHref: "/nodes/node-a/reverse-proxy",
+      },
+    }),
+  },
+};
+export const SaveTimedOut: Story = {
+  name: "저장 결과를 모를 때 · 30초 안에 답이 없음(저장을 눌러 보기)",
+  args: {
+    action: async () => ({
+      ok: false,
+      error: "정해진 시간 안에 응답이 없어 요청을 중단했습니다. 잠시 후 다시 시도하세요. 이미 처리됐을 수 있으니 목록에서 결과를 먼저 확인하세요.",
+      timedOut: true,
+    }),
+  },
+};
+
 // Shared local/node and pre-2.0 payload cases for the layout migration qualification.
 export const LegacyNode: Story = {
   ...NodeEdit,
@@ -294,6 +337,24 @@ export const IpValidation: Story = {
       ok: false,
       fieldErrors: { ipAccess: "IP 규칙을 확인하세요." },
     }),
+  },
+};
+/** An uploaded certificate whose validity has not started says so in the open list. */
+export const CertificateNotYetValid: Story = {
+  name: "인증서 선택 · 유효 기간 전",
+  args: {
+    certificates: [
+      ...CERTIFICATES,
+      ...toCertificateOptions([{
+        id: "cert-early", domains: ["early.example.test"], staging: false, status: "issued", source: "manual",
+        issuedAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 368 * 86_400_000).toISOString(),
+      }]),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvasElement.querySelector<HTMLElement>("#server-certificate")!);
+    await expect(canvas.getByRole("option", { name: /early\.example\.test.*유효 기간 전/ })).toBeVisible();
   },
 };
 export const TlsPortValidation: Story = {

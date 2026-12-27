@@ -54,6 +54,15 @@ pub(super) async fn read(tx:&deadpool_postgres::Transaction<'_>,id:&str,secrets:
     tokio::task::spawn_blocking(move||leaf_key(value)).await.map_err(|_|Error::Worker)?
 }
 
+/// What `read` returns for an issued certificate, from a real key pair and without a database.
+#[cfg(test)]
+pub(super) fn self_signed(id:&str) -> Validated {
+    let secrets=SecretBox::from_key([11;32]);
+    let pair=rcgen::generate_simple_self_signed(vec!["example.test".into()]).unwrap();
+    let sealed=secrets.seal(&pair.signing_key.serialize_pem()).unwrap();
+    leaf_key(open(id,pair.cert.pem(),sealed,&secrets,None).unwrap()).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

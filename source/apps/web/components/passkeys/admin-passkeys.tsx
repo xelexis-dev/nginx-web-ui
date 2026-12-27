@@ -29,17 +29,19 @@ export function AdminPasskeys({
         </StatusBadge>
       }
       actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!data.canRemove || !data.passkeys.length}
-          onClick={() => setRemoving("all")}
-        >
-          전체 삭제
-        </Button>
+        data.passkeys.length ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!data.canRemove}
+            onClick={() => setRemoving("all")}
+          >
+            전체 삭제
+          </Button>
+        ) : undefined
       }
     >
-      {!data.canRemove ? (
+      {!data.canRemove && data.passkeys.length ? (
         <div className={styles.notice}>
           <Banner
             tone="info"

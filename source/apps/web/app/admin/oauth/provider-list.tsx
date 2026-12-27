@@ -23,9 +23,12 @@ import styles from "./oauth.module.css";
 
 export function ProviderListView({
   providers,
+  refusal,
   toggleForm,
 }: {
   providers: ProviderView[];
+  /** Why a row was not switched, above the list. */
+  refusal?: ReactNode;
   toggleForm: (p: ProviderView) => ReactNode;
 }) {
   return (
@@ -48,6 +51,7 @@ export function ProviderListView({
         }
       />
 
+      {refusal}
       <Surface flush>
         <Table label="OAuth 공급자" density="comfortable" narrow="stacked">
           <thead>
@@ -76,13 +80,14 @@ export function ProviderListView({
             ) : null}
             {providers.map((p) => (
               <Tr key={p.id}>
-                <Td cell="primary">
+                <Td cell="primary" wrap>
                   <Link href={`/admin/oauth/${p.id}`}>{p.name}</Link>
                   <div className={styles.rowNote}>{p.id}</div>
                 </Td>
                 <Td
                   cell="meta"
                   label="로그인 서버 주소"
+                  wrap
                   className={styles.mono}
                 >
                   {p.issuer}

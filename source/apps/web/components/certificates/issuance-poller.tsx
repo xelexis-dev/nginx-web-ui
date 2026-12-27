@@ -16,9 +16,18 @@ import { startVisibleInterval } from "@/lib/visible-interval";
  * `/api/v1/certificates`(평범한 DB 읽기)라 괜찮다. `/api/v1/status` 는 `nginx -t`
  * 로 자식 프로세스를 띄우고 그 라우트가 「게이트웨이가 타이머로 폴링하지 않는
  * 것」을 명시적 전제로 달아 뒀다 — **거기에 이 컴포넌트를 붙이지 마라.**
+ *
+ * `slowAfter`(ms)가 지나면 30초 간격으로 늦춘다. 대개 몇 초면 끝나지만 몇 시간 이어질 수도
+ * 있는 단계에 쓴다.
  */
-export function IssuancePoller() {
+export function IssuancePoller({ delay = 2_000, slowAfter }: { delay?: number; slowAfter?: number } = {}) {
   const router = useRouter();
-  useEffect(() => startVisibleInterval(() => router.refresh(), 2000), [router]);
+  useEffect(() => {
+    const start = (ms: number) => startVisibleInterval(() => router.refresh(), ms);
+    let stop = start(delay);
+    const timer = slowAfter === undefined ? undefined
+      : setTimeout(() => { stop(); stop = start(30_000); }, slowAfter);
+    return () => { clearTimeout(timer); stop(); };
+  }, [router, delay, slowAfter]);
   return null;
 }

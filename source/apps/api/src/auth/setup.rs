@@ -27,7 +27,7 @@ pub enum SetupOutcome {
     Invalid(BTreeMap<String, String>),
 }
 
-pub const ALREADY_INITIALIZED: &str = "이미 관리자 계정이 존재합니다. 로그인해 주세요.";
+pub const ALREADY_INITIALIZED: &str = "이미 관리자 계정이 있습니다. 로그인하세요.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeedOutcome {
@@ -50,10 +50,15 @@ pub(crate) async fn seed_admin_with(pool: &deadpool_postgres::Pool, passwords: &
     let (Some(email), Some(password)) = (email.filter(|e| !e.is_empty()), password.filter(|p| !p.is_empty())) else {
         return Ok(SeedOutcome::Skipped);
     };
-    let email = crate::crypto::js_trim(email).to_lowercase();
-    if email.is_empty() {
+    let normalized = crate::crypto::js_trim(email).to_lowercase();
+    if normalized.is_empty() {
         return Ok(SeedOutcome::Skipped);
     }
+    if let Some(message) = email_length_error(email, &normalized) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "validation_failed", message)
+            .with_field("email", message));
+    }
+    let email = normalized;
     // bcrypt before the lock (and without a connection); the decisive check is under the lock.
     let password_hash = passwords.hash(password.to_owned()).await.map_err(|_| ApiError::internal())?;
     let mut client = pool.get().await.map_err(|_| db_unavailable())?;
@@ -96,6 +101,17 @@ async fn is_first_run_with_pool(pool: &deadpool_postgres::Pool) -> Result<bool, 
     Ok(row.get(0))
 }
 
+fn email_length_error(raw: &str, normalized: &str) -> Option<&'static str> {
+    let limit = super::login::MAX_EMAIL_BYTES;
+    (raw.len() > limit || normalized.len() > limit).then_some("이메일이 너무 깁니다.")
+}
+
+pub(crate) fn email_error(raw: &str, normalized: &str) -> Option<&'static str> {
+    email_length_error(raw, normalized).or_else(|| {
+        (!is_valid_email(normalized)).then_some("올바른 이메일 형식을 입력하세요.")
+    })
+}
+
 /// `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` with the ECMAScript `\s` set.
 pub fn is_valid_email(email: &str) -> bool {
     if email.chars().any(crate::crypto::is_ecmascript_whitespace) {
@@ -125,8 +141,8 @@ pub async fn create_first_admin(state: &AppState, input: SetupInput<'_>, ctx: &R
     }
     let email = crate::crypto::js_trim(input.email).to_lowercase();
     let mut errors = BTreeMap::new();
-    if !is_valid_email(&email) {
-        errors.insert("email".to_owned(), "올바른 이메일 형식을 입력하세요.".to_owned());
+    if let Some(message) = email_error(input.email, &email) {
+        errors.insert("email".to_owned(), message.to_owned());
     }
     if let Some(message) = super::password::validate_password(input.password) {
         errors.insert("password".to_owned(), message);
@@ -183,6 +199,17 @@ pub async fn create_first_admin(state: &AppState, input: SetupInput<'_>, ctx: &R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_email_limit_counts_utf8_bytes_before_and_after_normalization() {
+        let email = format!("{}@b.c", "é".repeat(158));
+        assert_eq!(email.len(), 320);
+        assert_eq!(email_error(&email, &email), None);
+        assert_eq!(email_error(&format!(" {email}"), &email), Some("이메일이 너무 깁니다."));
+        let email = format!("{}@b.c", "İ".repeat(106));
+        assert!(email.len() < super::super::login::MAX_EMAIL_BYTES);
+        assert_eq!(email_error(&email, &email.to_lowercase()), Some("이메일이 너무 깁니다."));
+    }
 
     #[test]
     fn email_shape_matches_the_ts_pattern() {

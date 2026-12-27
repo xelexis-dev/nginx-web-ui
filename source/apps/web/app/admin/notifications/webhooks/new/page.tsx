@@ -7,6 +7,8 @@ import { WebhookForm } from "../webhook-form";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "새 Webhook" };
+
 // 생성은 모달이 아니라 별도 페이지다(프로젝트 규칙). 수정은 /[id]/edit.
 export default async function NewWebhookPage() {
   await readPageApi("/api/ui/v1/admin/notifications/webhooks");

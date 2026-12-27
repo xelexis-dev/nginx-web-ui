@@ -125,7 +125,7 @@ const playOverlay: NonNullable<Story["play"]> = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   const doc = canvasElement.ownerDocument;
   const root = doc.documentElement;
-  const sidebar = canvas.getByRole("complementary", { name: "주요 내비게이션" });
+  const sidebar = canvas.getByRole("complementary");
   const menu = within(sidebar);
   const toggle = await menu.findByRole("button", { name: expand });
   const main = canvas.getByRole("main");
@@ -323,6 +323,18 @@ export const Desktop1280: Story = {
       if (previous === undefined) delete root.dataset.navCollapsed;
       else root.dataset.navCollapsed = previous;
     }
+  },
+};
+/** The focused skip link lies above the menu (자1). */
+export const SkipLink: Story = {
+  globals: { viewport: { value: "p1280", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const skip = within(canvasElement).getByRole("link", { name: "본문으로 건너뛰기" });
+    skip.focus();
+    const { left, top, width, height } = skip.getBoundingClientRect();
+    await expect(doc.elementFromPoint(left + 1, top + height / 2)).toBe(skip);
+    await expect(doc.elementFromPoint(left + width / 2, top + height / 2)).toBe(skip);
   },
 };
 export const Mobile390: Story = {

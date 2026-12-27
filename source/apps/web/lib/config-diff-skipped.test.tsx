@@ -67,3 +67,10 @@ it("원격 응답의 skipped 상태와 이유를 그대로 나른다", () => {
     reason: "대상 서버가 없습니다",
   });
 });
+
+it("rejects a non-string change key before matching it to a row", () => {
+  const input = diff({
+    streams: [{ key: 42 as unknown as string, label: "5432/TCP", status: "skipped", changes: [] }],
+  });
+  expect(() => readConfigDiff(input)).toThrow("streams[0].key: 문자열이 아닙니다.");
+});

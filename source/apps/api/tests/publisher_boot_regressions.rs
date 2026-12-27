@@ -74,7 +74,7 @@ exit 0
         boot::prepare_payload(&self.db.state.config,&self.db.state.secrets,boot::PgSource::Pool(&self.db.state.db),&self.store,nwui_api::publisher::boot::BootMode::Conversion).await
     }
     async fn publish(&self,payload:&boot::StagedPayload)->Result<boot::PublishReport,nwui_api::upgrade::StepError> {
-        boot::publish_live(&self.db.state.config,&self.store,&payload.id).await
+        boot::publish_live(&self.db.state.config,&self.store,payload).await
     }
     async fn initial(&self) { let payload=self.prepare().await.unwrap(); self.publish(&payload).await.unwrap(); }
     fn failure(&self,mode:&str) { std::fs::write(self.root.join("failure"),mode).unwrap(); }

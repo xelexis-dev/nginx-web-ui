@@ -3,6 +3,8 @@ import { readPageApi } from "@/lib/api-page";
 import { passkeyListView, type PasskeyList } from "@/lib/passkey-api";
 import { AccountPasskeys } from "@/components/passkeys/passkey-list";
 
+export const metadata = { title: "패스키" };
+
 export default async function PasskeysPage({
   searchParams,
 }: {

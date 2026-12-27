@@ -67,7 +67,7 @@ export function RecipientDetailView({
                           <StatusBadge
                             tone={"neutral"}
                             size="sm"
-
+                            dot={false}
                             key={event}
                           >
                             {eventLabel(event)}
@@ -96,7 +96,7 @@ export function RecipientDetailView({
                       ) : null}
                     </>
                   ) : (
-                    "아직 보낸 적 없음"
+                    "—"
                   )}
                 </>
               ),
@@ -107,7 +107,7 @@ export function RecipientDetailView({
                 <>
                   {recipient.lastSuccessAt
                     ? <Time value={recipient.lastSuccessAt} />
-                    : "없음"}
+                    : "—"}
                 </>
               ),
             },

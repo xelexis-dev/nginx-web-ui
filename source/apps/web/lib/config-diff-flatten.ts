@@ -131,11 +131,14 @@ export function flattenChanges(
           : field === "upstreamId" && typeof parent?.upstreamName === "string"
             ? parent.upstreamName
             : (lookups[String(value)] ?? `ID ${String(value).slice(0, 8)}`);
+      const before = format(a, parentA);
+      const after = format(b, parentB);
+      const sameName = a !== b && before !== null && before === after;
       rows.push({
         key,
         path,
-        before: format(a, parentA),
-        after: format(b, parentB),
+        before: sameName ? `${before} (${String(a).slice(0, 8)})` : before,
+        after: sameName ? `${after} (${String(b).slice(0, 8)})` : after,
         beforeTitle: a == null ? undefined : String(a),
         afterTitle: b == null ? undefined : String(b),
         changed: !equal(a, b),
@@ -313,7 +316,7 @@ export function flattenChanges(
       return;
     }
     const format =
-      field === "http2" ? (v: unknown) => v === true ? "켜기" : "끄기" :
+      field === "http2" ? (v: unknown) => v === true ? "켜짐" : "꺼짐" :
       field === "enabled" && path.length === 1 && group !== "upstreams"
         ? (v: unknown) => (v == null ? null : v ? "활성" : "비활성")
         : field === "protocol"

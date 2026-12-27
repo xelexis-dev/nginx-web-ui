@@ -11,12 +11,13 @@ import {
   StatusBadge,
   Banner,
 } from "@repo/ui";
+import { RoleBadge } from "@/components/role-badge";
 import styles from "./connected-gateways.module.css";
 
 /**
  * 이 노드를 원격 제어할 수 있는 게이트웨이 목록.
  *
- * 해지된 것도 함께 보인다 — "누가 붙어 있나" 만큼 "누가 붙어 있었나" 도 보안
+ * 연결을 끊은 것도 함께 보인다 — "누가 붙어 있나" 만큼 "누가 붙어 있었나" 도 보안
  * 기록이다(사용자 관리에서 비활성 계정을 감추지 않는 것과 같은 관용).
  */
 export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
@@ -25,7 +26,7 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
   return (
     <Surface
       title="연결된 게이트웨이"
-      description="연결을 끊으면 게이트웨이에서 이 서버를 다시 등록해야 합니다."
+      description="연결을 끊으면 게이트웨이에서 이 서버를 다시 연결해야 합니다."
       flush
     >
       {rows.some((row) => row.legacyOrphaned === true && !row.revokedAt) ? (
@@ -63,7 +64,7 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
             >
               <Td cell="primary">{row.name}</Td>
               <Td cell="meta" label="권한">
-                {row.role}
+                <RoleBadge role={row.role} />
               </Td>
               <Td cell="meta" label="연결된 때">
                 <Time value={row.createdAt} column={created} />
@@ -80,8 +81,8 @@ export function ConnectedGateways({ rows }: { rows: GatewayView[] }) {
                 <div className={styles.status}>
                   <span>
                     {row.revokedAt
-                      ? <>해지됨 (<Time value={row.revokedAt} />)</>
-                      : "연결됨"}
+                      ? <><StatusBadge tone="neutral" size="sm">연결 끊김</StatusBadge> (<Time value={row.revokedAt} />)</>
+                      : <StatusBadge tone="success" size="sm">연결됨</StatusBadge>}
                   </span>
                   {row.legacyOrphaned === true ? (
                     <StatusBadge tone={row.revokedAt ? "neutral" : "warning"}>

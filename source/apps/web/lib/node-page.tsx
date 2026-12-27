@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Action, Role, NodeView, RuntimeDnsStatus, RemoteNodeViewSuccess } from "@repo/contracts";
 export type { NodeView } from "@repo/contracts";
@@ -33,6 +34,11 @@ export interface LoadNodePageAllArgs<K extends string, T> extends PageContext {
 }
 
 async function read(context: PageContext): Promise<ApiNodeView> {
+  const [rawPath = ""] = context.retryHref.split(/[?#]/, 1);
+  // URL resolves dot segments before the node view sees them.
+  if (rawPath.split(/[\\/]/).some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))) {
+    notFound();
+  }
   const url = new URL(context.retryHref, "https://ui.invalid");
   const prefix = `/nodes/${context.nodeId}`;
   if (url.origin !== "https://ui.invalid" || !(url.pathname === prefix || url.pathname.startsWith(prefix + "/"))) {

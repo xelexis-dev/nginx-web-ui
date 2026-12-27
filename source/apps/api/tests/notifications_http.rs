@@ -120,6 +120,74 @@ async fn viewer_feed_is_safe_bounded_and_seen_is_session_scoped() {
 
 #[tokio::test]
 #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+async fn feed_drops_only_the_link_of_a_deleted_certificate() {
+    let db = test_db().await;
+    let app = app(&db);
+    insert_user(
+        &db.client,
+        UserRow {
+            role: "viewer",
+            ..Default::default()
+        },
+        None,
+    )
+    .await;
+    db.client.batch_execute("INSERT INTO certificates(id,domains,status) VALUES('living','[\"docs.example.com\"]','issued'),('deleted','[\"shop.example.com\"]','issued');
+        INSERT INTO notifications(id,type,severity,title,body,link) VALUES
+        ('n1','cert.issued','success','living','docs.example.com','/certificates/living'),
+        ('n2','cert.issued','success','deleted','shop.example.com','/certificates/deleted'),
+        ('n3','backup.failed','error','other','other page','/admin/backups'),
+        ('n4','cert.issued','success','none',NULL,NULL),
+        ('n5','cert.issued','success','list','the list itself','/certificates')").await.unwrap();
+    let feed = || async {
+        let (status, body) = send(
+            &app,
+            request("GET", "/api/ui/v1/notifications")
+                .header("cookie", cookie())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, 200);
+        body
+    };
+    let item = |body: &Value, id: &str| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is missing"))
+            .clone()
+    };
+    let before = feed().await;
+    assert_eq!(item(&before, "n2")["link"], "/certificates/deleted");
+    db.client
+        .execute("DELETE FROM certificates WHERE id='deleted'", &[])
+        .await
+        .unwrap();
+    let after = feed().await;
+    assert_eq!(after["items"].as_array().unwrap().len(), 5);
+    assert_eq!(after["unreadCount"], before["unreadCount"]);
+    let deleted = item(&after, "n2");
+    assert_eq!(deleted["link"], Value::Null);
+    assert_eq!(deleted["title"], "deleted");
+    assert_eq!(deleted["body"], "shop.example.com");
+    for id in ["n1", "n3", "n4", "n5"] {
+        assert_eq!(item(&after, id), item(&before, id), "{id}");
+    }
+    // Only the answer changes: the stored notice keeps the address.
+    let stored: Option<String> = db
+        .client
+        .query_one("SELECT link FROM notifications WHERE id='n2'", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stored.as_deref(), Some("/certificates/deleted"));
+}
+
+#[tokio::test]
+#[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
 async fn gateway_bearer_cannot_read_or_mark_browser_notifications() {
     let db = test_db().await;
     let app = app(&db);

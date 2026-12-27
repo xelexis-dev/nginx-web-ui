@@ -18,7 +18,7 @@ import {
   Surface,
 } from "@repo/ui";
 import { HeaderActions } from "@/components/operations/header-actions";
-import { NAV_CATEGORIES, ADMIN_CATEGORIES } from "@/app/(app)/nav-links";
+import { NAV_CATEGORIES } from "@/app/(app)/nav-links";
 import { nodeNavCategories } from "@/app/(node)/nodes/[id]/node-nav";
 import shellStyles from "@/components/operations/operations-shell.module.css";
 import pageLayout from "@/components/page-layout.module.css";
@@ -89,10 +89,29 @@ export const Admin: Story = { args: { role: "admin" } };
 export const Mobile: Story = {
   globals: { viewport: { value: "p390", isRotated: false } },
 };
-/** 미적용 0건: 요약에 색 점이 없다. */
+/** 미적용 0건: 「모두 적용됨」만 남고 「적용」은 없다. */
 export const NothingPending: Story = {
   name: "미적용 없음",
   args: { pendingCount: 0 },
+  play: async ({ canvasElement }) => {
+    const header = within(canvasElement.querySelector("header")!);
+    await expect(header.getByRole("status")).toHaveTextContent("모두 적용됨");
+    await expect(header.queryByRole("button", { name: "적용" })).toBeNull();
+  },
+};
+/** 390에서는 점만 보이고, 낱말은 화면 낭독기에 남는다. 화면 이름이 잘리지 않는다. */
+export const NothingPendingMobile: Story = {
+  name: "미적용 없음 · 390",
+  args: { ...NothingPending.args, label: "리버스 프록시", unreadCount: 1 },
+  globals: Mobile.globals,
+  play: async ({ canvasElement }) => {
+    const header = within(canvasElement.querySelector("header")!);
+    const state = header.getByRole("status");
+    await expect(state).toHaveTextContent("모두 적용됨");
+    await expect(state.getBoundingClientRect().width).toBeLessThan(20);
+    const name = header.getByText("리버스 프록시");
+    await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+  },
 };
 /** 320px과 긴 페이지 이름: 요약은 둘째 줄, 이름은 말줄임, 가로 스크롤 없음. */
 export const Narrow320: Story = {
@@ -142,13 +161,27 @@ export const LongNotifications: Story = {
     await expect(bell).toHaveTextContent("2");
     await expect(bell.querySelector("[data-tag]")).toBeNull();
     await userEvent.click(bell);
-    const menu = canvas.getByRole("menu");
+    const panel = canvas.getByRole("dialog", { name: "알림" });
     await waitFor(() =>
-      expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth),
+      expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth),
     );
-    for (const item of within(menu).getAllByRole("menuitem")) {
+    for (const item of within(panel).getAllByRole("listitem")) {
       expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
     }
+  },
+};
+/** Tab으로 창을 벗어나면 창이 닫힌다. */
+export const NotificationsLeave: Story = {
+  name: "알림 · Tab으로 벗어나기",
+  args: LongNotifications.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "알림 2건" }));
+    const panel = canvas.getByRole("dialog", { name: "알림" });
+    await userEvent.tab();
+    await expect(within(panel).getByRole("link")).toHaveFocus();
+    await userEvent.tab();
+    await expect(canvas.queryByRole("dialog", { name: "알림" })).toBeNull();
   },
 };
 export const LongNotificationsMobile: Story = {
@@ -199,6 +232,17 @@ export const NodeLong: Story = {
 export const Unavailable: Story = { args: { available: false } };
 export const BaselineUnknown: Story = {
   args: { pendingCount: 0, pendingHasBaseline: false },
+  play: async ({ canvasElement }) => {
+    const header = within(canvasElement.querySelector("header")!);
+    await expect(header.getByRole("button", { name: "적용" })).toBeVisible();
+  },
+};
+export const BaselineUnknownChanges: Story = {
+  args: { path: "/certificates", label: "인증서", pendingCount: 12, pendingHasBaseline: false },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("적용 상태 확인 필요 · 미적용 변경 12건")).toBeVisible();
+  },
 };
 export const DefaultDark: Story = { globals: { theme: "dark" } };
 export const NodeOfflineDark: Story = {
@@ -340,7 +384,7 @@ function ShellHarness({
       }
     : { available: false };
   const node = state.target.kind === "node" ? state.target : null;
-  const admin = state.path.startsWith("/admin");
+  const admin = state.path === "/admin" || state.path.startsWith("/admin/");
   return (
     <ToastProvider>
       <StoryPathContext.Provider value={state.path}>
@@ -350,7 +394,7 @@ function ShellHarness({
           target={state.target}
           data={admin ? undefined : data}
           notifications={false}
-          crumbs={
+          crumbs={admin ? undefined : (
             <nav aria-label="경로">
               <ol>
                 <li>구성</li>
@@ -360,7 +404,7 @@ function ShellHarness({
                 <li aria-current="page">{state.primary ? "수정" : "개요"}</li>
               </ol>
             </nav>
-          }
+          )}
           contentHeader={
             node ? (
               <>
@@ -370,26 +414,18 @@ function ShellHarness({
                 />
                 <div className={shellStyles.shellColumn}>
                   <SectionNav
-                    groups={nodeNavCategories(node.id)}
+                    groups={nodeNavCategories(node.id, state.role)}
                     currentPath={state.path}
                     label="노드 메뉴"
                   />
                 </div>
               </>
-            ) : admin ? (
-              <div className={shellStyles.shellColumn}>
-                <SectionNav
-                  groups={ADMIN_CATEGORIES}
-                  currentPath={state.path}
-                  label="관리자 설정"
-                />
-              </div>
             ) : undefined
           }
         >
           <div className={pageLayout.page}>
             <PageHeader
-              title={state.primary ? "서버 수정" : "개요"}
+              title={admin ? "SMTP 설정" : state.primary ? "서버 수정" : "개요"}
               actions={
                 state.primary ? (
                   <Button disabled={state.disabled}>저장</Button>
@@ -428,7 +464,7 @@ export const ShellNode: Story = {
     />
   ),
 };
-export const ShellAdminTabs: Story = {
+export const ShellAdminConsole: Story = {
   render: () => (
     <ShellHarness initial={{ path: "/admin/settings/smtp", role: "admin" }} />
   ),

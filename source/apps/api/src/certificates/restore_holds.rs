@@ -9,6 +9,20 @@ use uuid::Uuid;
 const ACTIVE_STATES: &str = "('queued','active','cleanup')";
 const TXT_LIMIT: usize = 100;
 
+/// Open holds of the selected `certificates` row for every reader of the gateway's own page, in the order of `list`.
+/// No hold id, name or TXT name: those stay with the administrator's list.
+pub(super) const VIEW_COLUMN: &str = ", (SELECT COALESCE(jsonb_agg(jsonb_build_object('kind',h.kind,'mode',j.mode,'step',h.step)
+    ORDER BY h.display_name,h.kind,h.id),'[]')
+    FROM certificate_restore_holds h LEFT JOIN certificate_jobs j ON j.id=h.job_id
+    WHERE h.certificate_id=certificates.id AND h.released_at IS NULL) AS restore_holds";
+
+/// What is held for the selected `certificates` row, read the way its detail page reads the same holds: a first issue,
+/// a renewal, or only the cleanup of an issued one. NULL when nothing is held. For the gateway's own list and
+/// the certificates its servers can use.
+pub(crate) const HELD: &str = "(SELECT CASE WHEN certificates.status<>'issued' THEN 'first'
+        WHEN bool_and(h.step='cleanup') THEN 'cleanup' ELSE 'renew' END
+    FROM certificate_restore_holds h WHERE h.certificate_id=certificates.id AND h.released_at IS NULL HAVING count(*)>0)";
+
 fn bounded_name(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).take(253).collect()
 }
@@ -26,12 +40,14 @@ fn txt_names(order: Option<&Value>, cloudflare: &Value) -> Value {
 
 pub(crate) async fn capture(tx: &Transaction<'_>, secrets: &SecretBox) -> anyhow::Result<u64> {
     let mut inserted = 0;
+    // The job of an uploaded certificate only hands the restored file to nginx, so it stays due.
     let jobs = tx.query(&format!("SELECT j.id,j.certificate_id,j.kind,j.state,j.payload_enc,j.cf_records,
         COALESCE(j.certificate_name,c.alias,c.domains->>0,(
             SELECT a.after->>'alias' FROM audit_logs a WHERE c.id IS NULL AND a.target=j.certificate_id
               AND a.action IN ('cert:create','cert:update') ORDER BY a.created_at DESC,a.id DESC LIMIT 1
         )),c.dns_order
-        FROM certificate_jobs j LEFT JOIN certificates c ON c.id=j.certificate_id WHERE j.state IN {ACTIVE_STATES}"), &[]).await?;
+        FROM certificate_jobs j LEFT JOIN certificates c ON c.id=j.certificate_id
+        WHERE j.state IN {ACTIVE_STATES} AND c.source IS DISTINCT FROM 'manual'"), &[]).await?;
     for row in jobs {
         let job: String = row.get(0);
         let certificate: String = row.get(1);
@@ -46,7 +62,9 @@ pub(crate) async fn capture(tx: &Transaction<'_>, secrets: &SecretBox) -> anyhow
             VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO NOTHING",
             &[&Uuid::new_v4(),&certificate,&job,&name,&row.get::<_, &str>(2),&row.get::<_, &str>(3),&names]).await?;
     }
-    let orders = tx.query("SELECT c.id,COALESCE(c.alias,c.domains->>0,c.id),c.status::text,c.dns_order
+    // A renewal stays `issued` while the CA checks the TXT, so its submitted order names the step.
+    let orders = tx.query("SELECT c.id,COALESCE(c.alias,c.domains->>0,c.id),
+            CASE WHEN c.status='issued' AND c.dns_order->>'submittedAt' IS NOT NULL THEN 'verifying' ELSE c.status::text END,c.dns_order
         FROM certificates c WHERE c.dns_order IS NOT NULL AND c.dns_provider IS NULL
           AND NOT EXISTS(SELECT 1 FROM certificate_restore_holds h WHERE h.certificate_id=c.id AND h.job_id IS NULL AND h.released_at IS NULL)", &[]).await?;
     for row in orders {

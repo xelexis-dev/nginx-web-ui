@@ -81,14 +81,22 @@ impl Operation {
         Ok(operation)
     }
 
+    /// Proves that this operation wrote no live file. A `Done` after a write keeps `next` or `restore_target`;
+    /// `advance` drops `next` only from the two phases before the first write.
+    pub(super) fn never_live(&self)->bool {
+        matches!(self.phase,Phase::Intent|Phase::Done)&&self.next.is_none()&&self.restore_target.is_none()&&!self.commit_unknown
+    }
+
     /// Only a no-live-write refusal may release its own record when the filesystem is full.
     pub(super) fn remove_unwritten(&self,store:&PublisherStore)->Result<()> {
         let stored=Self::load(store,&self.id)?;
-        ensure!(matches!(stored.phase,Phase::Intent|Phase::Done)&&stored.next.is_none()&&stored.restore_target.is_none()&&!stored.commit_unknown,"Refusing to remove a publisher record with live-write history");
+        ensure!(stored.never_live(),"Refusing to remove a publisher record with live-write history");
         let path=path(store,&self.id)?;std::fs::remove_file(&path)?;
         std::fs::File::open(path.parent().unwrap())?.sync_all()?;Ok(())
     }
     pub fn save(&self, store: &PublisherStore) -> Result<()> {
+        #[cfg(test)]
+        if store.records_full.load(std::sync::atomic::Ordering::Acquire) {return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());}
         crate::db_upgrade::files::atomic_json(&path(store,&self.id)?, self)?;
         Ok(())
     }
@@ -99,7 +107,7 @@ impl Operation {
             (Intent,Done)|(PayloadStaged,Done)|(Intent,PayloadStaged)|(PayloadStaged,LiveWriting)|(LiveWriting,Validated)|(Validated,P)|(P,C)
             |(C,DbCommitted)|(C,CommitUnknown)|(DbCommitted,Done)|(CommitUnknown,Done)
             |(RestoreIntent,RestoreWriting)|(RestoreWriting,RestoreValidated)|(RestoreValidated,R1)|(R1,R2)|(R2,Restored)|(Restored,Done)
-            |(RestoreValidated,Superseded{..})|(R1,Superseded{..})|(R2,Superseded{..})|(CommitUnknown,Superseded{..}));
+            |(RestoreWriting,Superseded{..})|(RestoreValidated,Superseded{..})|(R1,Superseded{..})|(R2,Superseded{..})|(CommitUnknown,Superseded{..}));
         ensure!(valid, "Invalid publisher phase transition");
         if phase==PayloadStaged { uuid(self.next.as_deref().ok_or_else(||anyhow::anyhow!("Missing next payload"))?)?; }
         if phase==LiveWriting { uuid(self.previous.as_deref().ok_or_else(||anyhow::anyhow!("Missing previous payload"))?)?; }
@@ -164,6 +172,22 @@ impl Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_writing_can_be_superseded_but_not_done() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = PublisherStore::at(temp.path().into());
+        let id = uuid::Uuid::new_v4().to_string();
+        let Admission::New(mut operation) = Operation::admit(&store, &id, &"a".repeat(64)).unwrap() else { panic!() };
+        operation.begin_restore(&store, &uuid::Uuid::new_v4().to_string(), "interrupted restore").unwrap();
+        operation.restart_restore_write(&store).unwrap();
+
+        assert!(operation.advance(&store, Phase::Done).is_err());
+        assert_eq!(Operation::load(&store, &id).unwrap().phase, Phase::RestoreWriting);
+        let superseded = Phase::Superseded { by: uuid::Uuid::new_v4() };
+        operation.advance(&store, superseded).unwrap();
+        assert_eq!(Operation::load(&store, &id).unwrap().phase, superseded);
+    }
 
     #[test]
     fn previous_uncertainty_survives_reopen_and_old_records_default_to_uncertain() {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useOptimistic, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Role } from "@repo/contracts";
@@ -21,7 +21,10 @@ import {
   type NavCategory,
 } from "@/app/(app)/nav-links";
 import { nodeNavCategories } from "@/app/(node)/nodes/[id]/node-nav";
+import { inAdminPanel } from "@/lib/record-list";
 import { APP_SEMVER, FULL_SHA, SHA_LABEL } from "@/lib/version";
+import { subscribeToNavigationStart } from "@/lib/navigation-progress";
+import { useResultNoticeLifetime } from "@/lib/result-notice";
 import type { OperationsShellData } from "@/lib/operations-shell-data";
 import { PendingBanner } from "@/components/pending-changes-badge";
 import { ApplyDialog } from "@/components/apply-dialog";
@@ -29,6 +32,7 @@ import { ProfileMenu } from "@/components/profile-menu";
 import { HeaderActions } from "./header-actions";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ToastViewport } from "@/components/notifications/toast-provider";
+import { ShellRole } from "./shell-role";
 import styles from "./operations-shell.module.css";
 
 export interface OperationsShellProps {
@@ -65,6 +69,12 @@ export function OperationsShell({
   children,
 }: OperationsShellProps) {
   const pathname = usePathname();
+  useResultNoticeLifetime(pathname);
+  const [navigationBusy, setNavigationBusy] = useOptimistic(false);
+  useEffect(
+    () => subscribeToNavigationStart(() => setNavigationBusy(true)),
+    [setNavigationBusy],
+  );
   const available = Boolean(data?.available);
   const canApply = Boolean(
     data?.available && data.canApply && role !== "viewer",
@@ -81,21 +91,22 @@ export function OperationsShell({
   const [reviewFor, setReviewFor] = useState<string | null>(null);
   // The identity comparison also prevents a stale review rendering before this effect runs.
   useEffect(() => setReviewFor(null), [reviewKey]);
+  // Another role sees a refused admin address in the ordinary menu.
+  const admin = role === "admin" && inAdminPanel(pathname);
   const visible = NAV_CATEGORIES.map((group) => ({
     ...group,
     items: group.items.filter((item) => !item.adminOnly || role === "admin"),
   })).filter((group) => group.items.length);
-  const nav: AppShellNavGroup[] = visible.map((group) => ({
+  const nav: AppShellNavGroup[] = (admin ? ADMIN_CATEGORIES : visible).map((group) => ({
     ...group,
     items: group.items.map((item) => ({
       ...item,
-      match: item.href === "/" ? "exact" : "prefix",
+      match: item.href === "/" || item.href === "/admin" ? "exact" : "prefix",
     })),
   }));
-  const admin = pathname === "/admin" || pathname.startsWith("/admin/");
   const pageGroups: NavCategory[] =
     target.kind === "node"
-      ? nodeNavCategories(target.id)
+      ? nodeNavCategories(target.id, role)
       : admin
         ? ADMIN_CATEGORIES
         : visible;
@@ -104,7 +115,7 @@ export function OperationsShell({
     pageGroups
       .flatMap((group) => group.items)
       .find((item) => item.href === current)?.label ??
-    (admin ? "관리자" : "개요");
+    (admin ? "대시보드" : "개요");
   const label = targetLabel(target);
   const targetKey = target.kind === "node" ? `node:${target.id}` : "local";
   const [dismissed, setDismissed] = useState<Record<string, true>>({});
@@ -132,13 +143,15 @@ export function OperationsShell({
     target.kind === "node"
       ? ["운영", "노드", label, currentLabel]
       : admin
-        ? ["설정", "관리자", currentLabel]
+        ? ["관리자 패널", currentLabel]
         : [group, currentLabel].filter(Boolean);
   return (
-    <>
+    <ShellRole.Provider value={role}>
       <AppShell
         nav={nav}
+        navLead={admin ? { href: "/", label: "관리자 패널 나가기", icon: "arrowLeft" } : undefined}
         currentPath={pathname}
+        navigationBusy={navigationBusy}
         renderLink={(link) => <Link {...link} />}
         contentHeader={contentHeader}
         version={APP_SEMVER}
@@ -151,6 +164,7 @@ export function OperationsShell({
               <div className={styles.shellColumn}>
                 <PendingBanner
                   count={data.pendingCount}
+                  hasBaseline={data.pendingHasBaseline}
                   onReview={() => setReviewFor(reviewKey)}
                   onDismiss={() => {
                     setDismissed((previous) => ({
@@ -184,7 +198,7 @@ export function OperationsShell({
                         index === fallback.length - 1 ? "page" : undefined
                       }
                     >
-                      {item}
+                      {admin && index === 0 ? <Link href="/admin">{item}</Link> : item}
                     </li>
                   ))}
                 </ol>
@@ -206,6 +220,7 @@ export function OperationsShell({
               <ProfileMenu
                 email={email}
                 role={role}
+                adminConsole={admin}
                 version={APP_SEMVER}
                 sha={SHA_LABEL}
                 fullSha={FULL_SHA}
@@ -230,9 +245,10 @@ export function OperationsShell({
           pendingCount={data.pendingCount}
           pendingHasBaseline={data.pendingHasBaseline}
           pendingDiff={data.pendingDiff}
+          names={data.pendingNames}
           applyAction={data.applyAction}
         />
       ) : null}
-    </>
+    </ShellRole.Provider>
   );
 }

@@ -26,6 +26,8 @@ export interface ApplyBarResult {
   output?: string;
   /** Browser API transport or request failure, before nginx reports a result. */
   error?: string;
+  /** The operation ended before its first live write. `refused` still reads like any other failure. */
+  notStarted?: "timeout" | "refused";
   /**
    * `nginx -t` 실패를 **포함한** §9 실패 한 덩어리. `NodeErrorCard` 에 그대로
    * 펼친다. 로컬 액션은 절대 채우지 않는다.
@@ -57,6 +59,8 @@ export interface ApplyBarProps {
 
 export type ApplyReviewProps = Omit<ApplyBarProps, "review"> & ReviewContext;
 
+const NOT_APPLIED = "설정을 적용하지 않았습니다";
+
 /** Banner form of a result. The product shows results as a toast (`applyResultToast`); Storybook templates still render this. */
 export function ApplyResult({ result }: { result: ApplyBarResult | null }) {
   if (!result) return null;
@@ -65,7 +69,7 @@ export function ApplyResult({ result }: { result: ApplyBarResult | null }) {
   // 못함)를 갈라 그린다 — 아래 로컬 배너로 보내면 「서버가 죽었다」가
   // 「변경 사항은 롤백됨」이라고 말하게 되는데, 그건 게이트웨이가 **하지도
   // 관측하지도 않은** 롤백을 단언하는 것이다.
-  if (result.nodeError) return <NodeErrorCard {...result.nodeError} />;
+  if (result.nodeError) return <NodeErrorCard {...result.nodeError} command="apply" />;
 
   return (
     <Banner
@@ -74,8 +78,10 @@ export function ApplyResult({ result }: { result: ApplyBarResult | null }) {
         <>
           {result.ok
             ? "nginx -t 통과, reload 완료"
-            : (result.error ??
-              "적용 실패 — nginx -t 실패 (변경 사항은 롤백됨)")}
+            : result.notStarted
+              ? NOT_APPLIED
+              : (result.error ??
+                "적용 실패 — nginx -t 실패 (변경 사항은 롤백됨)")}
         </>
       }
       role="status"
@@ -88,9 +94,16 @@ export function ApplyResult({ result }: { result: ApplyBarResult | null }) {
 const PARTIAL_APPLY =
   /(새 변경을 적용하지 못한 설정|적용에서 제외한 설정) \d+개/;
 
-export function applyResultToast(result: ApplyBarResult): ToastInput {
+export function applyResultToast(result: ApplyBarResult, admin = true): ToastInput {
+  // Nothing was tested or rolled back, whether the time ran out or the apply was refused.
+  // The body keeps the line breaks of this text; the output pane is for what nginx printed.
+  if (result.notStarted || result.nodeError?.outcome === "not_started")
+    return {
+      key: "apply-result", severity: "error", persistent: true, title: NOT_APPLIED,
+      body: result.nodeError?.failure.message ?? result.output,
+    };
   const node = result.nodeError
-    ? (nodeErrorPresentation(result.nodeError) ?? {
+    ? (nodeErrorPresentation({ ...result.nodeError, command: "apply" }, admin) ?? {
         title: result.nodeError.failure.message,
       })
     : null;

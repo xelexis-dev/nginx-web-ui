@@ -7,15 +7,18 @@ import {
   linkClassName,
 } from "@repo/ui";
 import Link from "next/link";
-import { readPageView } from "@/lib/api-page";
+import { RefusedView } from "@/components/refused-view";
+import { readRefusableView } from "@/lib/api-page";
 import { SERVER_TEMPLATES } from "../../server-templates";
 
 export const runtime = "nodejs";
 
+export const metadata = { title: "새 서버" };
+
 /** Gateway 「새 서버」: start from a template or from the blank form. */
 export default async function ChooseNewServerPage() {
   // Same view and permission check as the form it leads to.
-  await readPageView("/reverse-proxy/new");
+  if (!(await readRefusableView("/reverse-proxy/new"))) return <RefusedView />;
   return (
     <section className={layout.page}>
       <PageHeader

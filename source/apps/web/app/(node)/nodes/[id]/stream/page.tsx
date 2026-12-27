@@ -1,8 +1,9 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import { PageHeader } from "@repo/ui";
 import layout from "@/components/page-layout.module.css";
 import { can } from "@/lib/permissions";
 import { readConfigDiff, type ConfigDiff } from "@/lib/config-diff";
-import { StreamList, type StreamRowVM } from "@/components/streams/stream-list";
+import { StreamList, toStreamRows, type StreamRowVM } from "@/components/streams/stream-list";
 import { loadNodePageAll } from "@/lib/node-page";
 
 // 로컬과 같은 목록 본문을 사용한다. 설정 적용은 노드 공통 헤더가 담당한다.
@@ -28,6 +29,10 @@ interface NodePendingResponse {
   diff: ConfigDiff;
 }
 
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/stream", "Stream", props);
+}
+
 export default async function NodeStreamsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const basePath = `/nodes/${id}/stream`;
@@ -48,21 +53,12 @@ export default async function NodeStreamsPage({ params }: { params: Promise<{ id
     toViewModel: (raw) => {
       const { streams } = raw.streams as NodeStreamsResponse;
       const pending = raw.pending as NodePendingResponse;
+      const pendingDiff = readConfigDiff(pending.diff);
       return {
-        items: streams.map(
-          (s): StreamRowVM => ({
-            id: s.id,
-            listen: s.listen,
-            protocol: s.protocol,
-            proxyPass: s.proxyPass,
-            enabled: s.enabled,
-          }),
-        ),
+        items: toStreamRows(streams, pendingDiff),
         // **노드가 준 값이다.** 게이트웨이의 `getPendingStatus()` 를 부르지 마라.
         pendingCount: pending.count,
-        // 리버스 프록시 목록의 같은 자리와 **같은 함수**로 읽는다 — `.length`
-        // 만으로는 안 닫힌다(문자열도 통과한다). `readConfigDiff` 문서 참고.
-        pendingDiff: readConfigDiff(pending.diff),
+        pendingDiff,
       };
     },
   });

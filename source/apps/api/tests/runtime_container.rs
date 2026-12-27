@@ -242,10 +242,47 @@ fn unsafe_nginx_admission_defers_before_executing_or_guarding() {
     let main=temp.path().join("nginx.conf");std::fs::write(&main,"events {}\n").unwrap();
     let output=Command::new(env!("CARGO_BIN_EXE_nwui-api")).arg("guard").env_clear()
         .env("PATH",format!("{}:/usr/bin:/bin",temp.path().display()))
-        .env("DATABASE_URL","postgres://unused@127.0.0.1:1/unused").env("AUTH_SECRET","fixture-only")
+        .env("DATABASE_URL","postgres://unused@127.0.0.1:1/unused").env("AUTH_SECRET","k".repeat(64))
         .env("NGINX_BIN",&bin).env("NGINX_CONF",&main).env("NGINX_CONF_D",&conf)
         .env("NGINX_STREAM_D",temp.path().join("stream")).env("NGINX_GUARD_QUARANTINE",temp.path().join("quarantine")).output().unwrap();
     assert_eq!(output.status.code(),Some(75),"{output:?}");
     assert_eq!(String::from_utf8(output.stderr).unwrap(),"[nginx-guard] nginx start deferred: trusted_input_unsafe\n");
     assert!(!ran.exists());assert_eq!(std::fs::read_to_string(managed).unwrap(),"must stay unchanged");
+}
+
+/// Settings under `[DEFAULT]` would change every other jail on the host, such as sshd.
+#[test]
+fn fail2ban_sample_sets_ban_options_only_inside_its_own_jails() {
+    let sample = include_str!("../../../docker/fail2ban/jail.d/nginx-web-ui.conf");
+    let mut sections: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
+    for line in sample.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            sections.push((name, Vec::new()));
+        } else {
+            let (key, value) = line.split_once('=').expect(line);
+            let section = sections.last_mut().expect("setting outside a section");
+            section.1.push((key.trim(), value.trim()));
+        }
+    }
+    let names: Vec<_> = sections.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["nginx-web-ui-auth", "nginx-botsearch"]);
+    for (name, settings) in &sections {
+        for expected in [
+            ("ignoreip", "127.0.0.1/8 ::1"),
+            ("banaction", "iptables-multiport"),
+            ("chain", "DOCKER-USER"),
+        ] {
+            let found: Vec<_> = settings
+                .iter()
+                .filter(|(key, _)| *key == expected.0)
+                .collect();
+            assert_eq!(found, [&expected], "[{name}]");
+        }
+    }
 }

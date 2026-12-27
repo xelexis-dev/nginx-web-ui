@@ -8,26 +8,30 @@ import { adminPasskeyRemovedMessage } from "@/components/passkeys/admin-passkey-
 import { AdminPasskeys } from "@/components/passkeys/admin-passkeys";
 import { passkeyListView } from "@/lib/passkey-api";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Banner, FormStack, Button, PageHeader, Select } from "@repo/ui";
-import { ApiForm } from "@/components/api-form";
+import { FormStack, PageHeader, Select } from "@repo/ui";
+import { ApiForm, ApiFormButton, ApiFormGroup, ApiFormIconButton } from "@/components/api-form";
 import { UserForm } from "@/app/admin/users/user-form";
 import { EditUserForms } from "@/app/admin/users/[id]/edit/edit-user-forms";
 import { UserList } from "@/app/admin/users/user-list";
 import { UserDetailView } from "@/app/admin/users/user-detail";
 import { UserDetailActions } from "@/app/admin/users/[id]/detail-actions";
 import { PendingListView } from "@/app/admin/pending/pending-list";
+import pendingStyles from "@/app/admin/pending/pending.module.css";
+import oauthStyles from "@/app/admin/oauth/oauth.module.css";
 import { ProviderForm } from "@/app/admin/oauth/provider-form";
 import { ProviderListView } from "@/app/admin/oauth/provider-list";
+import { ProviderToggle, ProviderToggles, ToggleRefusal } from "@/app/admin/oauth/provider-toggle";
 import {
   ProviderDetailView,
   ProviderDetailActions,
 } from "@/app/admin/oauth/provider-detail";
 import { BaseUrlForm } from "@/app/admin/settings/general/base-url-form";
 import { MetricsForm } from "@/app/admin/settings/general/metrics-form";
+import { RetentionForm } from "@/app/admin/settings/general/retention-form";
 import { SmtpForm } from "@/app/admin/settings/smtp/smtp-form";
 import { SecurityForm } from "@/app/admin/security/security-form";
 import { ConnectedGateways } from "@/app/admin/security/connected-gateways";
-import { SecretsHealthView } from "@/app/admin/secrets/secrets-health";
+import { type SecretRow, SecretsHealthView } from "@/app/admin/secrets/secrets-health";
 import { MailRecipientForm } from "@/app/admin/notifications/mail/recipient-form";
 import { RecipientListView } from "@/app/admin/notifications/mail/recipient-list";
 import { RecipientDetailView } from "@/app/admin/notifications/mail/recipient-detail";
@@ -45,7 +49,12 @@ import type { RevokeTokenState } from "@/app/(app)/account/tokens/form-types";
 import { TokenDetail } from "@/app/(app)/account/tokens/token-detail";
 import type { TokenScope } from "@repo/contracts";
 import layout from "@/components/page-layout.module.css";
+import { RETENTION } from "./fixtures";
 import { ProductFrame, productViewports } from "./frame";
+import { userName, userTarget } from "@/lib/user-name";
+import { announceResult, clearResult, type ResultNotice } from "@/lib/result-notice";
+import { StoryPathContext } from "./adapters/next-navigation";
+import { webFont } from "../web-font";
 
 const CANARY = "WP3H_STORED_SECRET_MUST_NOT_RENDER";
 const user = {
@@ -80,7 +89,7 @@ const recipient = {
   label: "운영팀",
   address: "operators@example.test",
   enabled: true,
-  events: ["certificate.failed"],
+  events: ["cert.failed"],
   lastAttemptAt: null,
   lastSuccessAt: null,
   lastError: null,
@@ -90,7 +99,7 @@ const webhook = {
   name: "운영 알림",
   enabled: true,
   format: "generic" as const,
-  events: ["certificate.failed"],
+  events: ["cert.failed"],
   lastAttemptAt: null,
   lastSuccessAt: null,
   lastStatus: null,
@@ -102,6 +111,7 @@ const webhook = {
   url: CANARY,
   headers: CANARY,
 };
+const webhookEditRevision = "hook-1:1764486840000000";
 const smtp = {
   enabled: true,
   host: "smtp.example.test",
@@ -149,6 +159,7 @@ const scenes = {
   "user-2fa-off": ["/admin/users/user-1", "사용자"],
   "user-2fa-self": ["/admin/users/user-1", "사용자"],
   "user-2fa-oidc": ["/admin/users/user-1", "사용자"],
+  "user-2fa-oidc-nothing": ["/admin/users/user-1", "사용자"],
   "user-2fa-zero": ["/admin/users/user-1", "사용자"],
   "user-new": ["/admin/users/new", "새 사용자"],
   "user-edit": ["/admin/users/user-1/edit", "사용자 수정"],
@@ -165,8 +176,8 @@ const scenes = {
   smtp: ["/admin/settings/smtp", "SMTP 설정"],
   security: ["/admin/security", "보안"],
   secrets: ["/admin/secrets", "저장된 비밀값"],
-  "mail-new": ["/admin/notifications/mail/new", "새 수신처"],
-  "mail-edit": ["/admin/notifications/mail/mail-1/edit", "수신처 수정"],
+  "mail-new": ["/admin/notifications/mail/new", "새 메일 수신처"],
+  "mail-edit": ["/admin/notifications/mail/mail-1/edit", "메일 수신처 수정"],
   "mail-list": ["/admin/notifications/mail", "메일"],
   "mail-detail": ["/admin/notifications/mail/mail-1", "운영팀"],
   "webhook-new": ["/admin/notifications/webhooks/new", "새 Webhook"],
@@ -182,48 +193,11 @@ const scenes = {
   "user-token-detail": ["/account/tokens/token-1", "운영 도구"],
 } as const;
 type Kind = keyof typeof scenes;
-const explanations: Partial<Record<Kind, React.ReactNode>> = {
-  "user-new": <>이메일, 비밀번호, 역할을 지정해 새 계정을 생성합니다.</>,
-  "oauth-new": (
-    <>
-      공급자 쪽에서 애플리케이션을 먼저 만들고, 거기서 받은 클라이언트 ID 와
-      비밀키를 넣으세요. 저장하면 등록해야 할 콜백 주소를 알려 드립니다.
-    </>
-  ),
-  general: <>사이트 전체에 적용되는 설정입니다.</>,
-  smtp: <>앱이 메일을 보낼 때 쓰는 서버입니다.</>,
-  "mail-new": <>인증서 알림을 받을 주소를 등록합니다.</>,
-  "webhook-new": <>알림을 받을 HTTP 수신처를 추가합니다.</>,
-  "server-token-new": (
-    <>
-      다른 게이트웨이가 이 서버를 노드로 연결할 때 제시하는 토큰입니다. 이름에
-      어느 게이트웨이에 줄 것인지 적어 두세요.
-    </>
-  ),
-  "user-token-new": <>고른 권한만 이 토큰으로 할 수 있습니다.</>,
-  "viewer-token-new": <>고른 권한만 이 토큰으로 할 수 있습니다.</>,
-};
 function AdminPage({ kind }: { kind: Kind }) {
   const header = (children: React.ReactNode) => (
     <section className={layout.page}>
-      <PageHeader title={scenes[kind][1]} description={kind === "user-edit" || kind === "user-oauth-edit" ? user.email : undefined} />
-      {explanations[kind] &&
-      ![
-        "user-new",
-        "oauth-new",
-        "mail-new",
-        "webhook-new",
-        "server-token-new",
-        "user-token-new",
-        "viewer-token-new",
-      ].includes(kind) ? (
-        <FormStack>
-          <Banner tone="info" title={explanations[kind]} />
-          {children}
-        </FormStack>
-      ) : (
-        children
-      )}
+      <PageHeader title={scenes[kind][1]} description={kind === "user-edit" || kind === "user-oauth-edit" ? userTarget(user) : undefined} />
+      {children}
     </section>
   );
   if (kind === "user-new") return header(<UserForm />);
@@ -261,22 +235,24 @@ function AdminPage({ kind }: { kind: Kind }) {
       />
     );
   if (
+    kind === "user-detail" ||
+    kind === "user-self" ||
     kind.startsWith("user-2fa-") ||
     kind === "user-passkeys-removed" ||
     kind === "user-results"
   ) {
-    const isSelf = kind === "user-2fa-self";
-    const canRemove = kind !== "user-2fa-oidc";
+    const isSelf = kind === "user-self" || kind === "user-2fa-self";
+    const canRemove = !kind.startsWith("user-2fa-oidc");
     const target = {
       ...user,
-      totpEnabled: !["user-2fa-off", "user-2fa-success"].includes(kind),
+      totpEnabled: !["user-2fa-off", "user-2fa-success", "user-2fa-oidc-nothing"].includes(kind),
     };
     const keys = passkeyListView({
       availability: { available: true, reason: null },
       currentOrigin: "https://admin.example.test",
       hasPassword: true,
       canRemove,
-      passkeys: ["user-2fa-zero", "user-2fa-success"].includes(kind)
+      passkeys: ["user-2fa-zero", "user-2fa-success", "user-2fa-oidc-nothing"].includes(kind)
         ? []
         : [
             {
@@ -315,7 +291,7 @@ function AdminPage({ kind }: { kind: Kind }) {
           ) : null
         }
         detailActions={
-          <UserDetailActions targetName={user.email} id={user.id} isSelf={isSelf} enabled />
+          <UserDetailActions targetName={userTarget(user)} id={user.id} isSelf={isSelf} enabled />
         }
         twoFactor={
           <AdminTwoFactor
@@ -330,66 +306,67 @@ function AdminPage({ kind }: { kind: Kind }) {
             data={keys}
             isSelf={isSelf}
             userId={user.id}
-            email={user.email}
+            email={userTarget(target)}
           />
         }
       />
     );
   }
-  if (kind === "user-detail" || kind === "user-self")
-    return (
-      <UserDetailView
-        user={user}
-        isSelf={kind === "user-self"}
-        detailActions={
-          <UserDetailActions
-            targetName={user.email}
-            id={user.id}
-            isSelf={kind === "user-self"}
-            enabled
-          />
-        }
-      />
-    );
   if (kind === "pending")
     return (
-      <PendingListView
-        pending={[
-          {
-            id: user.id,
-            email: user.email,
-            displayName: user.displayName,
-            provider: "OIDC",
-            createdAt: user.createdAt,
-          },
-        ]}
-        approvalForm={(u) => (
-          <ApiForm
-            id={`approve-${u.id}`}
-            action={{ id: "admin.pending.approve", args: [] }}
-          >
-            <input type="hidden" name="id" value={u.id} />
-            <Select
-              size="sm"
-              name="role"
-              defaultValue="viewer"
-              options={["viewer", "editor", "admin"].map((value) => ({
-                value,
-                label: value,
-              }))}
-              aria-label="승인할 등급"
-            />
-          </ApiForm>
-        )}
-        rejectionForm={(u) => (
-          <ApiForm action={{ id: "admin.pending.reject", args: [] }}>
-            <input type="hidden" name="id" value={u.id} />
-            <Button size="sm" type="submit" variant="secondary">
-              거절
-            </Button>
-          </ApiForm>
-        )}
-      />
+      <ApiFormGroup>
+        <PendingListView
+          pending={[
+            {
+              id: user.id,
+              email: user.email,
+              displayName: user.displayName,
+              provider: "OIDC",
+              createdAt: user.createdAt,
+            },
+            {
+              id: "pending-second",
+              email: "sea@example.com",
+              displayName: "이바다",
+              provider: "OIDC",
+              createdAt: user.createdAt,
+            },
+          ]}
+          approvalForm={(u) => (
+            <ApiForm focusErrors
+              id={`approve-${u.id}`}
+              action={{ id: "admin.pending.approve", args: [] }}
+              className={`${oauthStyles.actions} ${pendingStyles.approval}`}
+            >
+              <input type="hidden" name="id" value={u.id} />
+              <Select
+                size="sm"
+                name="role"
+                defaultValue="viewer"
+                options={["viewer", "editor", "admin"].map((value) => ({
+                  value,
+                  label: value,
+                }))}
+                aria-label="승인할 역할"
+              />
+            </ApiForm>
+          )}
+          rejectionForm={(u) => (
+            <ApiForm action={{ id: "admin.pending.reject", args: [] }} id={`reject-${u.id}`}>
+              <input type="hidden" name="id" value={u.id} />
+              <ApiFormIconButton
+                size="sm"
+                lockedBy={`approve-${u.id}`}
+                variant="secondary"
+                icon="close"
+                label={`${userName(u)} 거절`}
+                pendingLabel={`${userName(u)} 거절 중`}
+                shownName="거절"
+              />
+            </ApiForm>
+          )}
+        />
+      </ApiFormGroup>
     );
   if (kind === "oauth-new" || kind === "oauth-edit")
     return header(
@@ -397,6 +374,7 @@ function AdminPage({ kind }: { kind: Kind }) {
         mode={kind === "oauth-new" ? "create" : "edit"}
         defaults={kind === "oauth-edit" ? provider : undefined}
         callbackUrl={kind === "oauth-edit" ? provider.callbackUrl : undefined}
+        appUrl="https://nginx.example.test"
       />,
     );
   if (kind === "oauth-list")
@@ -406,9 +384,9 @@ function AdminPage({ kind }: { kind: Kind }) {
         toggleForm={(p) => (
           <ApiForm action={{ id: "admin.oauth.toggle", args: [] }}>
             <input type="hidden" name="id" value={p.id} />
-            <Button size="sm" type="submit" variant="secondary">
-              {p.enabled ? "끄기" : "켜기"}
-            </Button>
+            <ApiFormButton size="sm" variant="secondary" pendingLabel={p.enabled ? "중지 중…" : "시작 중…"}>
+              {p.enabled ? "사용 중지" : "사용 시작"}
+            </ApiFormButton>
           </ApiForm>
         )}
       />
@@ -422,13 +400,14 @@ function AdminPage({ kind }: { kind: Kind }) {
     );
   if (kind === "general")
     return header(
-      <>
+      <FormStack>
         <BaseUrlForm defaultValue="https://nginx.example.test" />
         <MetricsForm
           defaultRetentionDays="30"
           defaultExcludedHosts="admin.example.test"
         />
-      </>,
+        <RetentionForm values={RETENTION} />
+      </FormStack>,
     );
   if (kind === "smtp")
     return header(<SmtpForm defaults={smtp} hasStoredPassword />);
@@ -451,21 +430,31 @@ function AdminPage({ kind }: { kind: Kind }) {
         />
       </>,
     );
-  if (kind === "secrets")
+  if (kind === "secrets") {
+    const broken: SecretRow = {
+      group: "인증서",
+      label: "api.example.test, files.example.test",
+      state: "sealed-broken",
+      recovery: "인증서를 다시 발급하거나, 보관하던 개인키로 다시 가져오세요.",
+      href: "/certificates/api",
+    };
     return (
       <SecretsHealthView
         rows={[
+          broken,
           {
-            group: "SMTP",
-            label: "비밀번호",
+            group: "메일(SMTP)",
+            label: smtp.host,
             state: "sealed-ok",
-            recovery: "다시 입력",
+            recovery: "SMTP 설정에서 비밀번호를 다시 입력하세요.",
+            href: "/admin/settings/smtp",
           },
         ]}
-        broken={[]}
+        broken={[broken]}
         plaintext={[]}
       />
     );
+  }
   if (kind === "mail-new" || kind === "mail-edit")
     return header(
       <MailRecipientForm
@@ -500,6 +489,7 @@ function AdminPage({ kind }: { kind: Kind }) {
         defaults={{
           ...webhook,
           id: kind === "webhook-edit" ? webhook.id : undefined,
+          editRevision: kind === "webhook-edit" ? webhookEditRevision : undefined,
         }}
         maskedUrl={kind === "webhook-edit" ? webhook.maskedUrl : undefined}
         storedHeaderNames={kind === "webhook-edit" ? webhook.headerNames : []}
@@ -515,8 +505,9 @@ function AdminPage({ kind }: { kind: Kind }) {
         events={webhook.events}
         detailActions={
           <WebhookDetailActions
-              targetName={webhook.name}
+            targetName={webhook.name}
             id={webhook.id}
+            editRevision={webhookEditRevision}
             format={webhook.format}
             bodyTemplate={webhook.bodyTemplate}
           />
@@ -585,15 +576,168 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const UserNew: Story = { args: { kind: "user-new" } };
+/** The line under the role is there only while viewer is chosen, and belongs to the field. */
+export const UserNewRoleNote: Story = {
+  args: { kind: "user-new" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const note = "viewer도 로그에서 모든 사이트의 요청 주소를 볼 수 있습니다.";
+    const role = canvas.getByRole("combobox", { name: "역할" });
+    await expect(canvas.getByText(note)).toBeVisible();
+    await expect(role).toHaveAccessibleDescription(note);
+    for (const other of ["editor", "admin"]) {
+      await userEvent.click(role);
+      await userEvent.click(canvas.getByRole("option", { name: other }));
+      await expect(canvas.queryByText(note)).not.toBeInTheDocument();
+      await expect(role).not.toHaveAccessibleDescription();
+    }
+    await userEvent.click(role);
+    await userEvent.click(canvas.getByRole("option", { name: "viewer" }));
+    await expect(role).toHaveAccessibleDescription(note);
+  },
+};
 export const UserEdit: Story = { args: { kind: "user-edit" } };
 export const UserOauthEdit: Story = { args: { kind: "user-oauth-edit" } };
 export const Users: Story = { args: { kind: "users" } };
 export const UserDetail: Story = { args: { kind: "user-detail" } };
 export const UserSelf: Story = { args: { kind: "user-self" } };
-export const Pending: Story = { args: { kind: "pending" } };
+/** 답이 올 때까지 누른 「승인」만 돌고, 너비는 그대로다. 같은 줄의 「거절」은 아이콘 그대로 잠긴다. */
+export const PendingApprove: Story = {
+  args: { kind: "pending" },
+  // 「승인」 is a command and goes through the stand-in, not through fetch. It is answered when the story is left: an
+  // action that never ends would hold back the next story.
+  beforeEach: () => {
+    const previous = window.__NWUI_PREVIEW_ACTION__;
+    let end: (state: unknown) => void = () => {};
+    window.__NWUI_PREVIEW_ACTION__ = () => new Promise<unknown>((resolve) => { end = resolve; });
+    return () => {
+      window.__NWUI_PREVIEW_ACTION__ = previous;
+      end({ ok: false });
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = within(canvas.getByRole("row", { name: /이바다/ }));
+    const button = row.getByRole("button", { name: "이바다 승인" });
+    await webFont(canvasElement);
+    const width = button.getBoundingClientRect().width;
+    await expect(width).toBeCloseTo(28);
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toHaveAccessibleName("이바다 승인 중"));
+    await expect(button).toBeDisabled();
+    await expect(button.getBoundingClientRect().width).toBeCloseTo(width);
+    const reject = row.getByRole("button", { name: "이바다 거절" });
+    await expect(reject).toBeDisabled();
+    await expect(reject).not.toHaveAttribute("aria-busy", "true");
+    await expect(canvas.getByRole("button", { name: "운영자 승인" })).toBeEnabled();
+  },
+};
+export const Pending: Story = {
+  args: { kind: "pending" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByRole("row", { name: /이바다/ });
+    const trigger = within(row).getByRole("combobox", { name: "승인할 역할" });
+    await userEvent.click(trigger);
+    const list = await canvas.findByRole("listbox", { name: "승인할 역할" });
+    const box = list.parentElement!;
+    await expect(getComputedStyle(box).position).toBe("fixed");
+    await expect(box.getBoundingClientRect().left).toBeCloseTo(trigger.getBoundingClientRect().left);
+    await expect(box.getBoundingClientRect().width).toBeCloseTo(trigger.getBoundingClientRect().width);
+  },
+};
+// No command stands behind a story, so it announces the result itself.
+const pendingResult = (notice: ResultNotice, sentence: string): Story => ({
+  args: { kind: "pending" },
+  decorators: [
+    (Story) => <StoryPathContext.Provider value="/admin/pending"><Story /></StoryPathContext.Provider>,
+  ],
+  beforeEach: () => {
+    announceResult("/admin/pending", notice);
+    return clearResult;
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).findByText(sentence)).resolves.toBeVisible();
+  },
+});
+export const PendingApproved: Story = pendingResult(
+  { kind: "user-approved", name: "이현우", role: "editor" },
+  "이현우 사용자를 editor 역할로 승인했습니다.",
+);
+/** The external login sent neither a name nor a confirmed address. */
+export const PendingApprovedNameless: Story = pendingResult(
+  { kind: "user-approved", name: "(이름 없음)", role: "editor" },
+  "(이름 없음) 사용자를 editor 역할로 승인했습니다.",
+);
+export const PendingRejected: Story = pendingResult(
+  { kind: "user-rejected", name: "박서연" },
+  "박서연 사용자를 거절했습니다. 「사용자」 목록에 「비활성」으로 남습니다.",
+);
+export const PendingAlreadyHandled: Story = pendingResult(
+  { kind: "user-already-handled" },
+  "다른 관리자가 이미 처리한 사용자입니다. 「사용자」 목록에서 상태를 확인하세요.",
+);
 export const OauthNew: Story = { args: { kind: "oauth-new" } };
 export const OauthEdit: Story = { args: { kind: "oauth-edit" } };
 export const OauthList: Story = { args: { kind: "oauth-list" } };
+export const OauthStopQuestion: Story = {
+  name: "OAuth 로그인 · 사용 중지 확인",
+  args: { kind: "oauth-list" },
+  globals: { viewport: { value: "p1440" } },
+  render: () => (
+    <ProviderToggles>
+      <ProviderListView
+        providers={[provider]}
+        refusal={<ToggleRefusal />}
+        toggleForm={(p) => <ProviderToggle id={p.id} name={p.name} enabled={p.enabled} linkedUsers={p.linkedUsers} />}
+      />
+    </ProviderToggles>
+  ),
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const canvas = within(canvasElement);
+    const body = within(doc.body);
+    const action = fn<NonNullable<Window["__NWUI_PREVIEW_ACTION__"]>>()
+      .mockResolvedValue({ ok: true });
+    const previous = window.__NWUI_PREVIEW_ACTION__;
+    window.__NWUI_PREVIEW_ACTION__ = action;
+    try {
+      await expect(window.innerWidth).toBeGreaterThan(768);
+      await userEvent.click(canvas.getByRole("button", { name: "사용 중지" }));
+      const dialog = await body.findByRole("dialog", { name: "사용 중지" });
+      const panel = within(dialog);
+      const title = panel.getByRole("heading", { name: "사용 중지" });
+      const description = panel.getByText(
+        "연결된 사용자는 바로 로그아웃됩니다. 이 공급자로만 로그인하던 사람은 다시 켤 때까지 로그인할 수 없습니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.",
+      );
+      const cancel = panel.getByRole("button", { name: "취소" });
+      const confirm = panel.getByRole("button", { name: "사용 중지" });
+      await doc.fonts.ready;
+
+      const contentRight = dialog.getBoundingClientRect().left + dialog.clientLeft + dialog.clientWidth;
+      const range = doc.createRange();
+      for (const element of [title, description, panel.getByText("대상"), panel.getByText(provider.name), cancel, confirm]) {
+        await expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+        await expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(contentRight);
+        range.selectNodeContents(element);
+        await expect(range.getBoundingClientRect().right).toBeLessThanOrEqual(contentRight);
+      }
+      range.selectNodeContents(description);
+      await expect(new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size).toBeGreaterThan(1);
+
+      // The standalone ConfirmDialog uses the standard button height from the root.
+      const buttonHeight = parseFloat(getComputedStyle(doc.documentElement).getPropertyValue("--size-ctl"));
+      await expect(cancel.getBoundingClientRect().height).toBe(buttonHeight);
+      await expect(confirm.getBoundingClientRect().height).toBe(buttonHeight);
+
+      await userEvent.click(cancel);
+      await waitFor(() => expect(dialog).not.toBeVisible());
+      await expect(action).not.toHaveBeenCalled();
+    } finally {
+      window.__NWUI_PREVIEW_ACTION__ = previous;
+    }
+  },
+};
 export const OauthDetail: Story = { args: { kind: "oauth-detail" } };
 export const General: Story = { args: { kind: "general" } };
 export const Smtp: Story = { args: { kind: "smtp" } };
@@ -717,6 +861,8 @@ export const UserTwoFactorOn: Story = { args: { kind: "user-2fa-on" } };
 export const UserTwoFactorOff: Story = { args: { kind: "user-2fa-off" } };
 export const UserTwoFactorSelf: Story = { args: { kind: "user-2fa-self" } };
 export const UserTwoFactorOidc: Story = { args: { kind: "user-2fa-oidc" } };
+/** Nothing to reset and nothing to remove: no notice for an administrator without a password. */
+export const UserTwoFactorOidcNothing: Story = { args: { kind: "user-2fa-oidc-nothing" } };
 export const UserTwoFactorSuccess: Story = {
   args: { kind: "user-2fa-success" },
 };
@@ -724,7 +870,8 @@ const openReset: NonNullable<Story["play"]> = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await userEvent.click(canvas.getByRole("button", { name: "2단계 인증 초기화" }));
   await expect(canvas.getByRole("dialog")).toBeVisible();
-  await expect(canvas.getByLabelText("현재 비밀번호")).toBeVisible();
+  await expect(canvas.getByLabelText("내 관리자 비밀번호")).toBeVisible();
+  await expect(canvas.getByLabelText("내 관리자 비밀번호")).toHaveFocus();
 };
 export const UserTwoFactorConfirm: Story = {
   args: { kind: "user-2fa-confirm" },
@@ -743,7 +890,7 @@ const errorReset = (
     const dialog = within(context.canvasElement).getByRole("dialog");
     const message =
       kind === "user-2fa-wrong"
-        ? "현재 비밀번호가 올바르지 않습니다."
+        ? "내 관리자 비밀번호가 올바르지 않습니다."
         : kind === "user-2fa-conflict"
           ? "2단계 인증이 설정되어 있지 않습니다."
           : "실패가 잦아 잠시 차단되었습니다. 15분 뒤에 다시 시도하세요.";
@@ -753,7 +900,7 @@ const errorReset = (
         : { ok: false, error: message };
     try {
       await userEvent.type(
-        within(dialog).getByLabelText("현재 비밀번호"),
+        within(dialog).getByLabelText("내 관리자 비밀번호"),
         "preview-password",
       );
       await userEvent.click(

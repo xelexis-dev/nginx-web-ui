@@ -31,7 +31,12 @@ pub fn open_store_fixture(root:&std::path::Path)->anyhow::Result<super::Publishe
 pub async fn adopt_current(state:&crate::state::AppState,store:&super::PublisherStore)->Result<(),crate::upgrade::StepError> {
     let _store_lock=store.lock(std::time::Duration::from_secs(30)).await.map_err(|error|super::store::step_error("storage_busy",error))?;
     let _apply=state.runtime.apply_lock.lock().await;
-    super::adoption::adopt_locked(&state.config,store).await
+    let _files = super::nginx_lock::acquire(&state.config).await
+        .map_err(|error|super::store::step_error("restore_incomplete",error))?;
+    if let Some((skipped, budget)) = super::adoption::adopt_locked(&state.config,store).await? {
+        super::apply::reconcile_boot_exclusions(state, &skipped, &budget).await;
+    }
+    Ok(())
 }
 
 /// Preserve root render observations in tests that assert apply-time validation.

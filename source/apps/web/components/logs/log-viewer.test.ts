@@ -24,6 +24,8 @@ vi.mock("react", async (original) => {
     useMemo: (fn: () => unknown, deps: unknown[]) => h.active ? fn() : react.useMemo(fn, deps),
     useCallback: (fn: () => unknown, deps: unknown[]) => h.active ? fn : react.useCallback(fn, deps),
     useId: () => h.active ? "log-detail" : react.useId(),
+    useSyncExternalStore: <T,>(subscribe: (update: () => void) => () => void, snapshot: () => T, server?: () => T) =>
+      h.active ? snapshot() : react.useSyncExternalStore(subscribe, snapshot, server),
     // No provider in this harness: the installation zone falls back to the test's TZ.
     useContext: (context: React.Context<unknown>) => h.active ? null : react.useContext(context),
     useEffect: (run: () => void | (() => void), deps?: unknown[]) => {
@@ -36,7 +38,7 @@ vi.mock("react", async (original) => {
     },
   };
 });
-import { LogViewer } from "./log-viewer";
+import { CopyButton, LogViewer } from "./log-viewer";
 import styles from "./logs.module.css";
 
 class FakeSource {
@@ -51,10 +53,11 @@ class FakeSource {
   constructor(readonly url: string) { FakeSource.all.push(this); }
 }
 let tree: ReactNode;
-function render() {
+function render(commit?: () => void) {
   h.stateIndex = h.refIndex = h.effectIndex = 0;
   h.active = true;
   try { tree = LogViewer({ streamPath: "/s" }); } finally { h.active = false; }
+  commit?.();
   h.pending.splice(0).forEach((run) => run());
   return tree;
 }
@@ -70,6 +73,11 @@ function find(type: unknown, prop: string, value: unknown) {
 function button(text: string) {
   return elements(tree).find((node) => node.type === Button && (node.props.children === text || Array.isArray(node.props.children) && node.props.children.includes(text)))!;
 }
+/** The copy button of this name; the tree holds it unrendered, its own answer is tested at the end. */
+function copyButton(name: string, nodes = elements(tree)) {
+  return nodes.find((node) => node.type === CopyButton && (node.props.name ?? node.props.label) === name)!;
+}
+const copied = (node: ReactElement<Record<string, unknown>>) => (node.props.text as () => string)();
 function click(node: ReactElement<Record<string, unknown>>) {
   (node.props.onClick as (event: { stopPropagation(): void }) => void)({ stopPropagation() {} }); render();
 }
@@ -85,6 +93,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.states.length = h.refs.length = h.effects.length = h.pending.length = FakeSource.all.length = 0;
   vi.stubGlobal("EventSource", FakeSource);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
   render(); render();
 });
@@ -95,16 +104,16 @@ it("starts connecting, then waits for the first line with a live status", () => 
   expect(html()).toContain('role="progressbar"');
   live();
   expect(html()).toContain("실시간 수신 중");
-  expect(html()).toContain("대기 중입니다.");
+  expect(html()).toContain("아직 받은 줄이 없습니다.");
 });
 it("centres the waiting state in both log panes and the Raw connection state", () => {
   change(SegmentedControl, "label", "보기 모드", "raw");
   expect(html()).toMatch(/data-align="center"><p[^>]*>연결하는 중…<\/p>/);
   live();
-  expect(html()).toMatch(/data-align="center"><p[^>]*>대기 중입니다\./);
+  expect(html()).toMatch(/data-align="center"><p[^>]*>아직 받은 줄이 없습니다\./);
   change(SegmentedControl, "label", "보기 모드", "table");
   expect(html()).toContain(`class="${styles.empty}"`);
-  expect(html()).toMatch(/data-align="center"><p[^>]*>대기 중입니다\./);
+  expect(html()).toMatch(/data-align="center"><p[^>]*>아직 받은 줄이 없습니다\./);
 });
 it("batches arrivals and caps buffered and visible lines at 2,000", () => {
   FakeSource.last.onmessage({ data: access("/first") });
@@ -127,18 +136,183 @@ it("freezes shown rows, counts arrivals, then appends and follows on resume", ()
   expect(html()).toContain('title="/waiting"');
   expect(html()).toContain("실시간 수신 중");
 });
-it("opening a row pauses, exposes two-column facts, and copies the original", async () => {
+it("opening a row pauses, exposes two-column facts, and copies the original", () => {
   live(); const raw = access("/detail"); send(raw);
   click(button("보기"));
   expect(html()).toContain('data-columns="2"');
   expect(html()).toContain('aria-expanded="true"');
   expect(html()).toContain("User-Agent");
-  const copy = elements(tree).find((node) => node.type === Button && Array.isArray(node.props.children) && node.props.children.includes("원문 복사"))!;
-  click(copy); await Promise.resolve(); render();
-  expect(navigator.clipboard.writeText).toHaveBeenCalledWith(raw);
-  expect(html()).toContain("원문을 복사했습니다.");
+  expect(copied(copyButton("원문 복사"))).toBe(raw);
   send(access("/later")); expect(html()).not.toContain('title="/later"');
 });
+it("keeps six matching access columns and the same expanded row through a width change", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(min-width: 769px) and (max-width: 1023px)",
+  }));
+  render();
+  expect(html().match(/<col\b/g)).toHaveLength(6);
+  expect(html().match(/<th\b/g)).toHaveLength(6);
+  expect(html().match(/<td\b/g)).toHaveLength(36);
+  live();
+  expect(html()).toContain('colSpan="6"');
+  send(access("/detail"));
+  expect(html().match(/<td\b/g)).toHaveLength(6);
+  click(button("보기"));
+  const detailsId = button("접기").props["aria-controls"];
+  expect(html()).toContain('colSpan="6"');
+  expect(html()).toContain("192.0.2.1");
+  expect(html()).toContain("12,345 bytes");
+  expect(copyButton("원문 복사")).toBeDefined();
+
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  render();
+  expect(button("접기").props["aria-controls"]).toBe(detailsId);
+  expect(html()).toContain('colSpan="8"');
+  expect(html().match(/<th\b/g)).toHaveLength(8);
+
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  change(SegmentedControl, "label", "로그 파일", "error");
+  live();
+  expect(html().match(/<th\b/g)).toHaveLength(4);
+  expect(html()).toContain('colSpan="4"');
+});
+
+const logRows = () => elements(tree).filter((node) => node.props["data-log-row"] !== undefined);
+const tabStop = () => logRows().filter((row) => row.props.tabIndex === 0);
+function pressRow(row: ReactElement<Record<string, unknown>>, key: string, fromChild = false, shiftKey = false) {
+  const currentTarget = {};
+  const preventDefault = vi.fn();
+  const onKeyDown = row.props.onKeyDown as (event: { currentTarget: object; target: object; key: string; shiftKey: boolean; preventDefault: () => void }) => void;
+  onKeyDown({ currentTarget, target: fromChild ? {} : currentTarget, key, shiftKey, preventDefault });
+  render();
+  return preventDefault;
+}
+
+it("enters the table at its live tail and keeps reception through Tab and Raw", () => {
+  expect(tabStop()).toEqual([]);
+  live();
+  send(access("/early"), access("/tail"));
+  expect(tabStop()[0]).toBe(logRows()[1]);
+  expect(logRows().map((row) => row.props.tabIndex)).toEqual([-1, 0]);
+  expect(button("보기").props.tabIndex).toBe(-1);
+  const currentTarget = {};
+  (tabStop()[0]!.props.onFocus as (event: object) => void)({ target: currentTarget, currentTarget });
+  expect(pressRow(tabStop()[0]!, "Tab")).not.toHaveBeenCalled();
+  expect(pressRow(tabStop()[0]!, "Tab", false, true)).not.toHaveBeenCalled();
+  send(access("/new"));
+  expect(tabStop()[0]).toBe(logRows()[1]);
+  expect(html()).toContain("실시간 수신 중");
+  change(SegmentedControl, "label", "보기 모드", "raw");
+  expect(tabStop()).toEqual([]);
+  expect(elements(tree).find((node) => node.props["data-log-view"] === "raw")?.props.tabIndex).toBe(0);
+  change(SegmentedControl, "label", "보기 모드", "table");
+  expect(tabStop()[0]).toBe(logRows()[1]);
+});
+
+it("moves one row per arrow and scrolls clear of the sticky header", () => {
+  live();
+  send(access("/first"), access("/middle"), access("/last"));
+  const focus = vi.fn();
+  const scrollBy = vi.fn();
+  const target = { focus, getBoundingClientRect: () => ({ top: 85, bottom: 121, height: 36 }) };
+  const viewport = elements(tree).find((node) => node.props["data-log-view"] === "table")!.props.ref as { current: unknown };
+  const findRow = vi.fn((selector: string) => selector === "thead" ? { offsetHeight: 32 } : target);
+  viewport.current = { getBoundingClientRect: () => ({ top: 100 }), clientTop: 1, clientHeight: 200, querySelector: findRow, scrollBy };
+  vi.stubGlobal("getComputedStyle", () => ({ position: "static" }));
+
+  expect(pressRow(logRows()[2]!, "ArrowDown")).toHaveBeenCalled();
+  expect(focus).not.toHaveBeenCalled();
+  expect(pressRow(logRows()[2]!, "ArrowUp", true)).not.toHaveBeenCalled();
+  expect(focus).not.toHaveBeenCalled();
+  expect(pressRow(logRows()[2]!, "ArrowUp")).toHaveBeenCalled();
+  expect(findRow).toHaveBeenCalledWith('[data-log-row="1"]');
+  expect(tabStop()[0]).toBe(logRows()[1]);
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(scrollBy).toHaveBeenCalledWith({ top: -48 });
+  expect(html()).toContain("일시 정지");
+  pressRow(logRows()[1]!, "ArrowUp");
+  expect(tabStop()[0]).toBe(logRows()[0]);
+  focus.mockClear();
+  pressRow(logRows()[0]!, "ArrowUp");
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it("keeps row activation single and leaves the open detail actions tabbable", () => {
+  live();
+  send(access("/record"));
+  expect(pressRow(logRows()[0]!, "Enter", true)).not.toHaveBeenCalled();
+  expect(logRows()[0]!.props["aria-expanded"]).toBe(false);
+  expect(pressRow(logRows()[0]!, "Enter")).toHaveBeenCalled();
+  expect(logRows()[0]!.props["aria-expanded"]).toBe(true);
+  expect(button("접기").props.tabIndex).toBe(-1);
+  expect(html().match(/<button[^>]*>(?=(?:(?!<\/button>).)*원문 복사)/s)![0]).not.toMatch(/tabindex/i);
+  expect(pressRow(logRows()[0]!, " ")).toHaveBeenCalled();
+  expect(logRows()[0]!.props["aria-expanded"]).toBe(false);
+  click(button("보기"));
+  expect(logRows()[0]!.props["aria-expanded"]).toBe(true);
+});
+
+it("chooses the next surviving line without focusing the filter or reset buttons", () => {
+  live();
+  send(access("/first"), access("/middle"), access("/last"));
+  const middle = logRows()[1]!.props["data-log-row"];
+  const last = logRows()[2]!.props["data-log-row"];
+  click(elements(logRows()[1]).find((item) => item.type === Button)!);
+  expect(tabStop()[0]?.props["data-log-row"]).toBe(middle);
+  change(SearchField, "label", "로그 검색", "/last");
+  expect(tabStop()[0]?.props["data-log-row"]).toBe(last);
+  change(SearchField, "label", "로그 검색", "");
+  expect(tabStop()[0]?.props["data-log-row"]).toBe(last);
+  change(SearchField, "label", "로그 검색", "/first");
+  expect(tabStop()[0]).toBe(logRows()[0]);
+  change(SearchField, "label", "로그 검색", "no matches");
+  expect(tabStop()).toEqual([]);
+  change(SearchField, "label", "로그 검색", "");
+  click(button("화면 비우기"));
+  expect(tabStop()).toEqual([]);
+  send(access("/refill"));
+  click(button("이어 보기"));
+  expect(tabStop()[0]).toBe(logRows().at(-1));
+  change(SegmentedControl, "label", "로그 파일", "error");
+  send("2026/11/17 14:32:09 [error] first", "2026/11/17 14:32:10 [error] last");
+  expect(tabStop()[0]).toBe(logRows()[1]);
+});
+
+it.each([true, false])("restores focus without scrolling when the live stream evicts a focused row: %s", (hadFocus) => {
+  live();
+  send(access("/old"));
+  const currentTarget = {};
+  (tabStop()[0]!.props.onFocus as (event: object) => void)({ target: currentTarget, currentTarget });
+  render();
+
+  const ownerDocument = { activeElement: {} as object, body: {} };
+  const previous = { ownerDocument, isConnected: true };
+  const control = {};
+  ownerDocument.activeElement = hadFocus ? previous : control;
+  const previousRef = tabStop()[0]!.props.ref as (row: unknown) => void;
+  previousRef(previous);
+  const focus = vi.fn();
+  const next = { focus, getBoundingClientRect: () => ({ top: -300, bottom: -264, height: 36 }) };
+  const scrollBy = vi.fn();
+  const viewport = elements(tree).find((node) => node.props["data-log-view"] === "table")!.props.ref as { current: unknown };
+  viewport.current = { getBoundingClientRect: () => ({ top: 0 }), querySelector: () => null, clientTop: 0, clientHeight: 200, scrollBy };
+
+  for (let index = 0; index < 2000; index++) FakeSource.last.onmessage({ data: access(`/new-${index}`) });
+  vi.advanceTimersByTime(200);
+  render(() => {
+    previousRef(null);
+    previous.isConnected = false;
+    if (hadFocus) ownerDocument.activeElement = ownerDocument.body;
+    (tabStop()[0]!.props.ref as (row: unknown) => void)(next);
+  });
+  expect(tabStop()[0]).toBe(logRows()[0]);
+  expect(focus.mock.calls).toEqual(hadFocus ? [[{ preventScroll: true }]] : []);
+  expect(scrollBy).not.toHaveBeenCalled();
+  expect(html()).toContain("실시간 수신 중");
+  send(access("/still-following"));
+  expect(paths()).toContain("/still-following");
+});
+
 it("scrolling up pauses and scrolling down alone does not discard that pause", () => {
   live();
   const viewport = elements(tree).find((node) => node.props["data-log-view"] === "table")!;
@@ -150,16 +324,14 @@ it("scrolling up pauses and scrolling down alone does not discard that pause", (
   (viewport.props.onScroll as () => void)(); render();
   expect(html()).toContain("일시 정지");
 });
-it("applies search, status and method in both views and clears a filtered empty state", async () => {
+it("applies search, status and method in both views and clears a filtered empty state", () => {
   live(); const raw = access("/missing", 404, "POST"); send(access("/ok"), raw, "unparsed line");
   change(FilterChips, "label", "상태 코드 필터", "4xx");
   change(Select, "aria-label", "메서드 필터", "POST");
   change(SegmentedControl, "label", "보기 모드", "raw");
   expect(elements(tree).find((node) => node.type === "span" && node.props["aria-hidden"] === "true" && node.props["data-tone"] === "warning")?.props.children).toBe("404");
   expect(html()).toContain("/missing"); expect(html()).not.toContain("/ok"); expect(html()).not.toContain("unparsed line");
-  const copy = elements(tree).find((node) => node.type === Button && Array.isArray(node.props.children) && node.props.children.includes("보이는 줄 복사"))!;
-  click(copy); await Promise.resolve();
-  expect(navigator.clipboard.writeText).toHaveBeenCalledWith(raw);
+  expect(copied(copyButton("보이는 줄 복사"))).toBe(raw);
   change(SearchField, "label", "로그 검색", "Searchable UA"); expect(html()).toContain("/missing");
   change(SearchField, "label", "로그 검색", "no match");
   const emptyAction = elements(tree).find((node) => node.props.action && isValidElement(node.props.action))!.props.action as ReactElement<Record<string, unknown>>;
@@ -214,11 +386,45 @@ it("keeps noise filtering and buffered chip counts in Raw", () => {
     expect.objectContaining({ value: "", count: 3 }), expect.objectContaining({ value: "2xx", count: 2 }), expect.objectContaining({ value: "5xx", count: 1 }),
   ]));
 });
-it("reports a refused clipboard write without removing the original", async () => {
+it("keeps an unparsed line readable and copyable in its opened row", () => {
   live(); send("original unparsed line"); click(button("보기"));
-  vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error("denied"));
-  click(button("원문 복사")); await Promise.resolve(); render();
-  expect(html()).toContain("복사하지 못했습니다."); expect(html()).toContain("original unparsed line");
+  expect(html()).toContain("original unparsed line");
+  expect(copied(copyButton("원문 복사"))).toBe("original unparsed line");
+});
+it.each([
+  ["written", "복사됨"],
+  ["refused", "복사할 수 없음"],
+  ["absent", "복사할 수 없음"],
+])("answers on the pressed copy button for two seconds when the clipboard is %s", async (clipboard, answer) => {
+  if (clipboard === "refused") vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error("denied"));
+  if (clipboard === "absent") vi.stubGlobal("navigator", {});
+  // The harness holds one component at a time: put the viewer's states away and run the button on it.
+  h.effects.forEach((effect) => effect.cleanup?.());
+  h.states.length = h.refs.length = h.effects.length = h.pending.length = 0;
+  let pressed!: ReactElement<Record<string, unknown>>;
+  const draw = () => {
+    h.stateIndex = h.refIndex = h.effectIndex = 0;
+    h.active = true;
+    let node: ReactNode;
+    try { node = CopyButton({ label: "복사", name: "요청 ID 복사", text: () => "the id" }); } finally { h.active = false; }
+    h.pending.splice(0).forEach((run) => run());
+    pressed = elements(node).find((element) => element.type === Button)!;
+    return renderToStaticMarkup(node);
+  };
+  // The hidden status is there before the press and empty, so its new text is announced.
+  const status = (text: string) => `</button><span class="${styles.srOnly}" role="status">${text}</span>`;
+  const rest = draw();
+  expect(rest).toMatch(/aria-label="요청 ID 복사".*복사<\/button>/);
+  expect(rest).toContain(status(""));
+  await (pressed.props.onClick as () => Promise<void>)();
+  expect(draw()).toContain(`${answer}${status(answer)}`);
+  // The name follows the answer, so assistive technology does not go on reading the old one.
+  expect(pressed.props["aria-label"]).toBeUndefined();
+  if (clipboard === "written") expect(navigator.clipboard.writeText).toHaveBeenCalledWith("the id");
+  vi.advanceTimersByTime(1999);
+  expect(draw()).toContain(`${answer}${status(answer)}`);
+  vi.advanceTimersByTime(1);
+  expect(draw()).toBe(rest);
 });
 
 const paths = () => elements(tree).filter((node) => node.props.cell === "primary").map((node) => node.props.title);
@@ -343,13 +549,12 @@ it("starts reconnects without an offset and ignores malformed offset data", () =
   expect(html()).toContain("2026-11-17</span> 18:40:15");
   expect(html()).toContain("2026-11-17</span> 18:40:14");
 });
-it("corrects the Raw gutter but copies the unchanged original, and leaves access parsing alone", async () => {
+it("corrects the Raw gutter but copies the unchanged original, and leaves access parsing alone", () => {
   errorStream(); offset("32400"); const raw = errorLine("18:40:14", "raw"); send(raw);
   change(SegmentedControl, "label", "보기 모드", "raw");
   const gutter = elements(tree).find((node) => node.type === "time" && node.props["aria-hidden"] === "true")!;
   expect(gutter.props.children).toBe("18:40:14");
-  click(button("보이는 줄 복사")); await Promise.resolve();
-  expect(navigator.clipboard.writeText).toHaveBeenCalledWith(raw);
+  expect(copied(copyButton("보이는 줄 복사"))).toBe(raw);
   change(SegmentedControl, "label", "로그 파일", "access"); render(); live(); offset("-18000"); send(access("/access"));
   const accessGutter = elements(tree).find((node) => node.type === "time" && node.props["aria-hidden"] === "true")!;
   expect(accessGutter.props.children).toBe("23:32:08");
@@ -398,7 +603,7 @@ it.each(["clear", "evict"])("keeps selected 기타 at zero after %s and hides it
   expect(paths()).toHaveLength(mode === "clear" ? 0 : 2000);
 });
 
-it("adds processing facts only to the expanded row and copies the nginx request ID", async () => {
+it("adds processing facts only to the expanded row and copies the nginx request ID", () => {
   const rid = "4f1c9a7e2b6d4c03a8e1f5b2d9c07e46";
   render(); live();
   send(access("/retry") + ` nv=1 rt=0.184 rid=${rid} sn=example.test sp=443 peer=192.0.2.50 us=502, 200 uct=- urt=0.060, 0.118 ua=unix:/fixture=2.sock`);
@@ -408,9 +613,7 @@ it("adds processing facts only to the expanded row and copies the nginx request 
     expect(html()).toContain(label);
   }
   const facts = elements(tree).find((node) => node.type === Facts)!.props.items as { value: ReactNode }[];
-  click(facts.flatMap(({ value }) => elements(value)).find((node) => node.type === Button && node.props["aria-label"] === "요청 ID 복사")!);
-  await Promise.resolve();
-  expect(navigator.clipboard.writeText).toHaveBeenCalledWith(rid);
+  expect(copied(copyButton("요청 ID 복사", facts.flatMap(({ value }) => elements(value))))).toBe(rid);
 });
 
 it.each([

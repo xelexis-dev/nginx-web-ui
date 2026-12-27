@@ -3,7 +3,7 @@
 //! may hold `Authorization`, so both are sealed at rest; this is the one place they are unsealed.
 //! Delivery to subscribers (which targets, recording the attempt) belongs to the dispatcher.
 
-use super::send::{SendOptions, WebhookRequest, WebhookSendResult, send_webhook};
+use super::send::{SendOptions, WebhookRequest, WebhookSendResult, send_webhook_checked};
 use super::{NotificationEvent, RenderContext, WebhookFormat, render_request};
 use crate::crypto::SecretBox;
 
@@ -16,8 +16,8 @@ pub struct DeliveryConfig {
     pub body_template: Option<String>,
 }
 
-pub const URL_UNREADABLE: &str = "저장된 URL 을 복호화할 수 없습니다(암호화 키 유실). URL 을 다시 입력하세요.";
-pub const HEADERS_UNREADABLE: &str = "저장된 헤더를 복호화할 수 없습니다(암호화 키 유실). 헤더를 다시 입력하세요.";
+pub const URL_UNREADABLE: &str = "저장된 Webhook 주소를 열 수 없습니다. 주소를 다시 입력하세요.";
+pub const HEADERS_UNREADABLE: &str = "저장된 헤더를 열 수 없습니다. 헤더를 다시 입력하세요.";
 pub const HEADERS_DAMAGED: &str = "저장된 헤더가 손상됐습니다. 헤더를 다시 입력하세요.";
 
 /// Sealed headers are a JSON object of strings (what the admin form writes). Anything else is
@@ -34,26 +34,47 @@ fn parse_sealed_headers(plain: &str) -> Option<Vec<(String, String)>> {
 /// Unseals a stored target. Failure is almost always a lost data key: the message says "enter it
 /// again" rather than the target silently never sending.
 pub fn open_target(secrets: &SecretBox, url_enc: &str, headers_enc: Option<&str>, format: &str, body_template: Option<String>) -> Result<DeliveryConfig, String> {
-    let url = secrets.open(Some(url_enc)).ok_or(URL_UNREADABLE)?;
-    let headers = match headers_enc.filter(|h| !h.is_empty()) {
-        None => Vec::new(),
-        Some(sealed) => {
-            let plain = secrets.open(Some(sealed)).ok_or(HEADERS_UNREADABLE)?;
-            parse_sealed_headers(&plain).ok_or(HEADERS_DAMAGED)?
-        }
-    };
+    let url = open_url(secrets, url_enc)?;
+    let headers = open_headers(secrets, headers_enc)?;
     Ok(DeliveryConfig { url, headers, format: WebhookFormat::parse(format), body_template })
+}
+
+pub(crate) fn open_url(secrets: &SecretBox, url_enc: &str) -> Result<String, String> {
+    secrets.open(Some(url_enc)).ok_or_else(|| URL_UNREADABLE.to_owned())
+}
+
+pub(crate) fn open_headers(secrets: &SecretBox, headers_enc: Option<&str>) -> Result<Vec<(String, String)>, String> {
+    let Some(sealed) = headers_enc.filter(|value| !value.is_empty()) else { return Ok(Vec::new()) };
+    let plain = secrets.open(Some(sealed)).ok_or(HEADERS_UNREADABLE)?;
+    parse_sealed_headers(&plain).ok_or_else(|| HEADERS_DAMAGED.to_owned())
 }
 
 /// Renders and sends once. A render failure (a broken custom template) is a result with no
 /// attempt, like a bad URL.
 pub async fn deliver_with_config(client: &super::send::HttpClient, config: &DeliveryConfig, event: &NotificationEvent, ctx: RenderContext<'_>, options: &SendOptions) -> WebhookSendResult {
+    let Ok(result) = deliver_checked(client, config, event, ctx, options, || async {
+        Ok::<_, std::convert::Infallible>(())
+    }).await;
+    result
+}
+
+pub(crate) async fn deliver_checked<E, F>(
+    client: &super::send::HttpClient,
+    config: &DeliveryConfig,
+    event: &NotificationEvent,
+    ctx: RenderContext<'_>,
+    options: &SendOptions,
+    before_retry: impl Fn() -> F + Send,
+) -> Result<WebhookSendResult, E>
+where
+    F: Future<Output = Result<(), E>> + Send,
+{
     let rendered = match render_request(config.format, config.body_template.as_deref(), event, ctx) {
         Ok(rendered) => rendered,
-        Err(error) => return WebhookSendResult { ok: false, status: None, attempts: 0, error: Some(error), response_snippet: None },
+        Err(error) => return Ok(WebhookSendResult { ok: false, status: None, attempts: 0, error: Some(error), response_snippet: None }),
     };
     let request = WebhookRequest { url: config.url.clone(), body: rendered.body, content_type: rendered.content_type.to_owned(), headers: config.headers.clone() };
-    send_webhook(client, &request, options).await
+    send_webhook_checked(client, &request, options, before_retry).await
 }
 
 #[cfg(test)]
@@ -90,8 +111,8 @@ mod tests {
         let s = secrets();
         let url = s.seal("https://h.test/x").unwrap();
         let foreign = SecretBox::from_key([7u8; 32]).seal("x").unwrap();
-        assert_eq!(open_target(&s, &foreign, None, "generic", None).unwrap_err(), "저장된 URL 을 복호화할 수 없습니다(암호화 키 유실). URL 을 다시 입력하세요.");
-        assert_eq!(open_target(&s, &url, Some(&foreign), "generic", None).unwrap_err(), "저장된 헤더를 복호화할 수 없습니다(암호화 키 유실). 헤더를 다시 입력하세요.");
+        assert_eq!(open_target(&s, &foreign, None, "generic", None).unwrap_err(), "저장된 Webhook 주소를 열 수 없습니다. 주소를 다시 입력하세요.");
+        assert_eq!(open_target(&s, &url, Some(&foreign), "generic", None).unwrap_err(), "저장된 헤더를 열 수 없습니다. 헤더를 다시 입력하세요.");
         for damaged in ["not json", "[1,2]", "{\"a\":1}", "null"] {
             let sealed = s.seal(damaged).unwrap();
             assert_eq!(open_target(&s, &url, Some(&sealed), "generic", None).unwrap_err(), "저장된 헤더가 손상됐습니다. 헤더를 다시 입력하세요.", "{damaged}");

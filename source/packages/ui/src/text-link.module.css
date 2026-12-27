@@ -24,16 +24,18 @@
   font-weight: var(--fw-medium);
   text-decoration: none;
 }
-.back:hover {
+.back:hover,
+.back:focus-visible {
   text-decoration: underline;
 }
-/* Ink: a navigation link in a meta or foot row, 13/20 --text-1, underlined on hover. */
+/* Ink: a navigation link in a meta or foot row, 13/20 --text-1, underlined on hover and keyboard focus. */
 .ink {
   color: var(--text-1);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   text-decoration: none;
 }
-.ink:hover {
+.ink:hover,
+.ink:focus-visible {
   text-decoration: underline;
 }

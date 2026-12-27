@@ -1,6 +1,8 @@
 "use client";
 
+import { rememberScreen } from "@/lib/return-screen";
 import { startVisibleInterval } from "@/lib/visible-interval";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   PageHeader,
@@ -18,7 +20,7 @@ import {
   SeriesKey,
   TimeSeriesChart,
 } from "@/components/chart/time-series-chart";
-import { RANGES, type RangeKey } from "@/lib/metrics-view";
+import { isRangeKey, RANGES, type RangeKey } from "@/lib/metrics-view";
 import { collectionHealth } from "./health";
 import { Time, ZoneLabel } from "@/components/time/time";
 import styles from "./metrics.module.css";
@@ -28,6 +30,9 @@ import styles from "./metrics.module.css";
 // (루트에 Suspense 를 넣었다가 프리렌더가 깨진 전례가 있다).
 
 const POLL_MS = 30_000;
+/** The limit of the server-side reads (`lib/api-client.ts`). A read that never ends would hold back every poll. */
+const READ_TIMEOUT_MS = 15_000;
+const LOAD_ERROR = "지표를 불러오지 못했습니다. 잠시 후 다시 시도하세요.";
 
 interface GlobalPoint {
   t: number;
@@ -85,17 +90,23 @@ function formatBytes(n: number): string {
   return `${n} B`;
 }
 
-function formatRate(n: number): string {
+/** The axis adds the decimals its step needs by itself (`axisLabels`). */
+function axisRate(n: number): string {
   if (n >= 100) return n.toFixed(0);
   if (n >= 10) return n.toFixed(1);
   return n.toFixed(2);
 }
 
-/** Panels drawn as skeletons of the chart height while the first load runs. */
+/** 「0.00」 is said of a real 0 only: one dropped connection in ten minutes is 「0.0017」. */
+function formatRate(n: number): string {
+  return n > 0 && n < 0.01 ? n.toPrecision(2) : axisRate(n);
+}
+
+/** Panels drawn as skeletons of the chart height during the first load and while a newly chosen range is read. */
 const SKELETON_PANELS = [
   { title: "활성 연결", wide: false },
   { title: "초당 요청 / 연결", wide: false },
-  { title: "드롭된 연결", wide: true },
+  { title: "초당 드롭된 연결", wide: true },
   { title: "도메인별 요청 수", wide: true },
 ];
 
@@ -116,27 +127,51 @@ export function MetricsView({
   /** 수집 상태를 판정할 현재 시각. 미리보기가 고정 표본으로 같은 화면을 그리려고 쓴다. */
   now?: () => number;
 }) {
-  const [range, setRange] = useState<RangeKey>(initialRange);
+  // Back and Forward mount the view with the kept page data of its first load, so the range in the address wins.
+  // It is asked of the router: while a new page is drawn, `window.location` still names the page before it.
+  const inAddress = useSearchParams().get("range");
+  const [range, setRange] = useState<RangeKey>(isRangeKey(inAddress) ? inAddress : initialRange);
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(
     async (key: RangeKey, signal?: AbortSignal) => {
+      // Its own controller, so that `signal.aborted` still means "nobody waits for this answer".
+      const request = new AbortController();
+      const stop = () => request.abort();
+      signal?.addEventListener("abort", stop);
+      const limit = setTimeout(stop, READ_TIMEOUT_MS);
       try {
         const res = await fetch(`${dataPath}?range=${key}`, {
-          signal,
+          signal: request.signal,
           cache: "no-store",
         });
-        if (!res.ok) throw new Error(`서버가 ${res.status} 를 돌려줬습니다.`);
+        if (signal?.aborted) return;
+        if (res.status === 401 && res.headers.get("www-authenticate") === 'Session realm="nginx-web-ui"') {
+          rememberScreen();
+          window.location.assign("/login");
+          return;
+        }
+        if (!res.ok) {
+          const body: unknown = await res.json().catch(() => null);
+          const failure = body && typeof body === "object" && "error" in body ? body.error : null;
+          const message = failure && typeof failure === "object" && "message" in failure
+            ? failure.message
+            : null;
+          if (!signal?.aborted) setError(typeof message === "string" && message.trim() ? message : LOAD_ERROR);
+          return;
+        }
         const payload: Payload = await res.json();
+        if (signal?.aborted) return;
         setData(payload);
         setError(null);
-      } catch (err) {
-        if ((err as Error).name === "AbortError") return;
-        setError(err instanceof Error ? err.message : String(err));
+      } catch {
+        if (!signal?.aborted) setError(LOAD_ERROR);
       } finally {
-        setLoading(false);
+        clearTimeout(limit);
+        signal?.removeEventListener("abort", stop);
+        if (!signal?.aborted) setLoading(false);
       }
     },
     [dataPath],
@@ -145,23 +180,46 @@ export function MetricsView({
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    void load(range, controller.signal);
+    // No read starts while one is open, so a late old answer cannot replace a newer one.
+    let reading = false;
+    const read = async () => {
+      if (reading) return;
+      reading = true;
+      await load(range, controller.signal);
+      reading = false;
+    };
+    void read();
     // 데이터가 분당 한 번만 바뀌므로 30초면 충분하다(알림 벨과 같은 주기).
-    const stop = startVisibleInterval(
-      () => void load(range, controller.signal),
-      POLL_MS,
-    );
+    const stop = startVisibleInterval(() => void read(), POLL_MS);
     return () => {
       controller.abort();
       stop();
     };
   }, [range, load]);
 
+  // The charts of the range chosen before never stand under the new one, nor its error.
+  function changeRange(next: string) {
+    if (next === range) return;
+    setRange(next as RangeKey);
+    setData(null);
+    setError(null);
+    setLoading(true);
+  }
+
   // URL 에 범위를 남긴다 — 새로고침·공유에도 같은 화면이 나오게(audit 화면 관용).
+  // On a new document the router joins in replaceState in an effect of its root, right after this one. The timer comes
+  // after both; without it the entry loses the state of the router, and Back to it changes only the address.
   useEffect(() => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("range", range);
-    window.history.replaceState(null, "", url.toString());
+    const pathname = window.location.pathname;
+    const timer = setTimeout(() => {
+      const url = new URL(window.location.href);
+      if (url.pathname !== pathname) return;
+      url.searchParams.set("range", range);
+      window.history.replaceState(null, "", url.toString());
+      // The shell has already stored the address without this range.
+      rememberScreen();
+    });
+    return () => clearTimeout(timer);
   }, [range]);
 
   const globalTimes = data?.global.map((p) => p.t) ?? [];
@@ -195,7 +253,7 @@ export function MetricsView({
           <Select
             options={RANGES.map((r) => ({ value: r.key, label: r.label }))}
             value={range}
-            onChange={(v) => setRange(v as RangeKey)}
+            onChange={changeRange}
             aria-label="표시 범위"
           />
         </div>
@@ -206,7 +264,7 @@ export function MetricsView({
       {error && (
         <Banner
           tone="warning"
-          title={<>지표를 불러오지 못했습니다: {error}</>}
+          title={error}
         />
       )}
       {loading && !data && (
@@ -241,11 +299,13 @@ export function MetricsView({
 
           <div className={styles.panels}>
             <div className={styles.chartSection}>
-              <div className={styles.chartHeading}>
-                <h3>활성 연결</h3>
-                <ZoneLabel values={globalTimes} small />
-              </div>
               <TimeSeriesChart
+                heading={
+                  <div className={styles.chartHeading}>
+                    <h3>활성 연결</h3>
+                    <ZoneLabel values={globalTimes} small />
+                  </div>
+                }
                 times={globalTimes}
                 area
                 series={[
@@ -257,18 +317,22 @@ export function MetricsView({
                   },
                 ]}
                 ariaLabel="활성 연결 추이"
-                emptyLabel="아직 표본이 없습니다."
+                summarize="values"
+                emptyLabel="아직 표시할 데이터가 없습니다."
               />
             </div>
 
             <div className={styles.chartSection}>
-              <div className={styles.chartHeading}>
-                <h3>초당 요청 / 연결</h3>
-                <ZoneLabel values={globalTimes} small />
-              </div>
               <TimeSeriesChart
+                heading={
+                  <div className={styles.chartHeading}>
+                    <h3>초당 요청 / 연결</h3>
+                    <ZoneLabel values={globalTimes} small />
+                  </div>
+                }
                 times={globalTimes}
                 format={formatRate}
+                axisFormat={axisRate}
                 series={[
                   {
                     key: "req",
@@ -284,17 +348,21 @@ export function MetricsView({
                   },
                 ]}
                 ariaLabel="초당 요청 및 연결 추이"
+                summarize="named-series"
               />
             </div>
 
             <div className={`${styles.chartSection} ${styles.panelWide}`}>
-              <div className={styles.chartHeading}>
-                <h3>드롭된 연결</h3>
-                <ZoneLabel values={globalTimes} small />
-              </div>
               <TimeSeriesChart
+                heading={
+                  <div className={styles.chartHeading}>
+                    <h3>초당 드롭된 연결</h3>
+                    <ZoneLabel values={globalTimes} small />
+                  </div>
+                }
                 times={globalTimes}
                 format={formatRate}
+                axisFormat={axisRate}
                 series={[
                   {
                     key: "drop",
@@ -305,16 +373,24 @@ export function MetricsView({
                   },
                 ]}
                 area
-                ariaLabel="드롭된 연결 추이"
+                ariaLabel="초당 드롭된 연결 추이"
+                summarize="named-series"
               />
             </div>
 
             <div className={`${styles.chartSection} ${styles.panelWide}`}>
-              <div className={styles.chartHeading}>
-                <h3>도메인별 요청 수</h3>
-                <ZoneLabel values={data.domains.times} small />
-              </div>
               <TimeSeriesChart
+                heading={
+                  <div className={styles.chartHeading}>
+                    <h3>도메인별 요청 수</h3>
+                    <ZoneLabel values={data.domains.times} small />
+                    {data.domains.ranking.length > data.domains.series.length && (
+                      <span className={styles.chartNote}>
+                        요청이 많은 {data.domains.series.length}개만 선으로 표시
+                      </span>
+                    )}
+                  </div>
+                }
                 times={data.domains.times}
                 series={data.domains.series.map((s, i) => ({
                   key: s.host,
@@ -323,8 +399,13 @@ export function MetricsView({
                   slot: i,
                 }))}
                 ariaLabel="도메인별 요청 수 추이"
-                emptyLabel="아직 집계된 요청이 없습니다."
+                emptyLabel="아직 표시할 데이터가 없습니다."
               />
+              {data.domains.series.length > 0 && (
+                <p className={styles.chartNote}>
+                  마지막 구간은 덜 집계됐을 수 있습니다.
+                </p>
+              )}
 
               {data.domains.ranking.length > 0 && (
                 <Table label="도메인별 요청 수">

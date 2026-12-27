@@ -7,6 +7,8 @@ import { LoginScreen, type LoginScreenState } from "@/components/auth/login-scre
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "로그인" };
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -57,5 +59,7 @@ function loginState(error: string | undefined, pending: string | undefined): Log
   if (error === "disabled") return "disabled";
   if (error === "passkey") return "passkey-error";
   if (error === "TwoFactorExpired") return "expired";
+  if (error === "AccessDenied") return "external-cancelled";
+  if (error === "OAuthCallbackError") return "external-failed";
   return error ? "error" : "default";
 }

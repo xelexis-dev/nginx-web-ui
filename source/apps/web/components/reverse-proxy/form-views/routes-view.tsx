@@ -16,6 +16,16 @@ import {
 } from "@repo/presentation/nginx/server-summary";
 import type { LocationInput } from "../server-form-vm";
 import formStyles from "@/components/reverse-proxy/server-form.module.css";
+// Nodes before this release still answer 「location 1 (/): …」.
+const ROUTE_PREFIX = /^(?:location|경로)\s+(\d+)/i;
+/** The path a message is about, counted from 1. Only a number at the start names a path. */
+export function routeNumber(message: string | undefined): number | undefined {
+  const match = message?.match(ROUTE_PREFIX);
+  return match ? Number(match[1]) : undefined;
+}
+export function routeMessage(message: string): string {
+  return message.replace(ROUTE_PREFIX, "경로 $1");
+}
 export function locationError(
   fieldErrors: Record<string, string> | undefined,
   index: number,
@@ -25,8 +35,9 @@ export function locationError(
   );
   if (indexed) return indexed[1];
   const message = fieldErrors?.locations;
-  const match = message?.match(/location\s+(\d+)/i);
-  return match && Number(match[1]) === index + 1 ? message : undefined;
+  return message && routeNumber(message) === index + 1
+    ? routeMessage(message)
+    : undefined;
 }
 export function RoutesView({
   locations,
@@ -52,7 +63,7 @@ export function RoutesView({
   editor: (index: number) => ReactNode;
 }) {
   const unindexed =
-    fieldErrors?.locations && !/location\s+\d+/i.test(fieldErrors.locations);
+    fieldErrors?.locations && routeNumber(fieldErrors.locations) === undefined;
   const missing = (route: LocationInput) =>
     route.mode === "upstream" &&
     (!!route.upstreamError ||
@@ -197,7 +208,7 @@ export function RoutesView({
                         aria-controls={`route-block-${index}-body`}
                         onClick={() => onToggle(index)}
                       >
-                        <span className={open.has(index) ? formStyles.pfExpandedChevron : undefined}><Icon name="chevronDown" /></span>
+                        <span className={`${formStyles.pfRouteChevron}${open.has(index) ? ` ${formStyles.pfExpandedChevron}` : ""}`}><Icon name="chevronDown" /></span>
                       </IconButton>
                       <IconButton
                         size="sm"

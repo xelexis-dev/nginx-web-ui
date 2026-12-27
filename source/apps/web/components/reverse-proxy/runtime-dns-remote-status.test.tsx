@@ -6,7 +6,7 @@ const renderToStaticMarkup = (node: ReactNode) => renderMarkup(<ToastProvider>{n
 const mock = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/lib/api-page", () => ({ readPageView: mock.read }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useActionState: () => [{ ok: false }, () => {}, false] }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 import NewServer from "@/app/(node)/nodes/[id]/reverse-proxy/new/page";
 import EditServer from "@/app/(node)/nodes/[id]/reverse-proxy/[sid]/edit/page";
 import ServerDetail from "@/app/(node)/nodes/[id]/reverse-proxy/[sid]/page";
@@ -32,7 +32,7 @@ const cases = [
   ["stream edit", "/stream/l/edit", () => EditStream({ params: Promise.resolve({ id: "n", streamId: "l" }) }), { stream }],
   ["stream detail", "/stream/l", () => StreamDetail({ params: Promise.resolve({ id: "n", streamId: "l" }) }), { stream }],
 ] as const;
-beforeEach(() => mock.read.mockReset());
+beforeEach(() => { mock.read.mockReset(); });
 it.each(cases)("%s uses only the target status from its single gateway view", async (name, route, page, data) => {
   for (const runtimeDns of [{ available: false, reason: "대상 노드 DNS 포트 충돌" }, { available: true, reason: null }, undefined]) {
     mock.read.mockClear();

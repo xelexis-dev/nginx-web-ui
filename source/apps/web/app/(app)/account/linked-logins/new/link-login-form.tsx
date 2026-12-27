@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import Link from "next/link";
 import { useActionState } from "react";
 import {
@@ -24,9 +25,10 @@ export function LinkLoginForm({
     useApiAction<AccountState>({ id: "account.startLink", args: [] }),
     { ok: false },
   );
+  const focusError = useFormErrorFocus(state);
 
   return (
-    <form action={formAction} className={styles.form}>
+    <form action={formAction} onSubmit={focusError} className={styles.form} noValidate>
       <FormErrors errors={state.fieldErrors} targets={{ currentPassword: "link-current-password" }} />
       <FormStack>
         <Card id="link-provider" title="외부 로그인">

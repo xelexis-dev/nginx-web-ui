@@ -1,7 +1,7 @@
 import type { ChangeEvent, ComponentProps, ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { Button, IconButton, TextLink, Checkbox, FileInput, Icon, TextArea, buttonClassName, linkClassName } from "@repo/ui";
+import { describe, expect, it, vi } from "vitest";
+import { Button, IconButton, TextLink, Checkbox, FileInput, Icon, SearchField, TextArea, buttonClassName, linkClassName } from "@repo/ui";
 
 describe("action semantics", () => {
   it("keeps native form attributes and caller classes", () => {
@@ -57,6 +57,28 @@ it("keeps native checkbox/file attributes and raw textarea wrapping", () => {
   expect(input).not.toContain("aria-hidden");
   expect(renderToStaticMarkup(<FileInput accept=".pem" disabled aria-label="파일" />)).toContain('type="file"');
   expect(renderToStaticMarkup(<TextArea mono name="config" defaultValue="server {}" />)).toContain('wrap="off"');
+});
+
+it("offers a named clear button while a search holds text, and keeps the focus in the box", () => {
+  type Part = ReactElement<{ children?: Part[]; label?: string; onClick?: () => void; ref?: { current: unknown } }>;
+  const onChange = vi.fn();
+  let parts: Part[] = [];
+  function Probe({ value }: { value: string }) {
+    const box = SearchField({ label: "서버 검색", value, onChange }) as Part;
+    parts = box.props.children!;
+    return box;
+  }
+
+  expect(renderToStaticMarkup(<Probe value="" />)).not.toContain("<button");
+  const html = renderToStaticMarkup(<Probe value="example" />);
+  expect(html).toMatch(/<button[^>]*aria-label="검색어 지우기"/);
+  expect(html.match(/<button[^>]*>/)![0]).toContain('type="button"');
+
+  const focus = vi.fn();
+  parts.find((part) => part?.type === "input")!.props.ref!.current = { focus };
+  parts.find((part) => part?.type === IconButton)!.props.onClick!();
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("");
+  expect(focus).toHaveBeenCalledOnce();
 });
 
 it("marks button-styled links as controls without caller attributes", () => {

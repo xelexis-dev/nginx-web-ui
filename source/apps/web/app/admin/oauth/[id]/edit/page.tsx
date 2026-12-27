@@ -7,6 +7,8 @@ import { ProviderForm } from "../../provider-form";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "공급자 수정" };
+
 export default async function EditOAuthProviderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const provider = await readPageApi<ProviderView & { callbackUrl: string }>(`/api/ui/v1/admin/oauth/${encodeURIComponent(id)}`);
@@ -26,6 +28,7 @@ export default async function EditOAuthProviderPage({ params }: { params: Promis
           enabled: provider.enabled,
           sortOrder: provider.sortOrder,
         }}
+        linkedUsers={provider.linkedUsers}
         callbackUrl={provider.callbackUrl}
       />
     </section>

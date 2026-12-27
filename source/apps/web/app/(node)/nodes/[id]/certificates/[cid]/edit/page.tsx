@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { redirect } from "next/navigation";
@@ -16,6 +17,7 @@ import {
 import { readPageApi } from "@/lib/api-page";
 import type { SessionView } from "@repo/contracts";
 import { loadNodePageAll } from "@/lib/node-page";
+import { routeParam } from "@/lib/route-param";
 
 // 노드의 인증서 설정 수정 화면. 폼 본문은
 // components/certificates/certificate-edit-form.tsx — 로컬
@@ -62,8 +64,8 @@ interface NodeCertificateResponse {
     staging: boolean;
     challengeType: CertificateChallengeType;
     dnsProvider: string | null;
-    /** 토큰이 **있는지**만 온다 — 원문은 계약에서 빠져 있다. */
-    hasDnsToken: boolean;
+    /** 토큰이 **있는지**만 온다 — 원문은 계약에서 빠져 있다. 구 노드에는 키 자체가 없을 수 있다. */
+    hasDnsToken?: unknown;
     /**
      * 노드에 **저장된** ACME 연락 주소(그 대상의 계정이 아직 없으면 `null`).
      * 폼의 기본값이 되는 값이라 위 헤더의 순서대로 여기가 우선이다.
@@ -81,9 +83,14 @@ interface EditCertificateFormData {
   defaults: Omit<CertificateEditFormProps["defaults"], "email">;
   /** 노드에 저장된 연락 주소. 폼 기본값의 **1순위**(위 헤더). */
   acmeEmail: string | null;
-  hasStoredToken: boolean;
+  /** `undefined` = 노드가 말하지 않았다. 폼은 그때 「있으면」이라고 쓴다. */
+  hasStoredToken?: boolean;
   /** `"acme"` 가 아니면 이 화면이 존재하지 않는다 — 아래에서 교체 화면으로 보낸다. */
   source: CertificateSource;
+}
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/certificates/[cid]/edit", "인증서 수정", props);
 }
 
 export default async function EditNodeCertificatePage({
@@ -91,7 +98,8 @@ export default async function EditNodeCertificatePage({
 }: {
   params: Promise<{ id: string; cid: string }>;
 }) {
-  const { id, cid } = await params;
+  const { id, cid: segment } = await params;
+  const cid = routeParam(segment);
   const basePath = `/nodes/${id}/certificates`;
 
   const loaded = await loadNodePageAll<"certificate", EditCertificateFormData>({
@@ -102,7 +110,7 @@ export default async function EditNodeCertificatePage({
     paths: { certificate: `/api/v1/certificates/${encodeURIComponent(cid)}` },
     subjects: { certificate: "그 인증서를" },
     // 「다시 시도」는 이 수정 화면, 「목록으로 돌아가기」는 목록이다.
-    retryHref: `${basePath}/${cid}/edit`,
+    retryHref: `${basePath}/${encodeURIComponent(cid)}/edit`,
     listHref: basePath,
     toViewModel: (raw) => {
       const { certificate } = raw.certificate as NodeCertificateResponse;
@@ -131,7 +139,7 @@ export default async function EditNodeCertificatePage({
         // 「[object Object]」가 들어앉고 저장하는 순간 노드의 연락처가 그걸로
         // 바뀐다.
         acmeEmail: readNullableText(certificate.acmeEmail, "acmeEmail"),
-        hasStoredToken: certificate.hasDnsToken,
+        hasStoredToken: typeof certificate.hasDnsToken === "boolean" ? certificate.hasDnsToken : undefined,
         // **읽는다** — 화면에 나가지는 않지만 아래 `:!== "acme"` 가 **어느 화면을
         // 보여줄지**를 이 값으로 정한다. 그냥 통과시키면 노드가 이상한 값을 줬을 때
         // 「acme 가 아니다」가 참이 되어 **말없이 교체 화면으로 보내진다** — §9 카드가
@@ -156,7 +164,7 @@ export default async function EditNodeCertificatePage({
   // 오는 길은 주소를 직접 친 경우뿐인데, 그때 404 로 막는 것보다 원하는 화면으로
   // 보내는 것이 맞다. 노드가 PATCH 를 409 로 거절하기도 하지만
   // (`updateCertificateRow`), 그건 저장을 눌러야 보인다.
-  if (loaded.data.source !== "acme") redirect(`${basePath}/${cid}/replace`);
+  if (loaded.data.source !== "acme") redirect(`${basePath}/${encodeURIComponent(cid)}/replace`);
 
   // 폼 기본값의 **2순위**만 여기서 온다 — 노드에 그 대상의 ACME 계정이 아직
   // 없을 때(`acmeEmail === null`)뿐이다. 로컬 수정 화면과 같은 순서다.
@@ -166,12 +174,13 @@ export default async function EditNodeCertificatePage({
     <section className={layout.page}>
       <PageHeader
         title={<>인증서 수정</>}
+        description={loaded.data.defaults.alias || loaded.data.defaults.domains[0]}
       />
       <CertificateEditForm
         target={{ kind: "node", id, name: loaded.node.name }}
         action={{ id: "node.updateNodeCertificate", args: [id] }}
         id={cid}
-        cancelHref={`${basePath}/${cid}`}
+        cancelHref={`${basePath}/${encodeURIComponent(cid)}`}
         hasStoredToken={loaded.data.hasStoredToken}
         // **저장된 주소가 먼저다.** 뒤집으면 무변경 저장이 노드의 연락처를
         // 조용히 덮는다(위 헤더) — 로컬과 같은 순서로 둔다.

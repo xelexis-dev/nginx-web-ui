@@ -88,13 +88,13 @@ export function AuditDetail({
 
       <Surface as="div">
         <Facts
+          columns={2}
           items={[
             { term: <>시간</>, value: <Time value={at} /> },
             {
               term: <>사용자</>,
               value: <>{formatAuditActor(data)}</>,
             },
-            { term: <>액션</>, value: <>{action}</> },
             { term: <>대상</>, value: <>{target ?? "—"}</> },
             { term: <>IP</>, value: <>{ip ?? "—"}</> },
           ]}

@@ -62,6 +62,12 @@ import { ADMIN_UI_PORT } from "./self-proxy";
  */
 export type ListenContext = "http" | "stream-tcp" | "stream-udp";
 
+/** 포트를 쓰는 것. `name` 은 서버의 이름이나 Stream의 대상이다. */
+export interface PortHolder {
+  readonly kind: "admin" | "database" | "dns" | "nginx" | "server" | "stream";
+  readonly name?: string;
+}
+
 export interface ReservedPorts {
   /**
    * **이 인스턴스의 다른 프로세스**가 TCP 로 듣는 포트(node 앱, 내장 DB). nginx 가
@@ -86,17 +92,15 @@ export interface ReservedPorts {
    */
   readonly streamTcp: readonly number[];
   /**
-   * 포트 → **그 포트를 차지한 것의 이름**(「리버스 프록시 shop.example.com」 등).
+   * 포트 → **그 포트를 쓰는 것**. 제품이 스스로 쓰는 포트는 저장된 행보다 먼저 담겨,
+   * 3000에 Stream이 저장돼 있어도 관리 화면의 포트로 부른다.
    *
-   * **판정에는 쓰이지 않는다** — 오직 오류 문구를 구체적으로 만들기 위한 것이다.
-   * 없으면 메시지가 「무엇이」를 말하지 못할 뿐 거절/통과 결과는 똑같다. 그래서
-   * optional 이다: 판정에 필요한 세 집합은 필수, 표현용인 이것만 선택.
-   *
-   * 한 포트를 여럿이 차지할 수 있다(예: :443 에 리버스 프록시가 여러 개).
-   * 그때는 **먼저 등록된 것 하나**를 담는다 — 목록을 다 나열하면 필드 아래
-   * 한 줄에 들어가지 않고, 운영자가 찾아갈 곳 하나만 있으면 충분하다.
+   * **판정에는 쓰이지 않는다** — 오직 오류 문장이 「무엇이」를 말하기 위한 것이고,
+   * 그래서 optional 이다. 한 포트를 여럿이 쓰면 **먼저 등록된 것 하나**를 담는다.
    */
-  readonly owners?: Readonly<Record<number, string>>;
+  readonly owners?: Readonly<Record<number, PortHolder>>;
+  /** Stream이 쓰는 포트의 이름. 서버와 Stream이 한 포트에 함께 저장돼 있을 수 있어 나눈다. */
+  readonly streamOwners?: Readonly<Record<number, PortHolder>>;
 }
 
 /** 예약 포트에 걸렸을 때 던지는 오류. 메시지가 그대로 사용자에게 보이는 문장이다. */
@@ -112,6 +116,25 @@ export class ReservedPortError extends Error {
   }
 }
 
+/** 소리 내어 읽은 숫자 뒤의 은/는. */
+function topic(port: number): string {
+  return /[013678]$/.test(String(port)) ? "은" : "는";
+}
+
+/** API의 `control/reserved_ports.rs` 와 같은 문장이다(`reserved-ports.cases.json`). */
+function refusal(port: number, { kind, name }: PortHolder): string {
+  const place = (label: string) => (name ? `${label} 「${name}」에서` : `${label}에서`);
+  const holder = {
+    admin: "관리 화면이",
+    database: "관리 화면의 데이터베이스가",
+    dns: "「실행 중에 이름 확인」이",
+    nginx: "nginx가 기본으로",
+    server: place("리버스 프록시"),
+    stream: place("Stream"),
+  }[kind];
+  return `${port}${topic(port)} ${holder} 쓰는 포트라 사용할 수 없습니다.`;
+}
+
 /**
  * 예약 포트면 `ReservedPortError` 를, 아니면 `null` 을 돌려준다. 던지지 않는 형태를
  * 따로 두는 것은 화면이 「이미 저장된 행이 예약 포트에 걸려 있다」를 표시할 수
@@ -122,52 +145,27 @@ export function findReservedPortConflict(
   context: ListenContext,
   reserved: ReservedPorts,
 ): ReservedPortError | null {
-  // 「무엇이 차지했는가」. 없으면 그 자리를 통째로 비운다 — 「(알 수 없음)」 같은
-  // 자리표시자는 아무것도 알려주지 않으면서 문장만 길게 만든다.
-  const owner = reserved.owners?.[port];
-  const by = owner ? `(${owner})` : "";
+  const conflict = (
+    kind: ReservedPortError["kind"],
+    holder: PortHolder | undefined,
+    unknown: PortHolder["kind"],
+  ) => new ReservedPortError(port, kind, refusal(port, holder ?? { kind: unknown }));
 
   if (context === "stream-udp") {
-    if (!reserved.processUdp?.includes(port)) return null;
-    return new ReservedPortError(
-      port,
-      "process",
-      `UDP 포트 ${port} 는 이 인스턴스의 다른 구성요소${by}가 씁니다. 다른 포트를 쓰세요.`,
-    );
+    return reserved.processUdp?.includes(port)
+      ? conflict("process", reserved.owners?.[port], "admin")
+      : null;
   }
-
   if (reserved.process.includes(port)) {
-    return new ReservedPortError(
-      port,
-      "process",
-      `포트 ${port} 는 이 인스턴스의 다른 구성요소${by || "(웹 앱 또는 데이터베이스)"}가 씁니다. ` +
-        `nginx 가 이 포트를 먼저 잡으면 그 구성요소가 시작하지 못해 관리 화면까지 함께 멈춥니다. 다른 포트를 쓰세요.`,
-    );
+    return conflict("process", reserved.owners?.[port], "admin");
   }
-
+  // 예약 집합은 `enabled` 도 인증서 발급 상태도 보지 않고 모은다(껐다 켜는 경로로 구멍이
+  // 돌아오지 않게). 그래서 지금 듣고 있다고 말하지 않는다.
   if (context === "stream-tcp" && reserved.http.includes(port)) {
-    // **「듣고 있습니다」라고 하지 않는다.** 예약 집합은 `enabled` 도 인증서 발급
-    // 상태도 보지 않고 모으므로(그래야 「껐다가 다시 켜는」 경로로 구멍이 돌아오지
-    // 않는다), 그중에는 **지금 리스닝하지 않는 것**이 섞여 있다. 그걸 「듣고 있다」고
-    // 말하면 운영자가 목록에서 꺼진 행을 보고 제품이 거짓말한다고 판단하게 된다.
-    return new ReservedPortError(
-      port,
-      "http",
-      `포트 ${port} 는 이 nginx 의 HTTP 설정이 이미 차지하고 있습니다${by || "(관리 화면·HTTP·HTTPS 또는 등록된 리버스 프록시)"}. ` +
-        `stream 이 같은 포트를 TCP 로 잡으면 nginx 가 아예 시작되지 않습니다 — 그 HTTP 항목이 지금 꺼져 있거나 ` +
-        `인증서 발급 전이어도, 켜지는 순간 그렇게 됩니다. 다른 포트를 쓰거나 그 항목을 옮기세요.`,
-    );
+    return conflict("http", reserved.owners?.[port], "server");
   }
-
   if (context === "http" && reserved.streamTcp.includes(port)) {
-    return new ReservedPortError(
-      port,
-      "stream",
-      `포트 ${port} 는 등록된 TCP stream 이 차지하고 있습니다${by}. ` +
-        `같은 포트를 HTTP 쪽에서도 잡으면 nginx 가 아예 시작되지 않습니다 — 그 stream 이 지금 꺼져 있어도 ` +
-        `켜지는 순간 그렇게 됩니다. 그 stream 을 옮기거나 지운 뒤 다시 시도하세요.`,
-    );
+    return conflict("stream", reserved.streamOwners?.[port], "stream");
   }
-
   return null;
 }

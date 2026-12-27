@@ -24,7 +24,7 @@ const diff: ConfigDiff = {
       label: "app_pool",
       status: "changed",
       changes: [
-        { field: "서버", before: "10.0.1.10:3000", after: "10.0.1.11:3000" },
+        { field: "servers", before: ["10.0.1.10:3000"], after: ["10.0.1.11:3000"] },
       ],
     },
   ],
@@ -74,11 +74,7 @@ function ReviewTemplate({
     : diff;
   return (
     <div className={[styles.page, styles.reviewBackdrop].join(" ")}>
-      <PageHeader
-        eyebrow={label}
-        title="리버스 프록시"
-        description="저장된 설정과 적용할 변경 사항을 확인합니다."
-      />
+      <PageHeader title="리버스 프록시" />
       {available && !open ? (
         <div>
           <Button onClick={() => setOpen(true)}>검토 미리보기</Button>
@@ -86,7 +82,7 @@ function ReviewTemplate({
       ) : null}
       {!available ? (
         <Banner tone="error" title="노드에 연결할 수 없습니다">
-          연결 상태를 확인하세요.
+          주소와 인증서 신뢰 설정을 확인하세요.
         </Banner>
       ) : null}
       {available ? (
@@ -158,7 +154,7 @@ export const HistoryPanel: Story = {
   name: "이력 diff 패널",
   render: () => (
     <div className={styles.page}>
-      <PageHeader title="변경 이력" description="저장된 스냅샷의 차이입니다." />
+      <PageHeader title="적용 이력" />
       <ConfigDiffView variant="panel" diff={diff} />
     </div>
   ),
@@ -167,10 +163,7 @@ export const ResultStates: Story = {
   name: "적용 결과와 노드 오류",
   render: () => (
     <div className={styles.page}>
-      <PageHeader
-        title="적용 결과"
-        description="로컬 검사 결과와 노드 연결 오류를 구분합니다."
-      />
+      <PageHeader title="적용 결과" />
       <Surface title="검사 통과">
         <ApplyResult
           result={{
@@ -190,7 +183,7 @@ export const ResultStates: Story = {
           nodeError: {
             failure: {
               kind: "unreachable",
-              message: "노드에 연결할 수 없습니다.",
+              message: "노드에 연결할 수 없습니다. 주소와 인증서 신뢰 설정을 확인하세요.",
             },
             nodeId: "preview-node",
             retryHref: "#retry",

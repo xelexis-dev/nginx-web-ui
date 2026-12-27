@@ -9,6 +9,9 @@ pub struct PublisherStore {
     pub(super) root: PathBuf,
     #[cfg(test)]
     pub(super) capacity_probe:Option<super::capacity::Probe>,
+    /// While true no operation record can be saved, as on a full disk.
+    #[cfg(test)]
+    pub(super) records_full:std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -98,7 +101,7 @@ pub(super) fn uuid(id: &str) -> Result<()> {
 }
 
 impl PublisherStore {
-    pub(super) fn at(root:PathBuf)->Self {Self{root,#[cfg(test)]capacity_probe:None}}
+    pub(super) fn at(root:PathBuf)->Self {Self{root,#[cfg(test)]capacity_probe:None,#[cfg(test)]records_full:Default::default()}}
 
     pub fn open(_config: &RuntimeConfig) -> Result<Self, StepError> { Self::open_root() }
 

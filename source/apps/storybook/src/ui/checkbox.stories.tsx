@@ -74,7 +74,7 @@ export const InFieldGroup: Story = {
     <FieldGroup
       id="events"
       legend="보낼 사건"
-      error="사건을 하나 이상 고르세요."
+      error="보낼 사건을 하나 이상 고르세요."
     >
       <div
         style={{
@@ -84,20 +84,15 @@ export const InFieldGroup: Story = {
         }}
       >
         {[
-          [
-            "certificate.expiring",
-            "인증서 · 만료 예정",
-            "만료 30일 전부터 하루 한 번",
-          ],
-          ["apply.failed", "적용 · 실패", "nginx -t 또는 reload 실패"],
-          ["node.unreachable", "노드 · 연결 끊김", undefined],
-        ].map(([value, label, description]) => (
+          ["cert.renewal_due", "인증서 · 만기 도래 (수동 갱신 필요)"],
+          ["cert.failed", "인증서 · 발급 실패"],
+          ["config.apply-skipped", "시스템 · 설정 적용 제외"],
+        ].map(([value, label]) => (
           <Checkbox
             key={value}
             name="events"
             value={value}
             label={label}
-            description={description}
             tile
           />
         ))}

@@ -116,6 +116,14 @@
   background: var(--bg-hover);
   color: var(--text-1);
 }
+.links a[aria-current] {
+  background: var(--bg-nav-active);
+  color: var(--text-1);
+  font-weight: 500;
+}
+.links a[aria-current] svg {
+  color: var(--accent-text);
+}
 .theme {
   display: flex;
   justify-content: space-between;
@@ -134,6 +142,15 @@
   color: var(--danger-text);
   font-weight: var(--fw-regular);
 }
-.signOut:hover {
+.signOut:hover:not(:disabled) {
   background: var(--danger-bg);
+}
+.signOut:disabled {
+  color: var(--text-disabled);
+  cursor: progress;
+}
+/* The two labels of the waiting button stay on the row's left edge. */
+.signOut > span > span {
+  justify-content: flex-start;
+  gap: var(--sp-2);
 }

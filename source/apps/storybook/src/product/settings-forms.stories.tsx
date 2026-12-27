@@ -1,6 +1,6 @@
 // The production forms, rendered through the existing no-network API action adapter.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { PageHeader } from "@repo/ui";
+import { FormStack, PageHeader } from "@repo/ui";
 import { UserForm } from "@/app/admin/users/user-form";
 import { SecurityForm } from "@/app/admin/security/security-form";
 import { SmtpForm } from "@/app/admin/settings/smtp/smtp-form";
@@ -11,6 +11,8 @@ import { WebhookForm } from "@/app/admin/notifications/webhooks/webhook-form";
 import { NodeNewView } from "@/app/(app)/nodes/node-new-view";
 import { APP_SEMVER } from "@/lib/version";
 import { MetricsForm } from "@/app/admin/settings/general/metrics-form";
+import { RetentionForm } from "@/app/admin/settings/general/retention-form";
+import { RETENTION } from "./fixtures";
 import { NodeEditView } from "@/app/(node)/nodes/[id]/edit/node-edit-view";
 import { ChangePasswordForm } from "@/app/(app)/account/change-password-form";
 import layout from "@/components/page-layout.module.css";
@@ -56,7 +58,7 @@ function SettingsForm({ kind }: { kind: keyof typeof pages }) {
         />
       ) : null}
       {kind === "general" ? (
-        <><BaseUrlForm defaultValue="https://nginx.example.test" /><MetricsForm defaultRetentionDays="30" defaultExcludedHosts="" /></>
+        <FormStack><BaseUrlForm defaultValue="https://nginx.example.test" /><MetricsForm defaultRetentionDays="30" defaultExcludedHosts="" /><RetentionForm values={RETENTION} /></FormStack>
       ) : null}
       {kind === "oauth" ? <ProviderForm mode="create" /> : null}
       {kind === "oauthEdit" ? (
@@ -82,7 +84,7 @@ function SettingsForm({ kind }: { kind: keyof typeof pages }) {
             label: "운영팀",
             address: "operators@example.test",
             enabled: true,
-            events: ["certificate.failed"],
+            events: ["cert.failed"],
           }}
         />
       ) : null}

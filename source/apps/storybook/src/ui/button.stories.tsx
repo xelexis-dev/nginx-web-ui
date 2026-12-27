@@ -2,6 +2,7 @@ import { Button, Icon, buttonClassName, type ButtonVariant } from "@repo/ui";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { webFont } from "../web-font";
 
 const variants: ButtonVariant[] = ["primary", "secondary", "danger", "ghost", "dangerQuiet", "dangerOutline"];
 
@@ -313,7 +314,7 @@ export const LoadingStableWidth: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByRole("button", { name: "변경 사항 저장" });
-    await document.fonts.load(getComputedStyle(button).font); // measure in the web font, not the fallback it swaps from
+    await webFont(canvasElement);
     const idle = button.getBoundingClientRect().width;
     await userEvent.click(button);
     const busy = canvas.getByRole("button", { name: "저장 중…" });

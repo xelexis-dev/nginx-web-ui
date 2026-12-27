@@ -87,8 +87,24 @@
   font-weight: var(--fw-semibold);
 }
 
+.excluded {
+  color: var(--warning-text);
+  font-weight: var(--fw-medium);
+}
+
 .muted {
   color: var(--text-2);
+}
+
+/* 「구성」: a narrow label leaves the value its line, and the small words never break inside. */
+@media (min-width: 769px) {
+  .overviewGrid > .sectionStack:last-child dl[data-layout="grid"] > div {
+    grid-template-columns: var(--size-kv-sm) minmax(0, 1fr);
+  }
+  .overviewGrid > .sectionStack:last-child dl[data-layout="grid"] .small {
+    display: inline-block;
+    white-space: nowrap;
+  }
 }
 
 .small {
@@ -151,6 +167,18 @@
 @media (max-width: 1023px) {
   .overviewGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .overviewGrid > :first-child {
+    container: overview-first-column / inline-size;
+  }
+
+  @container overview-first-column (max-width: 640px) {
+    .overviewGrid table[aria-label="서버 상태"] > :is(thead, tbody) > tr > :is(th, td):nth-child(4):not([colspan]) {
+      display: none;
+    }
   }
 }
 

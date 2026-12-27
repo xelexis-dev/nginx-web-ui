@@ -220,7 +220,7 @@ pub async fn update_retention(state: &AppState, actor: &SessionPrincipal, ctx: &
     tx.query_one(&format!("SELECT pg_advisory_xact_lock({})", retention::LOCK), &[]).await.map_err(unavailable)?;
     let prior = retention_policies(&*tx).await?;
     if expected != prior {
-        return Err(AdminError::Refused("보존 기간이 변경되었습니다. 화면을 새로 고친 뒤 다시 저장하세요.".into()));
+        return Err(AdminError::Refused("보존 기간이 변경됐습니다. 새로고침한 뒤 다시 저장하세요.".into()));
     }
     let mut schedules_cleanup = false;
     if prior != days {

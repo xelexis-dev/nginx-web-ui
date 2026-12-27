@@ -56,7 +56,7 @@ pub(crate) fn fixture_prepare_records(candidate:&StorageSelection, attempt_id:&s
     }).unwrap();
     let mut records=vec![Record{seq:first_seq,step:Step::S4Prepare,state:StepState::Intent,at:"2026-10-28T00:00:00Z".into(),data:Some(data(None))}];
     if completed {
-        let prepared=Prepared{payload:Some(StagedPayload{id:"00000000-0000-4000-8000-000000000002".into(),manifest_sha256:"c".repeat(64),skipped:vec![]}),key_receipt:Some(key)};
+        let prepared=Prepared{payload:Some(StagedPayload{id:"00000000-0000-4000-8000-000000000002".into(),manifest_sha256:"c".repeat(64),skipped:vec![],exclusions_boot:None}),key_receipt:Some(key)};
         records.push(Record{seq:first_seq+1,step:Step::S4Prepare,state:StepState::Done,at:"2026-10-28T00:00:01Z".into(),data:Some(data(Some(prepared)))});
     }
     records

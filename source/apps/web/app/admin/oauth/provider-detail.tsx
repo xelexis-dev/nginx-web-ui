@@ -69,7 +69,7 @@ export function ProviderDetailView({
           code={provider.callbackUrl}
           description={provider.callbackUrl.startsWith("http")
             ? undefined
-            : "공개 주소가 없어 경로만 보입니다. 「사이트 설정 › 일반」에서 공개 주소를 채우세요."}
+            : <>앱 주소가 없어 경로만 보입니다. 「<Link href="/admin/settings/general" className={linkClassName()}>사이트 설정 › 일반</Link>」에서 앱 주소를 입력하세요.</>}
         />
       </Surface>
     </section>

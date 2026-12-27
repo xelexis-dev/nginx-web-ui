@@ -1,11 +1,10 @@
 import { TemplatePreview } from "./preview";
 import { FormErrors } from "@/components/form-errors";
 // Template: a create/edit page (Storybook only). The contract a form screen follows, built from
-// @repo/ui alone: header with a back link, the form's own error when saving failed, then titled
+// @repo/ui alone: header without a back link, the form's own error when saving failed, then titled
 // sections whose fields flow in two columns (Card), and the action row. Saving
 // is a preview: the form only shows its states.
 import {
-  Banner,
   Button,
   Field,
   Card,
@@ -39,8 +38,7 @@ function FormTemplate({
   return (
     <TemplatePreview className={styles.page}>
       <PageHeader
-        title="새 업스트림"
-        description="요청을 나눠 보낼 대상 서버 묶음을 만듭니다. 저장한 뒤 「설정 적용」으로 nginx에 반영합니다."
+        title="새 Upstream"
       />
       <form
         className={styles.stack}
@@ -50,21 +48,17 @@ function FormTemplate({
         {failed ? (
           <FormErrors
             errors={{
-              name: "같은 이름의 업스트림이 이미 있습니다.",
+              name: "이미 존재하는 이름입니다.",
               servers: "대상을 하나 이상 입력하세요.",
             }}
             targets={{ name: id("name"), servers: id("servers") }}
           />
         ) : null}
         <FormStack>
-          <Banner
-            tone="info"
-            title="저장한 변경은 머리줄의 적용으로 nginx에 반영합니다."
-          />
           <Card
             id={id("basics")}
-            title="기본"
-            description="이름과 부하 분산 방식"
+            title="Upstream"
+            errorCount={failed ? 1 : 0}
           >
             <div className={formFieldsClassName({ columns: 2 })}>
               <Field
@@ -73,7 +67,7 @@ function FormTemplate({
                 required
                 hint="영문, 숫자, _ 만 씁니다."
                 error={
-                  failed ? "같은 이름의 업스트림이 이미 있습니다." : undefined
+                  failed ? "이미 존재하는 이름입니다." : undefined
                 }
               >
                 <TextInput
@@ -100,7 +94,7 @@ function FormTemplate({
               <Field
                 label="설명"
                 htmlFor={id("note")}
-                hint="목록에 함께 보입니다."
+                optional
                 wide
               >
                 <TextArea name="note" />
@@ -110,7 +104,7 @@ function FormTemplate({
           <Card
             id={id("targets")}
             title="대상 서버"
-            description="한 줄에 하나, host:port"
+            errorCount={failed ? 1 : 0}
           >
             <div className={formFieldsClassName({ columns: 2 })}>
               <Field
@@ -118,6 +112,7 @@ function FormTemplate({
                 htmlFor={id("servers")}
                 required
                 wide
+                hint="한 줄에 하나"
                 error={failed ? "대상을 하나 이상 입력하세요." : undefined}
               >
                 <TextArea
@@ -188,9 +183,9 @@ const meta = {
   decorators: [
     productFrame((args) => ({
       path: args.remote
-        ? "/nodes/preview-node/reverse-proxy/upstreams"
-        : "/reverse-proxy/upstreams",
-      label: "새 업스트림",
+        ? "/nodes/preview-node/reverse-proxy/upstreams/new"
+        : "/reverse-proxy/upstreams/new",
+      label: "새로 만들기",
       role: "editor",
     })),
   ],
@@ -219,18 +214,13 @@ export const ProxySummaryRail: Story = {
     <TemplatePreview className={styles.page}>
       <PageHeader
         title="새 서버"
-        description="저장한 뒤 설정 적용으로 nginx에 반영합니다."
       />
       <form
         className={styles.formWithRail}
         onSubmit={(event) => event.preventDefault()}
       >
         <FormStack>
-          <Banner
-            tone="info"
-            title="저장한 변경은 머리줄의 적용으로 nginx에 반영합니다."
-          />
-          <Card id="template-proxy-basics" title="기본">
+          <Card id="template-proxy-basics" title="서버">
             <div className={formFieldsClassName({ columns: 2 })}>
               <Field label="도메인" htmlFor="proxy-domain">
                 <TextInput id="proxy-domain" defaultValue="app.example.test" />
@@ -244,7 +234,6 @@ export const ProxySummaryRail: Story = {
         <aside className={styles.summaryRail}>
           <Surface
             title="한눈에 보기"
-            description="저장할 설정입니다. 저장한 뒤 「설정 적용」 전까지 nginx에는 반영되지 않습니다."
           >
             <Facts
               items={[

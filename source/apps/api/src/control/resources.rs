@@ -2,7 +2,7 @@
 use super::{
     performance as perf,
     server_patch::ServerPatch,
-    reserved_ports::{ListenContext, NGINX_BASE_LISTEN_PORTS, ReservedPorts},
+    reserved_ports::{self as ports, ListenContext, NGINX_BASE_LISTEN_PORTS, PortHolder, ReservedPorts},
     validation as valid,
 };
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
         principal::db_unavailable,
     },
     contracts::{Actor, FormInput},
-    error::ApiError,
+    error::{ApiError, OTHER_CONFIG_WORK},
     state::AppState,
 };
 use axum::http::StatusCode;
@@ -347,7 +347,7 @@ fn parse_stream_unbounded(raw: &Value, reserved: &ReservedPorts) -> Result<Value
             if runtime_dns && super::internal_socket::is_unix_target(&target) {
                 error.to_string()
             } else if runtime_dns {
-                "DNS이름:포트 형식으로 입력하세요. IP 주소에는 실행 중 이름 확인을 켤 수 없습니다."
+                "DNS이름:포트 형식으로 입력하세요. IP 주소에는 「실행 중에 이름 확인」을 켤 수 없습니다."
                     .into()
             } else {
                 "host:port 형식으로 입력하세요. (예: 10.0.0.5:5432)".into()
@@ -457,7 +457,7 @@ fn parse_server_with(
         let mut locations = Vec::new();
         let list = raw["locations"].as_array().cloned().unwrap_or_default();
         if list.is_empty() {
-            errors.insert("locations".into(), "location을 최소 1개 추가하세요.".into());
+            errors.insert("locations".into(), "경로를 최소 1개 추가하세요.".into());
         }
         for (i, l) in list.iter().enumerate() {
             // Like 1.17.2: a location is named by its path once the path is accepted,
@@ -465,14 +465,14 @@ fn parse_server_with(
             let parsed = (|| -> std::result::Result<Value, String> {
                 if !l.is_object() {
                     return Err(format!(
-                        "location {}: 설정 형식이 올바르지 않습니다.",
+                        "경로 {}: 설정 형식이 올바르지 않습니다.",
                         i + 1
                     ));
                 }
                 let path = trimmed(&l["path"]);
                 valid::assert_valid_location_path(&path)
-                    .map_err(|e| format!("location {}: {e}", i + 1))?;
-                let at = |e: &dyn std::fmt::Display| format!("location {} ({path}): {e}", i + 1);
+                    .map_err(|e| format!("경로 {}: {e}", i + 1))?;
+                let at = |e: &dyn std::fmt::Display| format!("경로 {} ({path}): {e}", i + 1);
                 let location_runtime_dns = valid::parse_runtime_dns_flag(l).map_err(|e| at(&e))?;
                 let retry=match l.get("retryOtherInstances"){None=>false,Some(Value::Bool(value))=>*value,_=>return Err(at(&"재시도 설정은 참 또는 거짓이어야 합니다."))};
                 let target = if l["mode"] == "direct" {
@@ -493,7 +493,7 @@ fn parse_server_with(
                     }
                     let id = trimmed(&l["upstreamId"]);
                     if id.is_empty() {
-                        return Err(at(&"upstream을 선택하세요."));
+                        return Err(at(&"Upstream을 선택하세요."));
                     }
                     ("upstreamId", id)
                 };
@@ -549,7 +549,7 @@ fn parse_server_with(
                 "upstream의 이름 확인 방식은 그 upstream에서 선택하세요.".into(),
             );
         } else if upstream.is_empty() {
-            errors.insert("upstreamId".into(), "upstream을 선택하세요.".into());
+            errors.insert("upstreamId".into(), "Upstream을 선택하세요.".into());
         }
         if let Some(d) = record(
             &mut errors,
@@ -619,7 +619,8 @@ fn parse_server_with(
         if let Err(e) = perf::validate_performance_conflicts(cfg) {
             let msg = e.to_string();
             errors.insert(
-                if msg.contains("gzip") {
+                // The other message names a path, which may contain the word.
+                if msg.starts_with("gzip") {
                     "gzip"
                 } else {
                     "cache"
@@ -647,7 +648,17 @@ fn parse_server_with(
     Ok(out)
 }
 
+type ReadError = fn(tokio_postgres::Error) -> ApiError;
+
+fn read_unavailable(_: tokio_postgres::Error) -> ApiError {
+    db_unavailable()
+}
+
 pub async fn list(client: &impl GenericClient, kind: Resource) -> Result<Vec<Value>, ApiError> {
+    list_with(client, kind, read_unavailable).await
+}
+
+async fn list_with(client: &impl GenericClient, kind: Resource, read_error: ReadError) -> Result<Vec<Value>, ApiError> {
     let order = match kind {
         Resource::Upstream => "name",
         Resource::Server => "server_name",
@@ -662,12 +673,16 @@ pub async fn list(client: &impl GenericClient, kind: Resource) -> Result<Vec<Val
     Ok(client
         .query(&sql, &[])
         .await
-        .map_err(|_| db_unavailable())?
+        .map_err(read_error)?
         .into_iter()
         .map(|r| r.get(0))
         .collect())
 }
 pub async fn get(client: &impl GenericClient, kind: Resource, id: &str) -> Result<Value, ApiError> {
+    get_with(client, kind, id, read_unavailable).await
+}
+
+async fn get_with(client: &impl GenericClient, kind: Resource, id: &str, read_error: ReadError) -> Result<Value, ApiError> {
     if id.contains('\0') { return Err(field_error("id","NUL 문자는 사용할 수 없습니다.")); }
     let sql = format!(
         "SELECT {} FROM {} WHERE id=$1",
@@ -677,7 +692,7 @@ pub async fn get(client: &impl GenericClient, kind: Resource, id: &str) -> Resul
     client
         .query_opt(&sql, &[&id])
         .await
-        .map_err(|_| db_unavailable())?
+        .map_err(read_error)?
         .map(|r| r.get(0))
         .ok_or_else(ApiError::not_found)
 }
@@ -685,9 +700,9 @@ pub async fn reserved_ports(
     client: &impl GenericClient,
     state: &AppState,
 ) -> Result<ReservedPorts, ApiError> {
-    reserved_ports_except(client,state,None).await
+    reserved_ports_except(client,state,None,read_unavailable).await
 }
-async fn reserved_ports_except(client:&impl GenericClient,state:&AppState,exclude:Option<&str>)->Result<ReservedPorts,ApiError>{
+async fn reserved_ports_except(client:&impl GenericClient,state:&AppState,exclude:Option<&str>,read_error: ReadError)->Result<ReservedPorts,ApiError>{
     let dbport = state
         .config
         .database_url
@@ -700,54 +715,29 @@ async fn reserved_ports_except(client:&impl GenericClient,state:&AppState,exclud
         process: vec![webport, state.config.listen.port(), dbport],
         http_plain: vec![80,super::self_proxy::ADMIN_UI_PORT],
         http_tls: vec![443],
+        http: NGINX_BASE_LISTEN_PORTS.into(),
+        owners: ports::own_holders(webport, state.config.listen.port(), dbport),
         ..Default::default()
     };
     crate::dns_guard::reserve_port(&mut out, &crate::dns_guard::status(&state.config));
-    for p in NGINX_BASE_LISTEN_PORTS {
-        out.http.push(p);
-        out.owners.entry(p).or_insert_with(|| {
-            if p == super::self_proxy::ADMIN_UI_PORT {
-                format!("관리 화면 :{p}")
-            } else {
-                format!("nginx 기본 리스너 :{p}")
-            }
-        });
-    }
-    for s in list(client, Resource::Server).await? {
+    for s in list_with(client, Resource::Server, read_error).await? {
         if s["id"].as_str().is_some_and(|id|Some(id)==exclude) {continue;}
         if let Some(port)=s["listen"].as_u64().filter(|p| *p>0 && *p<=65535) {out.http_plain.push(port as u16);}
         if let Some(port)=s["config"]["tlsPort"].as_u64().filter(|p| *p>0 && *p<=65535) {out.http_tls.push(port as u16);}
-        for (v, suffix) in [
-            (&s["listen"], ""),
-            (&s["config"]["tlsPort"], " 의 HTTPS 포트"),
-        ] {
+        for v in [&s["listen"], &s["config"]["tlsPort"]] {
             if let Some(p) = v.as_u64().filter(|p| *p > 0 && *p <= 65535) {
                 out.http.push(p as u16);
-                out.owners.entry(p as u16).or_insert_with(|| {
-                    format!(
-                        "리버스 프록시 {}{suffix}",
-                        s["serverName"].as_str().unwrap_or("(이름 없음)")
-                    )
-                });
+                out.owners.entry(p as u16).or_insert_with(|| PortHolder::server(&s));
             }
         }
     }
-    for s in list(client, Resource::Stream).await? {
+    for s in list_with(client, Resource::Stream, read_error).await? {
         if s["protocol"] == "tcp" {
             if let Some(p) = s["listen"].as_u64().filter(|p| *p > 0 && *p <= 65535) {
                 out.stream_tcp.push(p as u16);
-                out.owners.entry(p as u16).or_insert_with(|| {
-                    format!("stream → {}", s["proxyPass"].as_str().unwrap_or(""))
-                });
+                out.stream_owners.entry(p as u16).or_insert_with(|| PortHolder::stream(&s));
             }
         }
-    }
-    for (p, label) in [
-        (webport, "웹 앱 (PORT)"),
-        (state.config.listen.port(), "API (API_PORT)"),
-        (dbport, "데이터베이스 (DATABASE_URL)"),
-    ] {
-        out.owners.entry(p).or_insert_with(|| label.into());
     }
     out.http.sort_unstable();
     out.http.dedup();
@@ -755,8 +745,8 @@ async fn reserved_ports_except(client:&impl GenericClient,state:&AppState,exclud
     out.stream_tcp.dedup();
     Ok(out)
 }
-async fn resolve_server(client: &impl GenericClient, built: &mut Value) -> Result<Vec<Value>, ApiError> {
-    let upstreams = list(client, Resource::Upstream).await?;
+async fn resolve_server(client: &impl GenericClient, built: &mut Value, read_error: ReadError) -> Result<Vec<Value>, ApiError> {
+    let upstreams = list_with(client, Resource::Upstream, read_error).await?;
     let cfg = &built["config"];
     for target in std::iter::once(cfg).chain(cfg["locations"].as_array().into_iter().flatten()) {
         if target["resolveAtRuntime"] == true {
@@ -782,7 +772,7 @@ async fn resolve_server(client: &impl GenericClient, built: &mut Value) -> Resul
         if !upstreams.iter().any(|u| u["id"] == id) {
             return Err(field_error(
                 "upstreamId",
-                "선택한 upstream을 찾을 수 없습니다.",
+                "선택한 Upstream을 찾을 수 없습니다.",
             ));
         }
     }
@@ -793,7 +783,7 @@ async fn resolve_server(client: &impl GenericClient, built: &mut Value) -> Resul
                     field_error(
                         "locations",
                         format!(
-                            "location {} ({}): 선택한 upstream을 찾을 수 없습니다.",
+                            "경로 {} ({}): 선택한 Upstream을 찾을 수 없습니다.",
                             i + 1,
                             l["path"].as_str().unwrap_or("")
                         ),
@@ -806,7 +796,7 @@ async fn resolve_server(client: &impl GenericClient, built: &mut Value) -> Resul
     }
     if let Some(id) = built["certificateId"].as_str() {
         let row=client.query_opt("SELECT status::text FROM certificates WHERE id=$1", &[&id])
-            .await.map_err(|_|db_unavailable())?
+            .await.map_err(read_error)?
             .ok_or_else(||field_error("certificateId","선택한 인증서를 찾을 수 없습니다."))?;
         if row.get::<_,String>(0)!="issued" {
             return Err(field_error("certificateId","발급이 완료된 인증서만 선택할 수 있습니다. 인증서 발급 상태를 확인한 뒤 다시 저장하세요."));
@@ -879,22 +869,20 @@ pub(crate) fn listener_ports(server: &Value) -> [(&'static str, Option<u64>); 2]
     [("listen", server["listen"].as_u64()), ("tlsPort", tls)]
 }
 async fn check_listener_conflicts(
-    client: &impl GenericClient, kind: Resource, built: &Value, id: &str, before: Option<&Value>,
+    client: &impl GenericClient, kind: Resource, built: &Value, id: &str, before: Option<&Value>, read_error: ReadError,
 ) -> Result<(), ApiError> {
     if kind == Resource::Upstream { return Ok(()); }
     let names: HashSet<String> = built["serverName"].as_str().unwrap_or("")
         .split_whitespace().map(str::to_ascii_lowercase).collect();
     let old_names:HashSet<String>=before.and_then(|old|old["serverName"].as_str()).unwrap_or("")
         .split_whitespace().map(str::to_ascii_lowercase).collect();
-    for other in list(client, kind).await? {
+    for other in list_with(client, kind, read_error).await? {
         if other["id"].as_str() == Some(id) { continue; }
         if kind == Resource::Stream {
             if other["listen"] == built["listen"] && other["protocol"] == built["protocol"]
                 && !before.is_some_and(|old| old["listen"]==built["listen"] && old["protocol"]==built["protocol"]) {
-                return Err(field_error("listen", format!(
-                    "포트 {}/{} 는 이미 stream 「{}」이 사용합니다. 다른 포트를 선택하세요.",
-                    built["listen"], built["protocol"].as_str().unwrap_or("").to_ascii_uppercase(), other["id"].as_str().unwrap_or("")
-                )));
+                let port = format!("{}/{}", built["listen"], built["protocol"].as_str().unwrap_or("").to_ascii_uppercase());
+                return Err(field_error("listen", PortHolder::stream(&other).refusal(&port, "")));
             }
         } else if other["serverName"].as_str().unwrap_or("").split_whitespace()
             .any(|name| names.contains(&name.to_ascii_lowercase())) {
@@ -909,7 +897,7 @@ async fn check_listener_conflicts(
                         continue;
                     }
                     return Err(field_error(field, format!(
-                        "포트 {port} 에서 리버스 프록시 「{}」와 서버 이름이 겹칩니다. 이름 또는 포트를 변경하세요.",
+                        "이 서버 이름과 {port} 포트를 리버스 프록시 「{}」에서 이미 씁니다. 이름이나 포트를 바꾸세요.",
                         other["serverName"].as_str().unwrap_or("")
                     )));
                 }
@@ -918,6 +906,37 @@ async fn check_listener_conflicts(
     }
     Ok(())
 }
+/// `places` are the first server name and path pairs, `total` counts all of them.
+fn upstream_in_use(places: &[(&str, &str)], total: i64) -> String {
+    let named = places
+        .iter()
+        .map(|(server, path)| format!("{} {path}", server.split_whitespace().next().unwrap_or("(이름 없음)")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rest = match total - places.len() as i64 {
+        0 => String::new(),
+        more => format!(" 외 {more}곳"),
+    };
+    format!("이 Upstream을 쓰는 경로가 있습니다: {named}{rest}. 그 경로의 대상을 먼저 바꾼 뒤 다시 시도하세요.")
+}
+fn disk_full(error: &tokio_postgres::Error) -> Option<ApiError> {
+    (error.code() == Some(&tokio_postgres::error::SqlState::DISK_FULL)).then(|| {
+        ApiError::new(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "insufficient_storage",
+            "저장 공간이 부족해 저장하지 못했습니다. 디스크 공간을 확보한 뒤 다시 시도하세요.",
+        )
+    })
+}
+
+fn save_read_error(error: tokio_postgres::Error) -> ApiError {
+    disk_full(&error).unwrap_or_else(db_unavailable)
+}
+
+fn save_sql_error(error: tokio_postgres::Error) -> ApiError {
+    disk_full(&error).unwrap_or_else(|| sql_error(error))
+}
+
 fn sql_error(e: tokio_postgres::Error) -> ApiError {
     match e.code().map(|c| c.code()) {
         Some("23505") => field_error("name", "이미 존재하는 이름입니다."),
@@ -955,14 +974,10 @@ fn check_new_upstream_loops(
     candidate: &Value,
     previous: Option<&Value>,
     consumers: &[Value],
+    // Before/after checks share one DNS answer per name, including rebinding names.
+    resolve: super::internal_targets::Resolve,
 ) -> Result<(), ApiError> {
     if !config.in_container { return Ok(()); }
-    // Before/after checks share one DNS answer per endpoint, including rebinding names.
-    let answers = std::cell::RefCell::new(BTreeMap::new());
-    let resolve_cached = |host: &str, port: u16| {
-        answers.borrow_mut().entry((host.to_owned(), port))
-            .or_insert_with(|| super::internal_targets::system_resolve(host, port)).clone()
-    };
     for server in consumers {
         let uses = |group: &Value| {
             let groups = std::slice::from_ref(group);
@@ -978,7 +993,7 @@ fn check_new_upstream_loops(
             let empty = |_: &str, _: u16| Vec::new();
             let resolve: super::internal_targets::Resolve = if group["resolveAtRuntime"] == true {
                 &empty
-            } else { &resolve_cached };
+            } else { resolve };
             group["servers"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|member| {
                 member.split_whitespace().next().and_then(|entry| entry.rsplit_once(':'))
                     .and_then(|(host, value)| value.parse::<u16>().ok().map(|value| (host, value)))
@@ -1025,7 +1040,7 @@ pub async fn mutate(
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "config_busy",
-            "다른 설정 작업을 처리 중입니다. 잠시 후 다시 시도하세요.",
+            OTHER_CONFIG_WORK,
         )
     })?;
     if id.is_some_and(|value|value.contains('\0')) { return Err(field_error("id","NUL 문자는 사용할 수 없습니다.")); }
@@ -1039,7 +1054,15 @@ pub async fn mutate(
         None
     };
     let mut client = state.db.get().await.map_err(|_| db_unavailable())?;
-    let tx = client.transaction().await.map_err(|_| db_unavailable())?;
+    let save = matches!(operation, Mutation::Create | Mutation::Update | Mutation::PatchServer);
+    let read_error: ReadError = if save { save_read_error } else { read_unavailable };
+    let finish_error = |error| {
+        if save && let Some(error) = disk_full(&error) {
+            return error;
+        }
+        ApiError::internal()
+    };
+    let tx = client.transaction().await.map_err(read_error)?;
     let id = if operation == Mutation::Create {
         uuid::Uuid::new_v4().to_string()
     } else {
@@ -1050,7 +1073,7 @@ pub async fn mutate(
             .into()
     };
     let before = if operation != Mutation::Create {
-        Some(get(&*tx, kind, &id).await?)
+        Some(get_with(&*tx, kind, &id, read_error).await?)
     } else {
         None
     };
@@ -1067,8 +1090,10 @@ pub async fn mutate(
     if kind == Resource::Upstream && matches!(operation,Mutation::Delete|Mutation::Update) {
         if let Some(old) = before.as_ref().and_then(|v|v["name"].as_str()).filter(|name|operation==Mutation::Delete || raw["name"].as_str().map(str::trim)!=Some(*name)) {
             let target=old;
-            let used:bool=tx.query_one("SELECT EXISTS(SELECT 1 FROM nginx_servers s CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.config->'locations')='array' THEN s.config->'locations' ELSE '[]'::jsonb END) l WHERE substring(lower(l->>'proxyPass') from '^http://([^/?#]+)')=lower($1) OR ($2::boolean AND l->>'upstreamId'=$3))",&[&target,&(operation==Mutation::Delete),&id]).await.map_err(|_|db_unavailable())?.get(0);
-            if used {return Err(ApiError::new(StatusCode::CONFLICT,"conflict","이 upstream을 사용하는 location이 있습니다. 해당 경로를 먼저 변경한 뒤 이름 변경·삭제를 다시 시도하세요."));}
+            // Same order as the server list, then the order of the paths in the server.
+            // A 1.x row that was never saved since has no paths: its column is the target of 「/」.
+            let used=tx.query("SELECT s.server_name,coalesce(l.location->>'path',''),count(*) OVER () FROM nginx_servers s CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.config->'locations')='array' AND s.config->'locations'<>'[]'::jsonb THEN s.config->'locations' ELSE jsonb_build_array(jsonb_build_object('path','/','upstreamId',s.upstream_id)) END) WITH ORDINALITY l(location,ord) WHERE substring(lower(l.location->>'proxyPass') from '^https?://([^/?#]+)')=lower($1) OR ($2::boolean AND l.location->>'upstreamId'=$3) ORDER BY s.server_name,s.id,l.ord LIMIT 3",&[&target,&(operation==Mutation::Delete),&id]).await.map_err(read_error)?;
+            if let Some(total)=used.first().map(|row|row.get::<_,i64>(2)) {return Err(ApiError::new(StatusCode::CONFLICT,"conflict",upstream_in_use(&used.iter().map(|row|(row.get::<_,&str>(0),row.get::<_,&str>(1))).collect::<Vec<_>>(),total)));}
         }
     }
     let patch_revision = if patch.is_some() {
@@ -1105,30 +1130,33 @@ pub async fn mutate(
                 require_dns_if_needed(state, &row["config"])?;
             }
             if tx.execute("UPDATE nginx_servers SET enabled=$2 WHERE id=$1 AND row_version=$3", &[&id, &enabled, &patch_revision])
-                .await.map_err(sql_error)? == 0
+                .await.map_err(save_sql_error)? == 0
             {
                 return Err(edit_conflict());
             }
-            get(&*tx, kind, &id).await?
+            get_with(&*tx, kind, &id, read_error).await?
         }
         Mutation::Create | Mutation::Update | Mutation::PatchServer => {
             let mut resolved_upstreams=vec![];
+            let lookups = std::sync::Arc::new(super::internal_targets::SaveLookups::new());
             let mut built = match kind {
                 Resource::Upstream => parse_upstream_unbounded(&raw)?,
-                Resource::Stream => parse_stream_unbounded(&raw, &reserved_ports(&*tx, state).await?)?,
+                Resource::Stream => parse_stream_unbounded(&raw, &reserved_ports_except(&*tx, state, None, read_error).await?)?,
                 Resource::Server => {
-                    let reserved = reserved_ports_except(&*tx, state, Some(&id)).await?;
+                    let reserved = reserved_ports_except(&*tx, state, Some(&id), read_error).await?;
                     let input = match &patch {
                         Some(patch) => patch.input(before.as_ref().unwrap())?,
                         None => raw.clone(),
                     };
-                    let mut b = parse_server_for_save(input, reserved, valid::assert_valid_server_config, before.clone()).await?;
-                    resolved_upstreams=resolve_server(&*tx, &mut b).await?;
+                    let names = lookups.clone();
+                    let validate = move |cfg: &Value| names.check(|resolve| valid::validate_server_config_with(cfg, resolve).map(|_| ()));
+                    let mut b = parse_server_for_save(input, reserved, validate, before.clone()).await?;
+                    resolved_upstreams=resolve_server(&*tx, &mut b, read_error).await?;
                     b
                 }
             };
             check_save_sizes(kind, &built, before.as_ref())?;
-            check_listener_conflicts(&*tx,kind,&built,&id,before.as_ref()).await?;
+            check_listener_conflicts(&*tx,kind,&built,&id,before.as_ref(),read_error).await?;
             let dynamic = if kind == Resource::Server {
                 &built["config"]
             } else {
@@ -1141,25 +1169,30 @@ pub async fn mutate(
                 if name.to_ascii_lowercase().starts_with("nwui_resolve_") && !unchanged {
                     return Err(field_error(
                         "name",
-                        "nwui_resolve_ 로 시작하는 이름은 실행 중 이름 확인용으로 예약되어 있습니다.",
+                        "nwui_resolve_로 시작하는 이름은 「실행 중에 이름 확인」이 쓰는 이름이라 사용할 수 없습니다.",
                     ));
                 }
             }
             let checked_config = state.config.clone();
-            let checked_built = built.clone();
+            let mut checked_built = built.clone();
+            if kind == Resource::Upstream { checked_built["id"] = json!(id); }
             let consumers = if kind == Resource::Upstream && state.config.in_container {
-                list(&*tx, Resource::Server).await?
+                list_with(&*tx, Resource::Server, read_error).await?
             } else { vec![] };
             let checked_before = before.clone();
-            let checked_id = id.clone();
             super::internal_targets::blocking(move || {
-                super::internal_targets::check_built_with_upstreams(&checked_config, kind, &checked_built,&resolved_upstreams)?;
-                if kind == Resource::Upstream {
-                    let mut candidate = checked_built;
-                    candidate["id"] = json!(checked_id);
-                    check_new_upstream_loops(&checked_config, &candidate, checked_before.as_ref(), &consumers)?;
-                }
-                Ok::<_, ApiError>(())
+                lookups.check(|resolve| {
+                    super::internal_targets::check_built_with_upstreams(&checked_config, kind, &checked_built,&resolved_upstreams,resolve)?;
+                    if kind == Resource::Upstream {
+                        check_new_upstream_loops(&checked_config, &checked_built, checked_before.as_ref(), &consumers, resolve)?;
+                    }
+                    Ok::<_, ApiError>(())
+                })?;
+                lookups.finish(match kind {
+                    Resource::Upstream => "servers",
+                    Resource::Stream => "proxyPass",
+                    Resource::Server => "locations",
+                })
             }).await??;
             if let Some(patch) = &patch {
                 patch.preserve(before.as_ref().unwrap(), &mut built)?;
@@ -1177,7 +1210,7 @@ pub async fn mutate(
                     };
                     let mut parameters: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&id, &name, servers, &runtime_dns];
                     if !create { parameters.push(&version); }
-                    if tx.execute(sql, &parameters).await.map_err(sql_error)? == 0 { return Err(edit_conflict()); }
+                    if tx.execute(sql, &parameters).await.map_err(save_sql_error)? == 0 { return Err(edit_conflict()); }
                 }
                 Resource::Stream => {
                     let port = built["listen"].as_i64().unwrap() as i32;
@@ -1191,7 +1224,7 @@ pub async fn mutate(
                     };
                     let mut parameters: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&id, &port, &protocol, &target, &runtime_dns];
                     if !create { parameters.push(&version); }
-                    if tx.execute(sql, &parameters).await.map_err(sql_error)? == 0 { return Err(edit_conflict()); }
+                    if tx.execute(sql, &parameters).await.map_err(save_sql_error)? == 0 { return Err(edit_conflict()); }
                 }
                 Resource::Server => {
                     let name = built["serverName"].as_str().unwrap();
@@ -1202,7 +1235,7 @@ pub async fn mutate(
                     if let Some(patch) = &patch {
                         let enabled = patch.enabled(before.as_ref().unwrap());
                         if tx.execute("UPDATE nginx_servers SET certificate_id=$2,config=$3,enabled=$4 WHERE id=$1 AND row_version=$5",
-                            &[&id, &cert, cfg, &enabled, &patch_revision]).await.map_err(sql_error)? == 0
+                            &[&id, &cert, cfg, &enabled, &patch_revision]).await.map_err(save_sql_error)? == 0
                         {
                             return Err(edit_conflict());
                         }
@@ -1214,16 +1247,16 @@ pub async fn mutate(
                         };
                         let mut parameters: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&id, &name, &port, &upstream, &cert, cfg];
                         if !create { parameters.push(&version); }
-                        if tx.execute(sql, &parameters).await.map_err(sql_error)? == 0 { return Err(edit_conflict()); }
+                        if tx.execute(sql, &parameters).await.map_err(save_sql_error)? == 0 { return Err(edit_conflict()); }
                     }
                 }
             }
-            get(&*tx, kind, &id).await?
+            get_with(&*tx, kind, &id, read_error).await?
         }
     };
     if operation != Mutation::Delete && !enabled_only {
-        let upstreams = list(&*tx, Resource::Upstream).await?;
-        let servers = list(&*tx, Resource::Server).await?;
+        let upstreams = list_with(&*tx, Resource::Upstream, read_error).await?;
+        let servers = list_with(&*tx, Resource::Server, read_error).await?;
         super::render::validate_http_group_names(&upstreams, &servers).map_err(|m| {
             field_error(
                 if kind == Resource::Upstream {
@@ -1265,8 +1298,8 @@ pub async fn mutate(
         },
     )
     .await
-    .map_err(|_| ApiError::internal())?;
-    tx.commit().await.map_err(|_| ApiError::internal())?;
+    .map_err(finish_error)?;
+    tx.commit().await.map_err(finish_error)?;
     Ok(result)
 }
 
@@ -1337,7 +1370,7 @@ fn form_runtime_dns(form: &FormInput) -> Result<bool, ApiError> {
         Some("true") => Ok(true),
         _ => Err(field_error(
             "resolveAtRuntime",
-            "실행 중 이름 확인 값은 true 또는 false여야 합니다.",
+            "「실행 중에 이름 확인」 값은 true 또는 false여야 합니다.",
         )),
     }
 }
@@ -1404,7 +1437,7 @@ pub fn form_body(kind: Resource, form: &FormInput) -> Result<Value, ApiError> {
                                     field_error(
                                         "locations",
                                         format!(
-                                            "location {} ({}): {e}",
+                                            "경로 {} ({}): {e}",
                                             i + 1,
                                             trimmed(&l["path"])
                                         ),
@@ -1485,12 +1518,22 @@ mod q23_tests {
     }
     #[test]
     fn q23_runtime_unix_diagnostic_reaches_every_parser() {
-        let reserved=ReservedPorts::default();let message="unix 소켓 대상에는 실행 중 이름 확인을 쓸 수 없습니다.";
+        let reserved=ReservedPorts::default();let message="unix 소켓 대상에는 「실행 중에 이름 확인」을 켤 수 없습니다.";
         for raw in [json!({"serverName":"socket.test","listen":19080,"proxyPass":"http://unix:/tmp/x.sock","resolveAtRuntime":true}),json!({"serverName":"socket.test","listen":19080,"targetMode":"locations","locations":[{"path":"/","mode":"direct","proxyPass":"http://unix:/tmp/x.sock","resolveAtRuntime":true}]})] {
             let e=parse_server(&raw,&reserved).unwrap_err();assert!(e.field_errors.unwrap().values().any(|s|s.contains(message)));
         }
         let e=parse_upstream(&json!({"name":"socket","servers":["unix:8080"],"resolveAtRuntime":true})).unwrap_err();assert!(e.field_errors.unwrap()["servers"].contains(message));
         let e=parse_stream(&json!({"listen":19081,"protocol":"tcp","proxyPass":"unix:8080","resolveAtRuntime":true}),&reserved).unwrap_err();assert!(e.field_errors.unwrap()["proxyPass"].contains(message));
+    }
+    #[test]
+    fn a_wrong_runtime_dns_value_is_named_like_the_switch_in_forms_and_json() {
+        let message="「실행 중에 이름 확인」 값은 true 또는 false여야 합니다.";
+        let mut form=FormInput::default();form.fields.insert("resolveAtRuntime".into(),vec!["yes".into()]);
+        for kind in [Resource::Server,Resource::Upstream,Resource::Stream] {
+            let e=form_body(kind,&form).unwrap_err();assert_eq!(e.field_errors.unwrap()["resolveAtRuntime"],message);
+        }
+        let e=parse_upstream(&json!({"name":"pool","servers":["px-web:3001"],"resolveAtRuntime":"true"})).unwrap_err();
+        assert_eq!(e.field_errors.unwrap()["resolveAtRuntime"],message);
     }
     #[test]
     fn q23_unchanged_internal_socket_can_save_unrelated_field_but_new_target_cannot() {
@@ -1499,6 +1542,17 @@ mod q23_tests {
         let raw=json!({"serverName":"edited.test","listen":19080,"proxyPass":target});
         assert!(parse_server_with(&raw,&ReservedPorts::default(),&valid::assert_valid_server_config,Some(&before)).is_ok());
         let e=parse_server(&raw,&ReservedPorts::default()).unwrap_err();assert!(e.field_errors.unwrap()["proxyPass"].contains("이 컨테이너 내부 소켓은 프록시 대상으로 쓸 수 없습니다."));
+    }
+    #[test]
+    fn an_unchanged_target_that_ends_with_a_backslash_is_refused_and_one_inside_is_kept() {
+        let save=|target:&str|{
+            let before=json!({"config":{"proxyPass":target}});
+            let raw=json!({"serverName":"edited.test","listen":19080,"proxyPass":target});
+            parse_server_with(&raw,&ReservedPorts::default(),&valid::assert_valid_server_config,Some(&before))
+        };
+        let target="http://192.0.2.10:9000/x\\";
+        assert_eq!(save(target).unwrap_err().field_errors.unwrap()["proxyPass"],format!("Invalid proxy_pass target: \"{target}\""));
+        assert!(save("http://192.0.2.10:9000/a\\b").is_ok());
     }
 }
 
@@ -1560,3 +1614,44 @@ mod stored_admin_header_save_tests {
 
 #[cfg(test)]
 mod server_patch_tests;
+
+#[cfg(test)]
+mod upstream_loop_lookup_tests {
+    use super::*;
+    use crate::control::internal_targets::SaveLookups;
+    use std::time::Duration;
+
+    fn save(lookups: &SaveLookups, members: &[&str], before: Option<&[&str]>) -> Result<(), ApiError> {
+        let config = crate::config::RuntimeConfig::read(|key| match key {
+            "DATABASE_URL" => Some("postgres://test@127.0.0.1/db".into()),
+            "AUTH_SECRET" => Some("test-only".into()),
+            "NWUI_CONTAINER" => Some("1".into()),
+            _ => None,
+        }).unwrap();
+        let group = |members: &[&str]| json!({"id":"up","name":"pool","servers":members});
+        let (candidate, previous) = (group(members), before.map(group));
+        let consumers = [json!({"serverName":"a.test","listen":18086,"config":{"locations":[{"path":"/","upstreamId":"up"}]}})];
+        lookups.check(|resolve| check_new_upstream_loops(&config, &candidate, previous.as_ref(), &consumers, resolve))?;
+        lookups.finish("servers")
+    }
+    fn answers(host: &str, _: u16) -> Vec<std::net::IpAddr> {
+        if host.starts_with("loop") { vec!["127.0.0.1".parse().unwrap()] } else { vec![] }
+    }
+
+    #[test]
+    fn a_member_that_leads_back_is_refused_behind_members_without_an_answer() {
+        let new = || SaveLookups::with(answers, Duration::from_secs(3));
+        assert!(save(&new(), &["dead1.test:18086", "dead2.test:18086"], None).is_ok());
+        assert!(save(&new(), &["dead1.test:18086", "loop.test:18086"], None).is_err());
+        assert!(save(&new(), &["dead1.test:18086", "loop.test:18086"], Some(&["dead1.test:18086"])).is_err());
+        // The name of the old member is only needed, and only asked, once the new one leads back.
+        assert!(save(&new(), &["loop-new.test:18086"], Some(&["loop-old.test:18086"])).is_ok(), "a loop from before stays editable");
+    }
+
+    #[test]
+    fn a_member_nobody_could_ask_is_refused() {
+        let late = SaveLookups::with(|_, _| panic!("asked after the save's time"), Duration::ZERO);
+        let error = save(&late, &["name.test:18086"], None).unwrap_err();
+        assert!(error.field_errors.unwrap()["servers"].contains("name.test의 주소를 확인하지 못했습니다."));
+    }
+}

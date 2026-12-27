@@ -12,7 +12,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Button, Icon } from "@repo/ui";
 import type { NotificationSeverity } from "@/lib/notification-presentation";
 import styles from "./toast-provider.module.css";
@@ -21,6 +20,7 @@ export interface ToastInput {
   /** A newer result with this key supersedes the previous result. */
   key?: string;
   persistent?: boolean;
+  /** Names the link; without it the toast shows no link. */
   linkLabel?: string;
   severity: NotificationSeverity;
   title: string;
@@ -31,6 +31,7 @@ export interface ToastInput {
 }
 interface ToastItem extends ToastInput {
   id: string;
+  sequence: number;
 }
 interface ToastCtx {
   toast: (t: ToastInput) => void;
@@ -54,7 +55,7 @@ export function useToast(): ToastCtx {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
-  const nextId = useRef(1);
+  const nextSequence = useRef(1);
   // toastId → auto-dismiss 타이머. Map으로 들고 있어야 수동 dismiss(X/클릭) 시
   // 그 토스트의 대기 중 타이머도 함께 정리할 수 있다(안 그러면 이미 사라진 id로
   // dismiss가 한 번 더 도는 no-op 타이머가 최대 5초간 남는다 — 리뷰 A6).
@@ -71,11 +72,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const toast = useCallback(
     (t: ToastInput) => {
-      const id = t.key ? `key:${t.key}` : `toast:${nextId.current++}`;
+      const sequence = nextSequence.current++;
+      const id = t.key ? `key:${t.key}` : `toast:${sequence}`;
       const previous = timers.current.get(id);
       if (previous) clearTimeout(previous);
       timers.current.delete(id);
-      setItems((xs) => [...xs.filter((x) => x.id !== id), { ...t, id }]);
+      setItems((xs) => [
+        ...xs.filter((x) => x.id !== id),
+        { ...t, id, sequence },
+      ]);
       if (!t.persistent && t.severity !== "error") {
         const timer = setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
         timers.current.set(id, timer);
@@ -102,9 +107,27 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+function ToastTone({ severity }: { severity: NotificationSeverity }) {
+  const name =
+    severity === "success"
+      ? "circleCheck"
+      : severity === "error"
+        ? "circleAlert"
+        : severity === "info"
+          ? "info"
+          : "alert";
+  return (
+    <span
+      className={`${styles.bar} ${styles[severity] ?? ""}`.trim()}
+      aria-hidden
+    >
+      <Icon name={name} size={16} />
+    </span>
+  );
+}
+
 /** One viewport follows the native modal top layer; its queue stays in the provider. */
 export function ToastViewport() {
-  const router = useRouter();
   const ctx = useContext(QueueCtx);
   if (!ctx) throw new Error("ToastViewport must be used within ToastProvider");
   const { items, dismiss } = ctx;
@@ -192,18 +215,75 @@ export function ToastViewport() {
     };
   }, [items, modal, expanded, short]);
 
-  const visible = short && !expanded ? [] : expanded ? items : items.slice(-2);
+  const newest = items.at(-1);
+  const compact = short && !expanded ? newest : undefined;
+  const visible = expanded
+    ? short
+      ? [...items].reverse()
+      : items
+    : short
+      ? []
+      : items.slice(-2);
   const hidden = items.length - visible.length;
+  const more = items.length - 1;
 
-  // Each toast owns its implicit live region; a live viewport would announce it twice.
+  // Keep announcements mounted independently of disclosure and visual order.
   const viewport = (
-    <div className={styles.anchor} ref={viewportRef}>
+    <div className={styles.anchor} ref={viewportRef} data-modal={!!modal}>
+      <div className={styles.announcements}>
+        {(["alert", "status"] as const).map((role) => (
+          <div
+            key={role}
+            role={role}
+            aria-atomic={false}
+            aria-relevant="additions"
+          >
+            {items
+              .filter(
+                (item) => (item.severity === "error") === (role === "alert"),
+              )
+              .map((item) => (
+                <div key={item.sequence}>
+                  {item.title}
+                  {item.body ? ` ${item.body}` : ""}
+                  {item.output ? ` ${item.output}` : ""}
+                  {item.linkLabel ? ` ${item.linkLabel}` : ""}
+                </div>
+              ))}
+          </div>
+        ))}
+      </div>
       <div
         className={styles.viewport}
         data-expanded={expanded}
         data-short={short}
       >
-        {hidden ? (
+        {compact ? (
+          <div className={`${styles.collapsed} ${styles.compact}`}>
+            <ToastTone severity={compact.severity} />
+            <p className={styles.title}>{compact.title}</p>
+            {more > 0 || compact.output || compact.body || compact.link ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                aria-label={more > 0 ? `알림 ${more}개 더 보기` : undefined}
+                onClick={() => setExpanded(true)}
+              >
+                {more > 0 ? `${more}개 더` : "자세히"}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="닫기"
+              onClick={() => dismiss(compact.id)}
+            >
+              <Icon name="close" size={16} />
+            </Button>
+          </div>
+        ) : hidden ? (
           <div className={styles.collapsed}>
             <Button
               type="button"
@@ -237,40 +317,8 @@ export function ToastViewport() {
           </Button>
         ) : null}
         {visible.map((t) => (
-          <div
-            key={t.id}
-            className={
-              t.link && !t.linkLabel
-                ? `${styles.toast} ${styles.clickable}`
-                : styles.toast
-            }
-            role={t.severity === "error" ? "alert" : "status"}
-            onClick={
-              t.link && !t.linkLabel
-                ? () => {
-                    router.push(t.link!);
-                    dismiss(t.id);
-                  }
-                : undefined
-            }
-          >
-            <span
-              className={`${styles.bar} ${styles[t.severity] ?? ""}`.trim()}
-              aria-hidden
-            >
-              <Icon
-                name={
-                  t.severity === "success"
-                    ? "circleCheck"
-                    : t.severity === "error"
-                      ? "circleAlert"
-                      : t.severity === "info"
-                        ? "info"
-                        : "alert"
-                }
-                size={16}
-              />
-            </span>
+          <div key={t.id} className={styles.toast}>
+            <ToastTone severity={t.severity} />
             <div className={styles.content}>
               <p className={styles.title}>{t.title}</p>
               {t.output || t.body ? (
@@ -291,10 +339,7 @@ export function ToastViewport() {
               type="button"
               className={styles.close}
               aria-label="닫기"
-              onClick={(e) => {
-                e.stopPropagation();
-                dismiss(t.id);
-              }}
+              onClick={() => dismiss(t.id)}
             >
               <Icon name="close" />
             </Button>

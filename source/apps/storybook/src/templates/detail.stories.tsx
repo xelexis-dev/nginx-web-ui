@@ -36,13 +36,12 @@ function DetailTemplate({ pending }: { pending: boolean }) {
       <PageHeader
         eyebrow={
           <a href="#list">
-            <Icon name="back" size={14} />
-            업스트림
+            <Icon name="arrowLeft" size={14} />
+            Upstream 목록
           </a>
         }
         title="app_pool"
         status={<StatusBadge tone="success">사용 중</StatusBadge>}
-        description="리버스 프록시 서버 2개가 이 묶음으로 요청을 보냅니다."
         actions={
           <>
             <Button variant="dangerOutline" data-preview-action>
@@ -84,7 +83,6 @@ function DetailTemplate({ pending }: { pending: boolean }) {
           </Surface>
           <Surface
             title="대상 서버"
-            description="부하 분산 방식에 따라 요청을 전달할 대상입니다."
             flush
           >
             <Table label="대상 서버">
@@ -113,7 +111,6 @@ function DetailTemplate({ pending }: { pending: boolean }) {
         </div>
         <CodePane
           title="생성되는 설정"
-          description="저장된 값으로 만든 nginx 설정입니다."
           code={CONFIG}
         />
       </div>
@@ -129,7 +126,7 @@ const meta = {
   parameters: { layout: "fullscreen", viewport: { options: productViewports } },
   decorators: [
     productFrame(() => ({
-      path: "/reverse-proxy/upstreams",
+      path: "/reverse-proxy/upstreams/app_pool",
       label: "app_pool",
       role: "editor",
     })),

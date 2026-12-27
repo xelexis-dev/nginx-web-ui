@@ -211,7 +211,7 @@ pub fn db_unavailable() -> ApiError {
 }
 
 pub fn two_factor_required() -> ApiError {
-    ApiError::new(StatusCode::FORBIDDEN, "two_factor_required", "2단계 인증을 먼저 등록해야 합니다.")
+    ApiError::new(StatusCode::FORBIDDEN, "two_factor_required", "먼저 2단계 인증을 설정하세요.")
 }
 
 /// Same code as enrollment (the screens route both to `/account/2fa`), its own words.

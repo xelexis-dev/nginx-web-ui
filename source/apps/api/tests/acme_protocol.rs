@@ -112,11 +112,11 @@ fn imported_certificate_checks_private_key_and_prefers_san_names() {
         .to_string()
         .contains("일치")
     );
-    assert!(
+    assert_eq!(
         parse_certificate_pem(&cert.pem(), "-----BEGIN ENCRYPTED PRIVATE KEY-----")
             .unwrap_err()
-            .to_string()
-            .contains("암호화")
+            .to_string(),
+        "암호화된 개인키는 지원하지 않습니다. 암호를 제거한 PEM을 올리세요."
     );
 }
 
@@ -131,6 +131,8 @@ fn existing_rsa_pem_import_vectors_remain_compatible() {
             vector["args"][1].as_str().unwrap(),
         );
         if let Some(message) = vector["error"]["message"].as_str() {
+            // The capture keeps the old words of one sentence that the owner changed on 2026-12-24.
+            let message = message.replace(" — 암호를 제거한 PEM을 올려주세요.", ". 암호를 제거한 PEM을 올리세요.");
             assert_eq!(result.unwrap_err().to_string(), message);
         } else {
             let actual = result.unwrap();

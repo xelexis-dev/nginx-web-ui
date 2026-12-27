@@ -1,7 +1,8 @@
 import { SectionNav, ContextBar } from "@repo/ui";
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactNode } from "react";
+import { type ReactNode } from "react";
+import { activeHref, ADMIN_CATEGORIES } from "@/app/(app)/nav-links";
 import type { OperationsShellData } from "@/lib/operations-shell-data";
 const state = vi.hoisted(() => ({
   pathname: "/nodes/node-1/logs",
@@ -15,7 +16,12 @@ const state = vi.hoisted(() => ({
     "editor",
   ]),
 }));
+const lifetime = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
+vi.mock("@/lib/result-notice", async (original) => ({
+  ...await original<typeof import("@/lib/result-notice")>(),
+  useResultNoticeLifetime: lifetime,
+}));
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
   return {
@@ -51,7 +57,9 @@ vi.mock("@/components/apply-dialog", () => ({
     ) : null,
 }));
 vi.mock("@/components/profile-menu", () => ({
-  ProfileMenu: () => <span>프로필</span>,
+  ProfileMenu: ({ adminConsole }: { adminConsole?: boolean }) => (
+    <span data-admin-console={String(adminConsole === true)}>프로필</span>
+  ),
 }));
 vi.mock("@/components/notifications/notification-bell", () => ({
   NotificationBell: () => null,
@@ -59,6 +67,7 @@ vi.mock("@/components/notifications/notification-bell", () => ({
 vi.mock("@/components/notifications/toast-provider", () => ({
   ToastViewport: () => null,
 }));
+import { NodeErrorCard } from "@/components/node-error";
 import { OperationsShell, type OperationsShellProps } from "./operations-shell";
 const data: OperationsShellData = {
   available: true,
@@ -105,6 +114,17 @@ it("opens a review only for the exact route, typed target and current permission
   expect(render()).not.toContain('role="dialog"');
   state.pathname = "/nodes/node-1/logs";
 });
+it("hands the shown path to the rule that ends a result notice", () => {
+  const original = state.pathname;
+  try {
+    state.pathname = "/admin/pending";
+    lifetime.mockClear();
+    render({ role: "admin", target: { kind: "local" } });
+    expect(lifetime.mock.calls).toEqual([["/admin/pending"]]);
+  } finally {
+    state.pathname = original;
+  }
+});
 it("keeps a global rail and typed node label, including reserved-looking names", () => {
   const html = render();
   expect(html).toContain('title="admin"');
@@ -134,6 +154,17 @@ it("never hides unavailable or unknown-baseline state behind a zero count", () =
   ).toContain("적용 상태 확인 필요");
   expect(render({ role: "viewer" })).toContain("미적용 변경");
   expect(render({ role: "viewer" })).not.toContain("data-shell-apply");
+});
+it("says above a configuration page too that there is nothing to compare with", () => {
+  const original = state.pathname;
+  try {
+    state.pathname = "/nodes/node-1/reverse-proxy";
+    const band = (props: Partial<OperationsShellProps>) => render(props).match(/data-shell-pending.*?<\/p>/)?.[0] ?? "";
+    expect(band({ data: { ...data, pendingCount: 12, pendingHasBaseline: false } })).toContain("<p>적용 상태 확인 필요 · 미적용 변경 12건</p>");
+    expect(band({ data: { ...data, pendingCount: 12, pendingHasBaseline: true } })).toContain("<p>미적용 변경 12건</p>");
+  } finally {
+    state.pathname = original;
+  }
 });
 
 it("section navigation keeps links and marks only the longest matching resource", () => {
@@ -217,6 +248,16 @@ it("keeps account controls out of the rail and supplies the Apply marker only to
   expect(render({ role: "viewer" })).not.toContain("data-shell-apply");
 });
 
+it.each([
+  ["changes to apply", { pendingCount: 2, pendingHasBaseline: true }, true],
+  ["changes and an unknown baseline", { pendingCount: 2, pendingHasBaseline: false }, true],
+  ["no changes but an unknown baseline", { pendingCount: 0, pendingHasBaseline: false }, true],
+  ["everything applied", { pendingCount: 0, pendingHasBaseline: true }, false],
+] as const)("offers Apply only when something can be applied: %s", (_name, pending, offered) => {
+  expect(render({ data: { ...data, ...pending } }).includes("data-shell-apply")).toBe(offered);
+  expect(render({ role: "viewer", data: { ...data, ...pending } })).not.toContain("data-shell-apply");
+});
+
 it("preserves admin's no-snapshot top bar without Apply or pending counts", () => {
   state.pathname = "/admin/settings/general";
   const html = render({
@@ -229,8 +270,8 @@ it("preserves admin's no-snapshot top bar without Apply or pending counts", () =
   expect(html).not.toContain("모두 적용됨");
   state.pathname = "/nodes/node-1/logs";
 });
-it("keeps the admin navigation out of a viewer's global rail", () => {
-  const html = render({ role: "viewer" });
+it.each(["admin", "editor", "viewer"] as const)("keeps the admin navigation out of the main rail for %s", (role) => {
+  const html = render({ role });
   const rail = html.slice(html.indexOf("<aside"), html.indexOf("</aside>"));
   expect(rail).not.toContain('href="/admin"');
 });
@@ -239,6 +280,88 @@ it("uses a success all-applied indicator in the shell", () => {
   const html = render({ data: { ...data, pendingCount: 0 } });
   // A-25: the StatusBadge (13/20, success dot), not a hand-made 12px span.
   expect(html).toMatch(
-    /<span role="status" title="모두 적용됨" class="[^"]*badge[^"]*" data-tone="success" data-size="sm"[^>]*><span[^>]*aria-hidden="true"><\/span>모두 적용됨<\/span>/,
+    /<span role="status" class="[^"]*badge[^"]*" data-tone="success" data-size="sm"[^>]*><span[^>]*aria-hidden="true"><\/span><span class="[^"]*stateText[^"]*">모두 적용됨<\/span><\/span>/,
   );
+});
+
+it.each([
+  ["/admin", "대시보드"],
+  ["/admin/users/operator", "사용자"],
+  ["/admin/backups/keys/key-id", "백업"],
+  ["/admin/unknown", null],
+])("renders the admin-only menu and longest match at %s", (pathname, active) => {
+  const original = state.pathname;
+  try {
+    state.pathname = pathname;
+    if (pathname === "/admin") expect(activeHref(pathname, ADMIN_CATEGORIES)).toBe("/admin");
+    if (!active) expect(activeHref(pathname, ADMIN_CATEGORIES)).toBeNull();
+    const html = render({ role: "admin", target: { kind: "local" }, data: undefined, notifications: false });
+    const rail = html.slice(html.indexOf("<aside"), html.indexOf("</aside>"));
+    expect(rail).toContain("관리자 패널 나가기");
+    expect(rail).not.toContain(">개요</span>");
+    expect(rail).toContain("사이트 설정");
+    expect(rail).toContain(">대시보드</span>");
+    const current = rail.match(/<a[^>]*aria-current="page"[^>]*>.*?<\/a>/)?.[0];
+    if (active) expect(current).toContain(`>${active}</span>`);
+    else expect(current).toBeUndefined();
+    expect(html).toContain('href="/admin">관리자 패널</a>');
+    expect(html).not.toContain("관리자 설정");
+  } finally {
+    state.pathname = original;
+  }
+});
+
+it.each([["/admin", true], ["/reverse-proxy", false]] as const)(
+  "sets the profile menu's admin console state at %s",
+  (pathname, adminConsole) => {
+    const original = state.pathname;
+    try {
+      state.pathname = pathname;
+      const html = render({ role: "admin", target: { kind: "local" } });
+      expect(html).toContain(`data-admin-console="${adminConsole}">프로필`);
+    } finally {
+      state.pathname = original;
+    }
+  },
+);
+
+it.each(["editor", "viewer"] as const)("shows %s the ordinary menu at an admin address", (role) => {
+  const original = state.pathname;
+  try {
+    state.pathname = "/admin/users";
+    const html = render({ role, target: { kind: "local" } });
+    const rail = html.slice(html.indexOf("<aside"), html.indexOf("</aside>"));
+    expect(rail).not.toContain("관리자 패널 나가기");
+    expect(rail).not.toContain('href="/admin');
+    expect(rail).toContain('href="/reverse-proxy"');
+    expect(rail).not.toContain('aria-current="page"');
+    expect(html).toContain('data-admin-console="false">프로필');
+  } finally {
+    state.pathname = original;
+  }
+});
+
+it.each(["admin", "editor", "viewer"] as const)("names the menu's place for the address of a node that is gone (%s)", (role) => {
+  const original = state.pathname;
+  try {
+    state.pathname = "/nodes/gone/reverse-proxy";
+    const html = render({ role, target: { kind: "local" } });
+    const crumbs = html.match(/<nav aria-label="경로">(.*?)<\/nav>/)![1]!;
+    expect([...crumbs.matchAll(/<li[^>]*>([^<]+)<\/li>/g)].map((match) => match[1])).toEqual(["운영", "노드"]);
+  } finally {
+    state.pathname = original;
+  }
+});
+
+it("tells the cards inside it who is reading", () => {
+  const card = (role: OperationsShellProps["role"]) => renderToStaticMarkup(
+    <OperationsShell role={role} email="e@example.test" target={{ kind: "node", id: "node-1", name: "admin" }} data={{ available: false }}>
+      <NodeErrorCard nodeId="node-1" retryHref="/nodes/node-1" listHref="/nodes" failure={{ kind: "unauthorized", message: "끊김" }} />
+    </OperationsShell>,
+  );
+  expect(card("admin")).toMatch(/<a[^>]*href="\/nodes\/node-1\/edit"[^>]*>연결 설정<\/a>/);
+  for (const role of ["editor", "viewer"] as const) {
+    expect(card(role)).toContain(">노드 목록으로</a>");
+    expect(card(role)).not.toContain("/nodes/node-1/edit");
+  }
 });

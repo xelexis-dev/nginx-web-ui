@@ -9,6 +9,8 @@ import { MailRecipientForm } from "../../recipient-form";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "메일 수신처 수정" };
+
 export default async function EditMailRecipientPage({
   params,
 }: {
@@ -26,7 +28,7 @@ export default async function EditMailRecipientPage({
   return (
     <section className={layout.page}>
       <PageHeader
-        title={<>수신처 수정</>}
+        title={<>메일 수신처 수정</>}
         description={<>{recipient.address}</>}
       />
 

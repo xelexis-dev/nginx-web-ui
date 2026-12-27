@@ -8,6 +8,7 @@ import RootNotFound from "@/app/not-found";
 import AppNotFound from "@/app/(app)/not-found";
 import AdminNotFound from "@/app/admin/not-found";
 import { RegenerateBackupCodesForm } from "@/app/(app)/account/2fa/regenerate-backup-codes-form";
+import { StoryPathContext } from "./adapters/next-navigation";
 import { productFrame, productViewports } from "./frame";
 
 function AuthStatus({ screen }: { screen: "login" | "two-factor" | "two-factor-error" | "backup" | "backup-error" | "setup" | "error" | "stale" | "not-found" | "app-not-found" | "admin-not-found" | "regenerate" }) {
@@ -22,8 +23,8 @@ function AuthStatus({ screen }: { screen: "login" | "two-factor" | "two-factor-e
     case "error": return <ErrorView standalone digest="preview-error-id" onRetry={() => {}} homeHref="/" />;
     case "stale": return <ErrorView standalone staleDeployment homeHref="/" />;
     case "not-found": return <RootNotFound />;
-    case "app-not-found": return <AppNotFound />;
-    case "admin-not-found": return <AdminNotFound />;
+    case "app-not-found": return <StoryPathContext.Provider value="/certificates/missing"><AppNotFound /></StoryPathContext.Provider>;
+    case "admin-not-found": return <StoryPathContext.Provider value="/admin/users/missing"><AdminNotFound /></StoryPathContext.Provider>;
   }
 }
 const meta = {

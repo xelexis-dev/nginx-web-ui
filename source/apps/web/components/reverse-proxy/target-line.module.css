@@ -22,12 +22,15 @@
   text-overflow: ellipsis;
 }
 
-.line > button[aria-expanded="true"] > svg {
-  transform: rotate(180deg);
+/* Before a target, a short path stays whole and the target takes the cut; a long path has at most
+   half the line. A path without a target may fill the line. */
+.line > .path:has(+ .target) {
+  flex-shrink: 0;
+  max-width: 50%;
 }
 
-.hiddenWarning {
-  visibility: hidden;
+.line > button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
 }
 
 .path {

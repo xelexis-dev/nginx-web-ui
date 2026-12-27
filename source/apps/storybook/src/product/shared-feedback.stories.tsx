@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Surface } from "@repo/ui";
 import { ApplyResult } from "@/components/apply-bar";
+import { ToastProvider } from "@/components/notifications/toast-provider";
 import { PendingChangesBadge } from "@/components/pending-changes-badge";
 import { RoleBadge } from "@/components/role-badge";
 import { IssueLogPanel } from "@/components/certificates/issue-log-panel";
@@ -46,6 +47,7 @@ export const ApplyFailure: Story = {
 };
 export const Pending: Story = {
   name: "미적용 변경 상세",
+  decorators: [(Story) => <ToastProvider><Story /></ToastProvider>],
   render: () => (
     <PendingChangesBadge
       hasBaseline={true}

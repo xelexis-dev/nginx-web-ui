@@ -5,11 +5,13 @@ import { Button } from "@repo/ui";
 import { API, type Failure } from "./backup-api";
 
 // Keep the browser's native attachment transport, including its save and cancel behavior.
-export function Attachment({ endpoint, proofId, automatic = false, disabled, children, onStart, onError }: {
+export function Attachment({ endpoint, proofId, automatic = false, disabled, pending, children, onStart, onError }: {
   endpoint: string;
   proofId: string;
   automatic?: boolean;
   disabled?: boolean;
+  /** The file was asked for and has not come yet. */
+  pending?: boolean;
   children?: ReactNode;
   onStart?: () => void;
   onError: (error: Failure) => void;
@@ -35,7 +37,7 @@ export function Attachment({ endpoint, proofId, automatic = false, disabled, chi
     <form ref={form} action={API + endpoint} method="post" target={target}
       onSubmit={() => { submitted.current = true; onStart?.(); }}>
       <input type="hidden" name="proofId" value={proofId} />
-      {!automatic && <Button disabled={disabled} type="submit" variant="ghost" size="sm">{children}</Button>}
+      {!automatic && <Button disabled={disabled} pending={pending} pendingLabel="받는 중…" type="submit" variant="ghost" size="sm">{children}</Button>}
     </form>
   </>;
 }

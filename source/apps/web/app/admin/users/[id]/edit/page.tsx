@@ -2,10 +2,13 @@ import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { readPageApi } from "@/lib/api-page";
 import { readAdminSession, type AdminUserView } from "@/lib/admin-api";
+import { userTarget } from "@/lib/user-name";
 import { EditUserForms } from "./edit-user-forms";
 
 // Uses the authenticated Rust API view through the server-side page client.
 export const runtime = "nodejs";
+
+export const metadata = { title: "사용자 수정" };
 
 /**
  * Edit page for one user: 역할 변경 (role change) + 비밀번호 재설정
@@ -21,7 +24,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
 
   return (
     <section className={layout.page}>
-      <PageHeader title={<>사용자 수정</>} description={user.email ?? undefined} />
+      <PageHeader title={<>사용자 수정</>} description={userTarget(user)} />
 
       <div>
         <EditUserForms id={user.id} currentRole={user.role} hasPassword={user.hasPassword} />

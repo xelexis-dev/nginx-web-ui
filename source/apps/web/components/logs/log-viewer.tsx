@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   Icon,
@@ -21,6 +22,7 @@ import {
   StatusBadge,
   type Tone,
   Button,
+  type ButtonProps,
   FilterChips,
   SearchField,
   Select,
@@ -130,11 +132,40 @@ function parseAccessTime(value: string): number | null {
   return asUtc - offsetMinutes * 60_000;
 }
 
-function processingFacts(
-  line: string,
-  address: string,
-  copy: (text: string) => void,
-): FactsProps["items"] {
+/** The pressed button answers for two seconds, like CodePane's copy (DESIGN.md C16). */
+export function CopyButton({ text, label, name, variant = "secondary" }: {
+  text: () => string;
+  label: string;
+  /** Says what is copied where the label alone does not. */
+  name?: string;
+  variant?: ButtonProps["variant"];
+}) {
+  const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
+  useEffect(() => {
+    if (copied === "idle") return;
+    const timer = setTimeout(() => setCopied("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text());
+      setCopied("done");
+    } catch {
+      setCopied("failed");
+    }
+  }
+  const answer = copied === "done" ? "복사됨" : copied === "failed" ? "복사할 수 없음" : "";
+  return <>
+    <Button size="sm" variant={variant} aria-label={copied === "idle" ? name : undefined} onClick={() => copy()}>
+      <Icon name={copied === "done" ? "check" : "copy"} />
+      {answer || label}
+    </Button>
+    {/* Always mounted, empty at rest: a new name of the button alone is not announced everywhere. */}
+    <span className={styles.srOnly} role="status">{answer}</span>
+  </>;
+}
+
+function processingFacts(line: string, address: string): FactsProps["items"] {
   const suffix = parseAccessSuffix(line);
   if (!suffix) return [];
   const term = (label: string, key: string) =>
@@ -152,12 +183,12 @@ function processingFacts(
     { term: term("처리 시간", "rt"), value: seconds(suffix.rt) },
     {
       term: term("요청 ID", "rid"),
-      value: <span className={styles.requestId}>{suffix.rid} <Button
-        size="sm"
+      value: <span className={styles.requestId}>{suffix.rid} <CopyButton
         variant="ghost"
-        aria-label="요청 ID 복사"
-        onClick={() => copy(suffix.rid)}
-      ><Icon name="copy" />복사</Button></span>,
+        name="요청 ID 복사"
+        label="복사"
+        text={() => suffix.rid}
+      /></span>,
     },
     ...upstream,
     ...(suffix.peer && suffix.peer !== address
@@ -294,6 +325,38 @@ const LEVEL_CHIPS = [
   { value: "info", label: "info" },
 ];
 
+const COMPACT_ACCESS_LOG = "(min-width: 769px) and (max-width: 1023px)";
+
+function subscribeToCompactAccessLog(update: () => void) {
+  const query = globalThis.matchMedia(COMPACT_ACCESS_LOG);
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
+
+function isCompactAccessLog() {
+  return globalThis.matchMedia(COMPACT_ACCESS_LOG).matches;
+}
+
+function visibleLogBounds(viewport: HTMLDivElement) {
+  const box = viewport.getBoundingClientRect();
+  const header = viewport.querySelector("thead");
+  // The absolutely positioned narrow header is for screen readers.
+  const headerHeight = header && getComputedStyle(header).position !== "absolute" ? header.offsetHeight : 0;
+  return {
+    top: box.top + viewport.clientTop + headerHeight,
+    bottom: box.top + viewport.clientTop + viewport.clientHeight,
+  };
+}
+
+function focusLogRow(row: HTMLTableRowElement, viewport: HTMLDivElement) {
+  row.focus({ preventScroll: true });
+  const { top, bottom } = visibleLogBounds(viewport);
+  const bounds = row.getBoundingClientRect();
+  const delta = bounds.top < top || bounds.height > bottom - top
+    ? bounds.top - top : Math.max(0, bounds.bottom - bottom);
+  if (delta) viewport.scrollBy({ top: delta });
+}
+
 /**
  * Live access/error log tail. Streams raw lines over SSE, parses each into a
  * structured record on arrival, and renders either a scannable Table (default)
@@ -314,7 +377,6 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   const [autoScroll, setAutoScroll] = useState(true);
   const [connection, setConnection] = useState<"connecting" | "live" | "lost">("connecting");
   const [waiting, setWaiting] = useState(0);
-  const [copyNotice, setCopyNotice] = useState("");
   // MAX_RECONNECT_ATTEMPTS번 연속 실패해 자동 재연결을 멈춘 상태. true인 동안은
   // connect()가 스스로 다시 시도하지 않는다 — 사용자가 재연결 버튼으로
   // restartKey를 올려야 새 시도가 시작된다.
@@ -330,9 +392,14 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   const [level, setLevel] = useState("");
   const [hideNoise, setHideNoise] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [chosenLine, setChosenLine] = useState<number | null>(null);
   const detailPrefix = useId();
+  const compact = useSyncExternalStore(subscribeToCompactAccessLog, isCompactAccessLog, () => false);
+  const showAccessMetadata = file === "access" && !compact;
+  const columnCount = file === "error" ? 4 : showAccessMetadata ? 8 : 6;
 
   function toggleRow(id: number) {
+    setChosenLine(id);
     if (expanded !== id) pause();
     setExpanded((current) => (current === id ? null : id));
   }
@@ -347,6 +414,20 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
+  const tabStopRef = useRef<HTMLTableRowElement | null>(null);
+  const detachedFocus = useRef<HTMLTableRowElement | null>(null);
+  const tabScrollFrame = useRef<number | null>(null);
+
+  const setTabStopRef = useCallback((row: HTMLTableRowElement | null) => {
+    const previous = tabStopRef.current;
+    if (!row && previous && previous.ownerDocument.activeElement === previous) {
+      detachedFocus.current = previous;
+    }
+    tabStopRef.current = row;
+  }, []);
+  useEffect(() => () => {
+    if (tabScrollFrame.current !== null) cancelAnimationFrame(tabScrollFrame.current);
+  }, []);
   const received = useRef<LogLine[]>([]);
   const nextId = useRef(0);
   const pendingLines = useRef<LogLine[]>([]);
@@ -367,6 +448,7 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
     setWaiting(0);
     setAutoScroll(true);
     setExpanded(null);
+    setChosenLine(null);
     setConnection("connecting");
     setRetriesExhausted(false);
   }, [file]);
@@ -524,6 +606,19 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   }, [lines, file, search, status, method, level, hideNoise]);
 
   const shown = rows;
+  const chosenIndex = chosenLine === null ? -1 : shown.findIndex((line) => line.id >= chosenLine);
+  const tabStopId = (chosenIndex < 0 ? shown.at(-1) : shown[chosenIndex])?.id;
+
+  function moveLogFocus(index: number) {
+    const next = shown[index];
+    const viewport = viewportRef.current;
+    if (!next || !viewport) return;
+    const row = viewport.querySelector<HTMLTableRowElement>(`[data-log-row="${next.id}"]`);
+    if (!row) return;
+    if (index < shown.length - 1) pause();
+    setChosenLine(next.id);
+    focusLogRow(row, viewport);
+  }
   // One offset for every row on screen → the head carries it; rows across a daylight-saving change carry their own.
   const headZone = useMemo(() => sharedZoneLabel(shown.map(({ rec }) => rec.kind === "raw" ? null : rec.atMs), zone), [shown, zone]);
   const otherCount = lines.filter(({ rec }) => levelGroup(rec) === "other").length;
@@ -551,15 +646,6 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
     setAutoScroll(true);
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyNotice("원문을 복사했습니다.");
-    } catch {
-      setCopyNotice("복사하지 못했습니다. 원문을 선택해 복사해 주세요.");
-    }
-  }
-
   function clearFilters() {
     setSearch(""); setStatus(""); setMethod(""); setLevel(""); setHideNoise(false);
   }
@@ -574,16 +660,26 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   }, [shown, autoScroll, view]);
 
   useEffect(() => {
+    const previous = detachedFocus.current;
+    detachedFocus.current = null;
+    if (chosenLine !== null && tabStopId !== undefined && chosenLine !== tabStopId) {
+      setChosenLine(tabStopId);
+    }
+    const viewport = viewportRef.current;
+    const row = tabStopRef.current;
+    if (view === "table" && viewport && row && previous && !previous.isConnected
+      && previous.ownerDocument.activeElement === previous.ownerDocument.body) {
+      if (following.current) row.focus({ preventScroll: true });
+      else focusLogRow(row, viewport);
+    }
+  }, [chosenLine, shown, tabStopId, view]);
+
+  useEffect(() => {
     const viewport = viewportRef.current;
     const cell = detailRef.current?.parentElement;
     const row = cell?.parentElement?.previousElementSibling;
     if (expanded === null || view !== "table" || !viewport || !cell || !row) return;
-    const box = viewport.getBoundingClientRect();
-    const header = viewport.querySelector("thead");
-    // The absolutely positioned narrow header is for screen readers.
-    const headerHeight = header && getComputedStyle(header).position !== "absolute" ? header.offsetHeight : 0;
-    const top = box.top + viewport.clientTop + headerHeight;
-    const bottom = box.top + viewport.clientTop + viewport.clientHeight;
+    const { top, bottom } = visibleLogBounds(viewport);
     const bounds = cell.getBoundingClientRect();
     const detailDelta = bounds.height > bottom - top || bounds.top < top
       ? bounds.top - top : Math.max(0, bounds.bottom - bottom);
@@ -592,12 +688,13 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   }, [expanded, view]);
 
   const handleScroll = () => {
+    if (view === "table" && tabScrollFrame.current !== null) return;
     const el = viewportRef.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight > SCROLL_BOTTOM_THRESHOLD_PX) pause();
   };
 
   const badge: { tone: Tone; text: string } = connection === "connecting" ? { tone: "info", text: "연결 중" }
-    : connection === "lost" ? { tone: "warning", text: "연결 끊김" }
+    : connection === "lost" ? { tone: "warning", text: "수신 끊김" }
     : autoScroll ? { tone: "success", text: "실시간 수신 중" }
     : { tone: "neutral", text: "일시 정지" };
   const last = lines.at(-1)?.rec;
@@ -617,7 +714,7 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
   };
   const withZone = (rec: { atMs: number | null; rawTime: string }) => rec.atMs === null ? rec.rawTime : <Time value={rec.atMs} />;
   const empty = <EmptyState
-    description={lines.length === 0 ? connection === "connecting" ? "연결하는 중…" : "대기 중입니다." : "필터에 맞는 로그가 없습니다."}
+    description={lines.length === 0 ? connection === "connecting" ? "연결하는 중…" : "아직 받은 줄이 없습니다." : "필터에 맞는 로그가 없습니다."}
     action={lines.length > 0 && isFiltered ? <Button size="sm" variant="secondary" onClick={clearFilters}>필터 지우기</Button> : undefined}
   />;
 
@@ -647,7 +744,7 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
         title={retriesExhausted ? "연결이 끊어져 자동 재연결을 멈췄습니다." : "연결이 끊어졌습니다. 자동으로 다시 연결하는 중입니다…"}
         action={retriesExhausted ? <Button size="sm" variant="secondary" onClick={handleManualReconnect}><Icon name="refresh" />다시 연결</Button> : undefined} /></div> : null}
       {view === "raw" ? <CodePane title={`${file}.log`} tag={<><ZoneSuffix text={headZone} small /><span className={styles.rawCount}>원문 {number(shown.length)}줄</span></>} copyLabel={false}
-        actions={<Button size="sm" variant="secondary" onClick={() => copy(shown.map((line) => line.text).join("\n"))}><Icon name="copy" />보이는 줄 복사</Button>}
+        actions={<CopyButton label="보이는 줄 복사" text={() => shown.map((line) => line.text).join("\n")} />}
         body={<div className={styles.rawViewport} data-log-view="raw" ref={viewportRef} onScroll={handleScroll} tabIndex={0} aria-label="원문 로그 줄">
           {shown.length === 0 ? empty : shown.map((line) => <div key={line.id} className={styles.line}>
             <time aria-hidden="true" className={styles.rawTime}>{line.rec.kind === "raw" ? "—" : headZone === undefined
@@ -660,13 +757,16 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
         <div className={styles.viewport} aria-busy={connection === "connecting" && !lines.length} data-log-view="table" ref={viewportRef} onScroll={handleScroll}>
           <Table label={`${file}.log`} layout="fixed">
             <colgroup><col className={styles.colTime} /><col className={file === "error" ? styles.colLevel : styles.colStatus} />
-              {file === "access" ? <><col className={styles.colMethod} /><col className={styles.colHost} /><col /><col className={styles.colBytes} /><col className={styles.colIp} /></> : <col />}
+              {file === "access" ? <><col className={styles.colMethod} /><col className={styles.colHost} /></> : null}
+              <col />
+              {showAccessMetadata ? <><col className={styles.colBytes} /><col className={styles.colIp} /></> : null}
               <col className={styles.colAction} /></colgroup>
             <thead><Tr><Th>일시<ZoneSuffix text={headZone} /></Th><Th>{file === "access" ? "상태" : "레벨"}</Th>
-              {file === "access" ? <><Th>메서드</Th><Th>도메인</Th><Th>경로</Th><Th align="end">크기</Th><Th>IP</Th></> : <Th>메시지</Th>}
+              {file === "access" ? <><Th>메서드</Th><Th>도메인</Th><Th>경로</Th></> : <Th>메시지</Th>}
+              {showAccessMetadata ? <><Th align="end">크기</Th><Th>IP</Th></> : null}
               <Th>상세</Th></Tr></thead>
             <tbody>
-              {!shown.length && connection === "connecting" ? Array.from({ length: 6 }, (_, row) => <Tr key={row} aria-hidden="true">{Array.from({ length: file === "access" ? 8 : 4 }, (_, cell) => <Td key={cell} cell={cell === 1 ? "status" : cell === (file === "access" ? 4 : 2) ? "primary" : cell === (file === "access" ? 7 : 3) ? "action" : "meta"}><span className={styles.skeleton} /></Td>)}</Tr>) : !shown.length ? <Tr><Td className={styles.empty} colSpan={file === "access" ? 8 : 4}>{empty}</Td></Tr> : shown.map((line) => {
+              {!shown.length && connection === "connecting" ? Array.from({ length: 6 }, (_, row) => <Tr key={row} aria-hidden="true">{Array.from({ length: columnCount }, (_, cell) => <Td key={cell} cell={cell === 1 ? "status" : cell === (file === "access" ? 4 : 2) ? "primary" : cell === columnCount - 1 ? "action" : "meta"}><span className={styles.skeleton} /></Td>)}</Tr>) : !shown.length ? <Tr><Td className={styles.empty} colSpan={columnCount}>{empty}</Td></Tr> : shown.map((line, index) => {
                 const r = line.rec;
                 const open = expanded === line.id;
                 const title = r.kind === "access" ? r.path : r.kind === "error" ? r.message : line.text;
@@ -674,27 +774,46 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
                   { term: "전체 경로", value: `${r.method} ${r.path} ${r.proto}`, wide: true },
                   { term: "도메인", value: r.host || "—" }, { term: "IP", value: r.ip },
                   { term: "일시", value: withZone(r) }, { term: "크기", value: `${size(r.bytes)} bytes` },
-                  ...processingFacts(line.text, r.ip, copy),
+                  ...processingFacts(line.text, r.ip),
                   { term: "Referer", value: r.referer || "—", wide: true }, { term: "User-Agent", value: r.ua || "—", wide: true },
                 ] : r.kind === "error" ? [{ term: "일시", value: withZone(r) }, { term: "레벨", value: r.level }, { term: "전체 메시지", value: r.message, wide: true }] : [];
                 return <Fragment key={line.id}>
-                  <Tr className={styles.row} data-open={open ? "" : undefined} tabIndex={0} aria-expanded={open}
+                  <tr className={styles.row} data-open={open ? "" : undefined} data-log-row={line.id}
+                    ref={line.id === tabStopId ? setTabStopRef : undefined}
+                    tabIndex={line.id === tabStopId ? 0 : -1} aria-expanded={open}
                     aria-controls={open ? `${detailPrefix}-${line.id}` : undefined}
+                    onFocus={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      setChosenLine(line.id);
+                      if (following.current && index < shown.length - 1
+                        && !viewportRef.current?.contains(event.relatedTarget)
+                        && tabScrollFrame.current === null) {
+                        // Native Tab focus can scroll to the remembered line without pausing reception.
+                        tabScrollFrame.current = requestAnimationFrame(() => { tabScrollFrame.current = null; });
+                      }
+                    }}
                     onClick={() => toggleRow(line.id)} onKeyDown={(event) => {
-                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggleRow(line.id); }
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                        event.preventDefault();
+                        moveLogFocus(index + (event.key === "ArrowUp" ? -1 : 1));
+                      } else if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        toggleRow(line.id);
+                      }
                     }}>
                     <Td className={styles.time}>{time(r)}</Td>
                     <Td cell="status"><StatusBadge tone={recordTone(r)} variant={r.kind === "error" && levelGroup(r) === "crit" ? "solid" : "soft"} size="sm" dot={false}>
                       {r.kind === "access" ? r.statusRaw : r.kind === "error" ? r.level : "원문"}</StatusBadge></Td>
                     {file === "access" ? <><Td>{r.kind === "access" ? r.method || "—" : "—"}</Td><Td truncate title={r.kind === "access" ? r.host : undefined}>{r.kind === "access" ? r.host || "—" : "—"}</Td></> : null}
                     <Td cell="primary" truncate className={styles.message} title={title}>{title}</Td>
-                    {file === "access" ? <><Td cell="hide-narrow" numeric>{r.kind === "access" ? size(r.bytes) : "—"}</Td><Td cell="hide-narrow">{r.kind === "access" ? r.ip : "—"}</Td></> : null}
-                    <Td cell="action"><Button size="sm" variant="ghost" aria-expanded={open} aria-controls={open ? `${detailPrefix}-${line.id}` : undefined}
+                    {showAccessMetadata ? <><Td cell="hide-narrow" numeric>{r.kind === "access" ? size(r.bytes) : "—"}</Td><Td cell="hide-narrow">{r.kind === "access" ? r.ip : "—"}</Td></> : null}
+                    <Td cell="action"><Button size="sm" variant="ghost" tabIndex={-1} aria-expanded={open} aria-controls={open ? `${detailPrefix}-${line.id}` : undefined}
                       onClick={(event) => { event.stopPropagation(); toggleRow(line.id); }}>{open ? "접기" : "보기"}</Button></Td>
-                  </Tr>
-                  {open ? <Tr id={`${detailPrefix}-${line.id}`} className={styles.detailRow}><Td colSpan={file === "access" ? 8 : 4}>
+                  </tr>
+                  {open ? <Tr id={`${detailPrefix}-${line.id}`} className={styles.detailRow}><Td colSpan={columnCount}>
                     <div ref={detailRef} className={styles.detail}><Facts columns={2} items={[...facts, { term: "원문", value: line.text, wide: true }]} />
-                      <div><Button size="sm" variant="secondary" onClick={() => copy(line.text)}><Icon name="copy" />원문 복사</Button></div></div>
+                      <div><CopyButton label="원문 복사" text={() => line.text} /></div></div>
                   </Td></Tr> : null}
                 </Fragment>;
               })}
@@ -706,13 +825,12 @@ export function LogViewer({ streamPath }: { streamPath: string }) {
         <p className={styles.tail}>{!autoScroll ? <><b>새 줄 {number(waiting)}개</b>가 기다리고 있습니다{lastTime ? <> · 화면의 마지막 줄 {lastTime}</> : null}</>
           : lastTime ? <>마지막 줄 <b>{lastTime}</b></> : lines.length ? `받은 줄 ${number(lines.length)}개` : connection === "connecting" ? "연결하는 중…" : "아직 받은 줄이 없습니다"}</p>
         <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => {
-          pendingLines.current = []; received.current = []; arrivalCount.current = 0; setWaiting(0); setLines([]); setExpanded(null);
+          pendingLines.current = []; received.current = []; arrivalCount.current = 0; setWaiting(0); setLines([]); setExpanded(null); setChosenLine(null);
         }}>화면 비우기</Button>
           {!autoScroll ? <Button size="sm" variant="secondary" onClick={resume}><Icon name="play" />이어 보기</Button>
             : connection === "live" ? <Button size="sm" variant="secondary" onClick={pause}><Icon name="pause" />일시 정지</Button> : null}
         </div>
       </div>
-      {copyNotice ? <p role="status" className={styles.copyNotice}>{copyNotice}</p> : null}
     </Surface>
   </>;
 }

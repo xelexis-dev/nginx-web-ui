@@ -1,10 +1,11 @@
 "use client";
+import { formErrorSummary, useFormErrorFocus } from "@/lib/use-form-error-focus";
 import Link from "next/link";
 import { Card, FormStack, FormBar } from "@repo/ui";
 import adminStyles from "@/app/admin/admin-pages.module.css";
 import resourceStyles from "@/components/resource-layout.module.css";
-import { FormErrors } from "@/components/form-errors";
-import { useActionState, useState } from "react";
+import { FormErrors, formError } from "@/components/form-errors";
+import { useId, useActionState, useState } from "react";
 import {
   Banner,
   Switch,
@@ -15,6 +16,7 @@ import {
   Field,
   FieldGroup,
   formFieldsClassName,
+  linkClassName,
 } from "@repo/ui";
 import { WEBHOOK_EVENT_GROUPS } from "@repo/presentation/webhook";
 import { useApiAction } from "@/lib/use-api-action";
@@ -37,21 +39,39 @@ export interface MailRecipientFormProps {
   smtpProblem?: string | null;
 }
 
+const SMTP_SETTINGS = "사이트 설정 › SMTP 설정";
+
+/** API 문장이 부르는 메뉴 이름을 그 화면으로 가는 링크로 만든다. */
+export function SmtpMessage({ text }: { text?: string | null }) {
+  const [before, after] = (text ?? "").split(SMTP_SETTINGS);
+  if (after === undefined) return <>{text}</>;
+  return (
+    <>
+      {before}
+      <Link href="/admin/settings/smtp" className={linkClassName()}>{SMTP_SETTINGS}</Link>
+      {after}
+    </>
+  );
+}
+
 /** 저장과 테스트가 각자의 배너를 갖는다 — 하나로 합치면 앞선 성공이 뒤의 실패를 가린다. */
 function Result({
   state,
   label,
+  errorId,
 }: {
   state: MailRecipientState;
   label: string;
+  errorId: string;
 }) {
-  if (state.error) {
+  if (formError(state)) {
     return (
       <Banner
+        id={errorId}
         tone={"error"}
         title={
           <>
-            {label} 실패 — {state.error}
+            {label} <SmtpMessage text={state.error} />
           </>
         }
         role="alert"
@@ -103,7 +123,18 @@ export function MailRecipientForm({
   const [enabled, setEnabled] = useState(defaults.enabled);
   const [events, setEvents] = useState<string[]>(defaults.events);
 
-  const fieldErrors = saveState.fieldErrors ?? testState.fieldErrors;
+  const [testing, setTesting] = useState(false);
+  const saveErrorId = useId();
+  const testErrorId = useId();
+  const fieldErrors = (testing ? testState : saveState).fieldErrors;
+  const focusSaveError = useFormErrorFocus(saveState, {
+    target: (form) => (saveState.fieldErrors ? formErrorSummary(form) : undefined) ??
+      form.ownerDocument.getElementById(saveErrorId),
+  });
+  const focusTestError = useFormErrorFocus(testState, {
+    target: (form) => (testState.fieldErrors ? formErrorSummary(form) : undefined) ??
+      form.ownerDocument.getElementById(testErrorId),
+  });
   const pending = savePending || testPending;
 
   const toggleEvent = (type: string, on: boolean) => {
@@ -113,8 +144,14 @@ export function MailRecipientForm({
   };
 
   return (
-    <form className={resourceStyles.form}>
-      <FormErrors errors={fieldErrors} targets={{ events: "mr-events" }} />
+    <form className={resourceStyles.form} onSubmit={(event) => {
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      const testSubmitted = submitter?.hasAttribute("data-test-action") === true;
+      setTesting(testSubmitted);
+      if (testSubmitted) focusTestError(event);
+      else focusSaveError(event);
+    }}>
+      <FormErrors errors={fieldErrors} targets={{ address: "mr-address", events: "mr-events" }} />
       <FormStack>
         <Card
           id="admin-recipient"
@@ -143,8 +180,7 @@ export function MailRecipientForm({
                 tone={"error"}
                 title={
                   <>
-                    SMTP 가 준비되지 않아 메일이 나가지 않습니다
-                    {smtpProblem ? ` — ${smtpProblem}` : ""}
+                    메일이 나가지 않습니다. <SmtpMessage text={smtpProblem} />
                   </>
                 }
                 role="alert"
@@ -205,8 +241,8 @@ export function MailRecipientForm({
               </FieldGroup>
             </div>
 
-            <Result state={saveState} label="저장" />
-            <Result state={testState} label="테스트 발송" />
+            <Result errorId={saveErrorId} state={saveState} label="저장 실패:" />
+            <Result errorId={testErrorId} state={testState} label="테스트 발송 실패:" />
           </div>
         </Card>
         <FormBar>
@@ -225,7 +261,7 @@ export function MailRecipientForm({
           </Button>
           <Button
             type="submit"
-            formAction={test}
+            formAction={test} data-test-action
             disabled={pending}
             variant="secondary"
             pending={testPending}

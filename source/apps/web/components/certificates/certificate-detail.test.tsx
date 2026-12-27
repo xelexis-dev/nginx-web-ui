@@ -11,14 +11,16 @@ import {
   Th,
   Tr,
 } from "@repo/ui";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { CertificateDetail, type CertificateDetailProps } from "./certificate-detail";
+import { heldLabels, type HoldView } from "./restore-hold-labels";
 import { RestoreHoldNotice } from "./restore-hold-notice";
+import { StopRefusalScope } from "./cancel-button";
 import { IssuancePoller } from "./issuance-poller";
 import { IssueLogPanel } from "./issue-log-panel";
-import type { CertificateDetailVM, IssueLogLineVM } from "./certificate-vm";
+import { renewalButtonLabel, type CertificateDetailVM, type IssueLogLineVM } from "./certificate-vm";
 
 /**
  * **뷰모델이 맞아도 화면이 안 그리면 아무 일도 안 일어난다.** 노드 페이지
@@ -35,7 +37,7 @@ import type { CertificateDetailVM, IssueLogLineVM } from "./certificate-vm";
  * `className` 단언은 무의미하다.
  */
 
-type AnyElement = ReactElement<{ children?: ReactNode; href?: string; "data-tag"?: string; "data-wide"?: string; role?: string }>;
+type AnyElement = ReactElement<{ children?: ReactNode; output?: string; href?: string; "data-tag"?: string; "data-wide"?: string; role?: string }>;
 
 /**
  * The shared presentational components this screen is built from (@repo/ui). They are plain
@@ -87,8 +89,12 @@ function textOf(node: ReactNode): string {
     return node.map((c) => textOf(c as ReactNode)).join("");
   if (isValidElement(node) && EXPAND.has(node.type))
     return textOf(expand(node as AnyElement));
-  if (isValidElement(node))
-    return textOf((node as AnyElement).props.children ?? null);
+  if (isValidElement(node)) {
+    // A Banner draws its raw output in a part of its own. That part has hooks and cannot be called here; its text is
+    // the `output` that the Banner handed on.
+    const { children, output } = (node as AnyElement).props;
+    return textOf(children ?? output ?? null);
+  }
   return "";
 }
 
@@ -120,13 +126,13 @@ function vm(over: Partial<CertificateDetailVM> = {}): CertificateDetailVM {
     challengeType: "http-01",
     dnsProvider: null,
     issuedAt: new Date("2026-08-01T00:00:00.000Z"),
-    expiresAt: new Date("2026-11-01T00:00:00.000Z"),
+    expiresAt: new Date(Date.now() + 90 * 86_400_000),
     lastAttemptAt: null,
     failureCount: 0,
     lastError: null,
     issueLog: [],
     dnsOrder: null,
-    linkedServers: [{ id: "srv-1", serverName: "a.example.com", listen: 80 }],
+    linkedServers: [{ id: "srv-1", serverName: "a.example.com", tlsPort: 443 }],
     ...over,
   };
 }
@@ -316,11 +322,14 @@ describe("인증서 상세 — 값이 화면까지 가는가", () => {
       failureCount: 17,
       lastError: "acme: challenge failed",
       linkedServers: [
-        { id: "srv-1", serverName: "a.example.com", listen: 8443 },
+        { id: "srv-1", serverName: "a.example.com", tlsPort: 8443 },
       ],
     });
     const text = textOf(tree);
     const rows = collect(tree, (el) => el.type === "tr").map(textOf);
+    expect(rows).toContain("서버포트");
+    // 휴대폰에서는 이 이름이 값 앞에 붙는다(「포트 8443」).
+    expect(collect(tree, (el) => (el.props as Record<string, unknown>)["data-label"] === "포트").map(textOf)).toEqual(["8443"]);
 
     // **라벨에 붙여서 본다** — 전체 텍스트에 `toContain("17")` 은 다른 숫자
     // 안에서도 참이 될 수 있다(이 검사가 처음엔 그렇게 통과했다).
@@ -389,7 +398,7 @@ it("shows the shared ACME account as a wide fact and hides it for older or impor
 
 it("a linked certificate says why 「삭제」 is missing in a wide fact, only where a delete would be (A-27)", () => {
   const actions = <p data-slot="actions" />;
-  const linked = [{ id: "s1", serverName: "a.example.com", listen: 80 }, { id: "s2", serverName: "b.example.com", listen: 443 }];
+  const linked = [{ id: "s1", serverName: "a.example.com", tlsPort: 443 }, { id: "s2", serverName: "b.example.com", tlsPort: 443 }];
   const text = textOf(render({ linkedServers: linked }, { actions }));
   expect(text).toContain("삭제할 수 없음");
   expect(text).toContain("연결된 서버 2개에서 이 인증서를 빼야 합니다.");
@@ -426,7 +435,7 @@ it("shows held DNS issue facts, suppresses the old DNS panel, and keeps an issue
   const hold = { id: "hold-1", certificateId: "cert-1", displayName: "a.example.com", kind: "manual_dns",
     mode: null, step: "awaiting-dns", txtNames: ["_acme-challenge.a.example.com"], orphan: false };
   const initial = render({ status: "awaiting-dns", challengeType: "dns-01" }, {
-    restore: { holds: [hold] }, dnsPanel: <div>OLD TXT VALUE</div>,
+    restore: { holds: [hold], review: true }, dnsPanel: <div>OLD TXT VALUE</div>,
   });
   expect(textOf(initial)).toContain("보류 · 복원 후 확인");
   expect(textOf(initial)).not.toContain("OLD TXT VALUE");
@@ -435,9 +444,277 @@ it("shows held DNS issue facts, suppresses the old DNS panel, and keeps an issue
   expect(hasPoller(initial)).toBe(false);
 
   const issued = render({ challengeType: "dns-01", dnsProvider: "cloudflare" }, {
-    restore: { holds: [{ ...hold, kind: "dns_auto", mode: "renew", step: "active" }] },
+    restore: { holds: [{ ...hold, kind: "dns_auto", mode: "renew", step: "active" }], review: true },
   });
   expect(textOf(issued)).toContain("발급 완료");
   expect(textOf(issued)).toContain("갱신 보류");
   expect(textOf(issued)).toContain("자동 갱신이 멈춰 있습니다.");
+});
+
+it("marks a held certificate with the words the list uses", () => {
+  const job = { kind: "http", mode: "renew" as const, step: "active" };
+  const cleanup = { ...job, step: "cleanup" };
+  const text = (status: "issuing" | "issued", ...holds: HoldView[]) =>
+    textOf(render({ status }, { restore: { holds, review: false } }));
+  expect(text("issuing", { ...job, mode: "initial" })).toContain(heldLabels.first);
+  expect(text("issued", job)).toContain(heldLabels.renew);
+  expect(text("issued", cleanup)).toContain(heldLabels.cleanup);
+  // One hold that is more than a cleanup makes it a held renewal. The API marks the list the same way.
+  expect(text("issued", job, cleanup)).toContain(heldLabels.renew);
+  expect(text("issued", job, cleanup)).not.toContain(heldLabels.cleanup);
+});
+
+it("names the step of a first issue whose TXT was being checked at the backup", () => {
+  const order = { kind: "manual_dns", mode: null, step: "issuing" };
+  const tree = render({ status: "issuing", challengeType: "dns-01" }, { restore: { holds: [order], review: false } });
+  expect(dlPairs(tree)["멈춘 작업"]).toBe("수동 DNS 주문 · TXT 확인·검증 중(백업 당시)");
+  // A step this version does not know still asks to look.
+  const unknown = render({ status: "issuing" }, { restore: { holds: [{ ...order, step: "later-step" }], review: false } });
+  expect(dlPairs(unknown)["멈춘 작업"]).toBe("수동 DNS 주문 · 단계 확인 필요(백업 당시)");
+});
+
+it("tells a reader who cannot clear the hold that an admin has to, and names no button", () => {
+  const hold = { kind: "http", mode: "renew" as const, step: "active" };
+  const needsAdmin = "관리자의 검토가 필요합니다.";
+
+  const issued = render({}, { restore: { holds: [hold], review: false } });
+  expect(textOf(issued)).toContain("백업에서 복원할 때 진행 중이던 갱신이라 멈춰 두었습니다");
+  expect(textOf(issued)).toContain(needsAdmin);
+  expect(textOf(issued)).toContain("발급 완료");
+  expect(textOf(issued)).toContain("갱신 보류");
+  expect(dlPairs(issued)["멈춘 작업"]).toBe("갱신 · 처리 중(백업 당시)");
+  for (const button of ["보류 풀기", "지금 갱신", "새로 발급"]) expect(textOf(issued)).not.toContain(button);
+
+  // A held first issue is not a running one: nothing changes until an admin acts.
+  const initial = render({ status: "issuing" }, { restore: { holds: [{ ...hold, mode: "initial" }], review: false } });
+  expect(textOf(initial)).toContain("보류 · 복원 후 확인");
+  expect(textOf(initial)).toContain(needsAdmin);
+  expect(textOf(initial)).not.toContain("새로 발급");
+  expect(hasPoller(initial)).toBe(false);
+
+  const admin = render({}, { restore: { holds: [hold], review: true } });
+  expect(textOf(admin)).toContain("보류 풀기");
+  expect(textOf(admin)).not.toContain(needsAdmin);
+});
+
+it("says that the TXT of a held renewal was being checked, not that the work had ended", () => {
+  const job = { kind: "dns_complete", mode: "renew" as const, step: "active" };
+  const order = { kind: "manual_dns", mode: null, step: "verifying" };
+  const held = (step: string) => dlPairs(render({ challengeType: "dns-01" }, {
+    restore: { holds: [job, { ...order, step }], review: false },
+  }))["멈춘 작업"];
+  expect(held("verifying")).toBe("갱신 · 처리 중(백업 당시), 수동 DNS 주문 · TXT 확인·검증 중(백업 당시)");
+  // Work held before this step had a name keeps what was stored.
+  expect(held("issued")).toBe("갱신 · 처리 중(백업 당시), 수동 DNS 주문 · TXT 대기(작업은 끝남)(백업 당시)");
+});
+
+it("names a held cleanup and a held first issue with the particle that fits", () => {
+  const hold = { kind: "http", mode: "initial" as const, step: "cleanup" };
+  const cleanup = render({}, { restore: { holds: [hold], review: false } });
+  expect(textOf(cleanup)).toContain("백업에서 복원할 때 진행 중이던 정리라 멈춰 두었습니다");
+  expect(textOf(cleanup)).toContain("정리 보류");
+  expect(dlPairs(cleanup)["멈춘 작업"]).toBe("정리 · 정리 대기(백업 당시)");
+
+  const initial = render({ status: "issuing" }, { restore: { holds: [{ ...hold, step: "active" }], review: false } });
+  expect(textOf(initial)).toContain("백업에서 복원할 때 진행 중이던 발급이라 멈춰 두었습니다");
+});
+
+it("shows expired manual and ACME certificates alongside coverage", () => {
+  const expired = vm({ source: "manual", expiresAt: new Date("2000-01-01T00:00:00Z") });
+  const props = { basePath: BASE, serverBasePath: SERVER_BASE, uncovered: ["old.example.test"], dnsPanel: null, actions: null };
+  const html = renderToStaticMarkup(CertificateDetail({ ...props, data: expired }));
+  expect(html).toContain("만료됨");
+  expect(html).toContain("만료된 인증서입니다.");
+  expect(html).not.toContain("새 인증서로 교체하세요.");
+  const writable = renderToStaticMarkup(CertificateDetail({ ...props, data: expired, actions: <button>인증서 교체</button> }));
+  expect(writable).toContain("만료된 인증서입니다. 새 인증서로 교체하세요.");
+  expect(html).toContain("커버리지 경고");
+  const acme = renderToStaticMarkup(CertificateDetail({ ...props, data: { ...expired, source: "acme" } }));
+  expect(acme).toContain("만료됨");
+  expect(acme).toContain("만료된 인증서입니다.");
+  expect(acme).not.toContain("을 누르세요.");
+});
+
+it.each([
+  ["http-01", null, "지금 갱신"],
+  ["dns-01", "cloudflare", "지금 갱신 (자동)"],
+  ["dns-01", null, "갱신 (새 TXT 발급)"],
+] as const)("names the visible renewal button for %s (%s)", (challengeType, dnsProvider, label) => {
+  const data = vm({ challengeType, dnsProvider, expiresAt: new Date(0) });
+  const renewLabel = renewalButtonLabel(data);
+  expect(renewLabel).toBe(label);
+  expect(textOf(CertificateDetail({
+    data, renewLabel, basePath: BASE, serverBasePath: SERVER_BASE, uncovered: [], dnsPanel: null, actions: null,
+  }))).toContain(`만료된 인증서입니다. 「${label}」을 누르세요.`);
+});
+
+it("keeps the renewal state and STAGING when the certificate expires", () => {
+  const data = vm({ expiresAt: new Date(0), staging: true, renewalPhase: "retrying" });
+  const tree = render(data);
+  expect(renewalButtonLabel(data)).toBeUndefined();
+  expect(textOf(tree)).toContain("만료됨 · STAGING");
+  expect(hasPoller(tree)).toBe(true);
+});
+
+it.each([null, { phase: "verifying" }] as const)("says that a first issue is being stopped (order: %j)", (dnsOrder) => {
+  const tree = render({ status: "issuing", renewalPhase: "stopping", dnsOrder, staging: true, issuedAt: null, expiresAt: null });
+  const text = textOf(tree);
+  expect(text).toContain("발급 중단 중 · STAGING");
+  expect(text).not.toMatch(/발급 중(?!단)|TXT 확인·검증 중|갱신 중단 중/);
+  expect(hasPoller(tree)).toBe(true);
+});
+
+/** The props of every element of one shared component, which `collect` expands and does not hand out. */
+function propsOf(node: ReactNode, type: unknown): Record<string, unknown>[] {
+  if (Array.isArray(node)) return node.flatMap((child) => propsOf(child as ReactNode, type));
+  if (!isValidElement(node)) return [];
+  const el = node as AnyElement;
+  if (el.type === type) return [el.props as Record<string, unknown>];
+  return propsOf(EXPAND.has(el.type) ? expand(el) : el.props.children ?? null, type);
+}
+/** Tone and text of the badges beside the title, in their order. */
+const badges = (tree: ReactNode) => propsOf(propsOf(tree, PageHeader)[0]!.status as ReactNode, StatusBadge)
+  .map(({ tone, children }) => [tone, children]);
+/** Tone and title of the banners, in their order. */
+const banners = (tree: ReactNode) => propsOf(tree, Banner).map(({ tone, title }) => [tone, title]);
+
+const REASON = "인증기관이 발급을 거절했습니다.";
+const failedIssue: Partial<CertificateDetailVM> = {
+  status: "failed", firstIssue: true, issuedAt: null, expiresAt: null, lastError: REASON, linkedServers: [],
+};
+const NOTICE = "Cloudflare의 TXT 레코드를 아직 지우지 못했습니다";
+const STOPPED_RENEWAL = "자동으로 다시 적용하지 않아 nginx가 이전 인증서를 계속 쓸 수 있습니다.";
+
+it("shows only the stop while the job of a failed first issue has yet to end", () => {
+  const tree = render({ ...failedIssue, renewalPhase: "stopping" });
+  expect(badges(tree)).toEqual([["info", "발급 중단 중"]]);
+  expect(hasPoller(tree)).toBe(true);
+});
+
+it("shows the cleanup beside a failed first issue, and its reason", () => {
+  const tree = render({ ...failedIssue, renewalPhase: "cleaning" });
+  expect(badges(tree)).toEqual([["error", "실패"], ["info", "발급 정리 중"]]);
+  expect(textOf(tree)).not.toContain(NOTICE);
+  expect(propsOf(tree, Banner)).toEqual([{ tone: "error", title: "마지막 발급/갱신 실패", output: REASON }]);
+  const [poller] = collect(tree, (el) => el.type === IssuancePoller);
+  expect(poller!.props).toMatchObject({ delay: 2_000, slowAfter: 60_000 });
+});
+
+it("says before the reason that the TXT record is still at Cloudflare", () => {
+  const failing = { ...failedIssue, renewalPhase: "cleaning", txtCleanupFailing: true } as const;
+  expect(banners(render(failing))).toEqual([["warning", NOTICE], ["error", "마지막 발급/갱신 실패"]]);
+  expect(textOf(render(failing))).toContain("30초마다 다시 시도합니다. Cloudflare가 응답하지 않으면 하루쯤 걸릴 수 있습니다. 바로 발급하려면 새 인증서를 HTTP-01이나 수동 TXT로 만드세요.");
+  expect(banners(render({ ...failing, lastError: null }))).toEqual([["warning", NOTICE]]);
+});
+
+it("stops refreshing once the cleanup of a failed first issue has ended", () => {
+  const tree = render({ ...failedIssue, firstIssue: false, txtCleanupFailing: false });
+  expect(badges(tree)).toEqual([["error", "실패"]]);
+  expect(hasPoller(tree)).toBe(false);
+  expect(banners(tree)).toEqual([["error", "마지막 발급/갱신 실패"]]);
+});
+
+it.each([
+  ["applying", "발급 적용 중", "갱신 적용 중"], ["retrying", "발급 적용 재시도 중", "갱신 적용 재시도 중"],
+  ["cleaning", "발급 정리 중", "갱신 정리 중"],
+] as const)("names %s after the job and offers no renewal meanwhile", (renewalPhase, first, renewal) => {
+  for (const [firstIssue, label, other] of [[true, first, renewal], [false, renewal, first]] as const) {
+    const text = textOf(render({ renewalPhase, firstIssue }));
+    expect(text).toContain("발급 완료");
+    expect(text).toContain(label);
+    expect(text).not.toContain(other);
+    expect(renewalButtonLabel(vm({ renewalPhase, firstIssue }))).toBeUndefined();
+  }
+});
+
+it("names a replaced file nginx has not taken, with the reason, and never a renewal", () => {
+  const uploaded = { source: "manual", status: "issued", lastError: REASON } as const;
+  const waiting = render({ ...uploaded, renewalPhase: "retrying", firstIssue: false, afterIssue: "apply", afterIssueMode: "replace" });
+  expect(textOf(waiting)).toContain("교체 적용 재시도 중");
+  expect(textOf(waiting)).not.toContain("갱신 적용 재시도 중");
+  expect(propsOf(waiting, Banner)).toEqual([
+    { tone: "warning", title: "교체한 인증서를 nginx에 적용하지 못했습니다. 다시 적용합니다.", output: REASON },
+  ]);
+  // A node sends the error alone. Its page gets no new mark.
+  expect(propsOf(render(uploaded), Banner)).toEqual([]);
+});
+
+it("puts the header's actions and the TXT panel under one keeper of a refused stop", () => {
+  const tree = render({}, { actions: <i data-tag="actions" />, dnsPanel: <i data-tag="panel" /> });
+  const [scope] = collect(tree, (el) => el.type === StopRefusalScope);
+  expect(collect(scope, (el) => el.type === "i").map((el) => el.props["data-tag"])).toEqual(["actions", "panel"]);
+});
+
+it("keeps 「발급 중」 and the TXT check until a stop is accepted", () => {
+  expect(textOf(render({ status: "issuing", dnsOrder: { phase: "verifying" } }))).toContain("발급 중 · TXT 확인·검증 중");
+});
+
+it.each([
+  ["applying", 2_000, undefined], ["running", 2_000, undefined],
+  ["cleaning", 2_000, 60_000], ["retrying", 30_000, undefined],
+] as const)("refreshes the renewal phase %s every %s ms and slows down after %s", (renewalPhase, delay, slowAfter) => {
+  const [poller] = collect(render({ renewalPhase }), (el) => el.type === IssuancePoller);
+  expect(poller!.props).toMatchObject({ delay, slowAfter });
+});
+
+it.each([
+  [0, "만료됨"], [1, "만료 1일 전"], [29 * 86_400_000, "만료 29일 전"], [29 * 86_400_000 + 1, "만료 30일 전"],
+  [30 * 86_400_000, "만료 30일 전"], [30 * 86_400_000 + 1, "발급 완료"], [null, "발급 완료"],
+] as const)("shows the validity status for %s ms remaining", (remaining, expected) => {
+  const now = 1_800_000_000_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    expect(textOf(render({ expiresAt: remaining === null ? null : new Date(now + remaining) }))).toContain(expected);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it.each([
+  ["apply", "인증서를 발급했지만 nginx 적용에 실패했습니다. 다시 적용합니다."],
+  ["not-applied", "인증서를 발급했지만 nginx 적용에 실패했습니다."],
+  ["cleanup", "인증서를 발급했고, 남은 정리를 다시 시도합니다."],
+  ["txt-left", "인증서 발급 후 Cloudflare TXT 레코드를 지우지 못했습니다"],
+] as const)("does not call the work after a successful issue (%s) a failed issue", (afterIssue, title) => {
+  const issued = { ...failedIssue, status: "issued", lastError: REASON } as const;
+  expect(propsOf(render({ ...issued, afterIssue }), Banner)).toEqual([{ tone: "warning", title, output: REASON }]);
+  // A real failure, and a node that does not send the field.
+  for (const none of [null, undefined]) {
+    expect(propsOf(render({ ...issued, afterIssue: none }), Banner)).toEqual([{ tone: "error", title: "마지막 발급/갱신 실패", output: REASON }]);
+  }
+});
+
+it.each([
+  ["apply", "renew", "인증서를 갱신했지만 nginx 적용에 실패했습니다. 다시 적용합니다."],
+  ["not-applied", "renew", "인증서를 갱신했지만 nginx 적용에 실패했습니다."],
+  ["apply", "initial", "인증서를 발급했지만 nginx 적용에 실패했습니다. 다시 적용합니다."],
+  ["not-applied", "initial", "인증서를 발급했지만 nginx 적용에 실패했습니다."],
+  // The job is no longer known.
+  ["not-applied", null, "인증서를 발급했지만 nginx 적용에 실패했습니다."],
+  ["cleanup", null, "인증서를 발급했고, 남은 정리를 다시 시도합니다."],
+  ["txt-left", null, "인증서 발급 후 Cloudflare TXT 레코드를 지우지 못했습니다"],
+] as const)("names a certificate nginx has not taken (%s) after its job (%s)", (afterIssue, afterIssueMode, title) => {
+  const tree = render({ ...failedIssue, status: "issued", lastError: REASON, afterIssue, afterIssueMode });
+  // Only after a stopped renewal is there an earlier certificate that nginx goes on using.
+  const children = afterIssue === "not-applied" && afterIssueMode === "renew" ? STOPPED_RENEWAL : undefined;
+  expect(propsOf(tree, Banner)).toEqual([{ tone: "warning", title, output: REASON, children }]);
+});
+
+it.each([
+  ["http-01", null, "지금 갱신"],
+  ["dns-01", "cloudflare", "지금 갱신 (자동)"],
+  ["dns-01", null, "갱신 (새 TXT 발급)"],
+] as const)("names the button that tries again after a stopped renewal for %s (%s)", (challengeType, dnsProvider, label) => {
+  const data = vm({ challengeType, dnsProvider, lastError: REASON, afterIssue: "not-applied", afterIssueMode: "renew" });
+  const shown = (over: Partial<CertificateDetailVM>, canWrite = true) => {
+    const now = { ...data, ...over };
+    return propsOf(CertificateDetail({
+      data: now, renewLabel: canWrite ? renewalButtonLabel(now) : undefined,
+      basePath: BASE, serverBasePath: SERVER_BASE, uncovered: [], dnsPanel: null, actions: null,
+    }), Banner).map((banner) => banner.children);
+  };
+  expect(shown({})).toEqual([`${STOPPED_RENEWAL} 「${label}」을 누르면 다시 시도합니다.`]);
+  // A viewer has no such button, and nobody has it until the stopped job has ended.
+  expect(shown({}, false)).toEqual([STOPPED_RENEWAL]);
+  expect(shown({ renewalPhase: "cleaning" })).toEqual([STOPPED_RENEWAL]);
 });

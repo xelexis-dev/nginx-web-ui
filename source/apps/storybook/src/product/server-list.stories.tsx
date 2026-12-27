@@ -15,6 +15,8 @@ import {
   SERVER_LIST,
   SERVER_LIST_CERTS_UNKNOWN,
   SERVER_LIST_LOCATIONS,
+  SERVER_LIST_OMITTED,
+  OMITTED_SERVER_REASON,
 } from "./fixtures";
 import { ProductFrame, productViewports } from "./frame";
 
@@ -67,6 +69,71 @@ export const Empty: Story = {
 export const Mobile: Story = {
   name: "편집 권한 · 390",
   globals: { viewport: { value: "p390", isRotated: false } },
+};
+export const StatusDetails: Story = {
+  name: "서버 상태 설명",
+  args: { data: SERVER_LIST_OMITTED },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "확인 필요" }));
+    await expect(canvas.getByRole("tooltip")).toHaveTextContent(OMITTED_SERVER_REASON);
+  },
+};
+export const StatusDetailsClosed: Story = { name: "상태 설명 닫힘", args: StatusDetails.args };
+export const StatusDetailsMobile: Story = {
+  ...StatusDetails, name: "서버 상태 설명 · 390",
+  globals: { viewport: { value: "p390", isRotated: false } },
+};
+const LONG_STATUS_REASON = '적용 제외: nginx -t: nginx: [emerg] host not found in upstream "app_backend:8080" in /etc/nginx/conf.d/example.conf:12';
+
+export const StatusDetailsKeyboard: Story = {
+  ...StatusDetails,
+  name: "긴 서버 상태 설명 · 키보드",
+  args: {
+    data: {
+      ...SERVER_LIST_OMITTED,
+      items: SERVER_LIST_OMITTED.items.map((row) =>
+        row.health.reason === OMITTED_SERVER_REASON
+          ? { ...row, health: { ...row.health, reason: LONG_STATUS_REASON } }
+          : row,
+      ),
+    },
+  },
+  globals: { viewport: { value: "p1440" } },
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const view = doc.defaultView!;
+    const canvas = within(canvasElement);
+    await expect(view.matchMedia("(min-width: 769px)").matches).toBe(true);
+
+    canvas.getByRole("link", { name: "shop.example.com" }).focus();
+    await userEvent.tab();
+    await expect(canvas.getByRole("button", { name: "확인 필요" })).toHaveFocus();
+    const tip = await canvas.findByRole("tooltip");
+    await expect(tip.textContent).toBe(LONG_STATUS_REASON);
+    await doc.fonts.ready;
+
+    const box = tip.getBoundingClientRect();
+    await expect(tip.scrollWidth).toBeLessThanOrEqual(tip.clientWidth);
+    await expect(box.width).toBeLessThanOrEqual(360);
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.top).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThanOrEqual(view.innerWidth);
+    await expect(box.bottom).toBeLessThanOrEqual(view.innerHeight);
+
+    const range = doc.createRange();
+    range.selectNodeContents(tip);
+    const textBox = range.getBoundingClientRect();
+    const style = view.getComputedStyle(tip);
+    await expect(textBox.left).toBeGreaterThanOrEqual(box.left + parseFloat(style.paddingLeft));
+    await expect(textBox.right).toBeLessThanOrEqual(box.left + tip.clientWidth - parseFloat(style.paddingRight));
+    await expect(textBox.top).toBeGreaterThanOrEqual(box.top + parseFloat(style.paddingTop));
+    await expect(textBox.bottom).toBeLessThanOrEqual(box.top + tip.clientHeight - parseFloat(style.paddingBottom));
+    await expect(new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size).toBeGreaterThan(1);
+
+    await userEvent.keyboard("{Escape}");
+    await expect(tip).not.toBeVisible();
+  },
 };
 export const Locations: Story = {
   name: "location별 대상",

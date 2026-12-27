@@ -6,6 +6,7 @@ import {
   Button,
   EmptyState,
   Icon,
+  InfoTip,
   Surface,
   FilterChips,
   SearchField,
@@ -127,9 +128,9 @@ export function ServerTable({
           <tr>
             <Th>서버</Th>
             <Th>상태</Th>
-            <Th align="end">포트</Th>
+            <Th align="end" className={styles.opsExtraColumn}>포트</Th>
             <Th>대상</Th>
-            <Th>TLS</Th>
+            <Th className={styles.opsExtraColumn}>TLS</Th>
             {write ? (
               <>
                 <Th>활성</Th>
@@ -190,12 +191,9 @@ export function ServerTable({
                   className={styles.opsServerCell}
                   wrap
                   icon={<Icon name="server" size={16} />}
-                  secondary={s.health.reason ? (
-                    <span className={styles.opsReason}>{s.health.reason}</span>
-                  ) : undefined}
                 >
                   <span className={styles.opsName}>
-                    <Link href={`${basePath}/${s.id}`}>{primary}</Link>
+                    <Link href={`${basePath}/${encodeURIComponent(s.id)}`}>{primary}</Link>
                     {extra ? (
                       <span className={styles.opsMuted}> +{extra}</span>
                     ) : null}
@@ -212,16 +210,21 @@ export function ServerTable({
                   </span>
                 </Td>
                 <Td cell="status" label="상태">
-                  <StatusBadge tone={s.health.tone}>
-                    {s.health.label}
-                  </StatusBadge>
+                  {s.health.reason ? (
+                    <InfoTip trigger={<StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>}>
+                      {s.health.reason}
+                    </InfoTip>
+                  ) : (
+                    <StatusBadge tone={s.health.tone}>{s.health.label}</StatusBadge>
+                  )}
                 </Td>
-                <Td numeric label="포트">
+                <Td numeric label="포트" className={styles.opsExtraColumn}>
                   {s.listen}
                 </Td>
                 <TargetLine row={s} query={q} label="대상" />
                 <Td
                   label="TLS"
+                  className={styles.opsExtraColumn}
                   tone={s.tls.tone === "neutral" ? undefined : s.tls.tone}
                 >
                   {s.tls.label}
@@ -238,7 +241,7 @@ export function ServerTable({
                     </Td>
                     <Td cell="action" label="작업">
                       <Link
-                        href={`${basePath}/${s.id}/edit`}
+                        href={`${basePath}/${encodeURIComponent(s.id)}/edit`}
                         className={buttonClassName({
                           variant: "ghost",
                           size: "sm",

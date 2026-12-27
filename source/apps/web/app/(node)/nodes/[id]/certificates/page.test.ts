@@ -44,6 +44,7 @@ const NODE_CERTIFICATES = {
       status: "issued",
       source: "acme",
       staging: false,
+      issuedAt: "2026-08-03T00:00:00.000Z",
       expiresAt: "2026-11-01T00:00:00.000Z",
     },
     {
@@ -135,6 +136,9 @@ describe("노드 인증서 목록 — 응답 → 뷰모델", () => {
     // ISO 문자열이 `Date` 로 되돌아온다 — 목록이 `getTime()` 을 부른다.
     expect(vm.items[0]!.expiresAt?.toISOString()).toBe("2026-11-01T00:00:00.000Z");
     expect(vm.items[1]!.expiresAt).toBeNull();
+    expect(vm.items[0]!.issuedAt?.toISOString()).toBe("2026-08-03T00:00:00.000Z");
+    // cert-2 has no such key: unknown, and the page still opens.
+    expect(vm.items[1]!.issuedAt).toBeNull();
   });
 
   it("상태·출처·staging 을 그대로 싣는다 — 배지 셋이 여기서 갈린다", async () => {
@@ -143,6 +147,8 @@ describe("노드 인증서 목록 — 응답 → 뷰모델", () => {
     expect(vm.items[1]!.status).toBe("issuing");
     expect(vm.items[1]!.source).toBe("acme");
     expect(vm.items[1]!.staging).toBe(true);
+    // Held work is known to the gateway's own list only; a node's answer has no such field and the row needs none.
+    expect(vm.items.every((item) => !("held" in item))).toBe(true);
   });
 
   /**

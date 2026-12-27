@@ -2,6 +2,7 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import type { ActionRef, BasicFormState } from "@repo/contracts";
 import { Banner, Button, Field, Modal, TextInput } from "@repo/ui";
+import { formError } from "@/components/form-errors";
 import { useApiAction } from "@/lib/use-api-action";
 import styles from "./passkeys.module.css";
 
@@ -67,10 +68,10 @@ export function RemovePasskeyDialog({
       icon="warning"
       title={
         all
-          ? `패스키 ${count}개를 모두 삭제할까요?`
+          ? `패스키 ${count}개를 모두 삭제하시겠습니까?`
           : userId
-            ? `${name ?? ""} 패스키를 삭제할까요?`
-            : "이 패스키를 삭제할까요?"
+            ? `${name ?? ""} 패스키를 삭제하시겠습니까?`
+            : "이 패스키를 삭제하시겠습니까?"
       }
       description={
         <ul className={styles.effects}>
@@ -105,7 +106,7 @@ export function RemovePasskeyDialog({
         </>
       }
     >
-      <form id={uid} action={action} className={styles.sectionBody}>
+      <form id={uid} action={action} className={styles.sectionBody} noValidate>
         {id ? <input type="hidden" name="id" value={id} /> : null}
         {userId ? <input type="hidden" name="userId" value={userId} /> : null}
         {all ? <input type="hidden" name="all" value="1" /> : null}
@@ -124,7 +125,7 @@ export function RemovePasskeyDialog({
             disabled={pending}
           />
         </Field>
-        {state.error ? <Banner tone="error" title={state.error} /> : null}
+        {formError(state) ? <Banner tone="error" title={state.error} /> : null}
       </form>
     </Modal>
   );

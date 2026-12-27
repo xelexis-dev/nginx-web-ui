@@ -1,17 +1,25 @@
-import { Banner, FormStack } from "@repo/ui";
+import { FormStack } from "@repo/ui";
 // Real admin views/forms; API loading stays in the production route adapters.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Icon, Button, PageHeader, Select, buttonClassName } from "@repo/ui";
+import { PageHeader, Select, buttonClassName } from "@repo/ui";
 import Link from "next/link";
 import { DEFAULT_EVENT_TYPES } from "@repo/presentation/webhook";
-import { ApiForm } from "@/components/api-form";
+import { AdminDashboard } from "@/components/admin/admin-dashboard";
+import type { AdminDashboardVM } from "@/lib/admin-dashboard-read";
+import { ApiForm, ApiFormButton, ApiFormGroup, ApiFormIconButton } from "@/components/api-form";
 import layout from "@/components/page-layout.module.css";
+import { userName } from "@/lib/user-name";
 import { UserList } from "@/app/admin/users/user-list";
 import { UserDetailView } from "@/app/admin/users/user-detail";
+import { AdminTwoFactor } from "@/app/admin/users/admin-two-factor";
+import { AdminPasskeys } from "@/components/passkeys/admin-passkeys";
+import { passkeyListView } from "@/lib/passkey-api";
 import { UserDetailActions } from "@/app/admin/users/[id]/detail-actions";
 import { UserForm } from "@/app/admin/users/user-form";
 import { EditUserForms } from "@/app/admin/users/[id]/edit/edit-user-forms";
 import { PendingListView } from "@/app/admin/pending/pending-list";
+import pendingStyles from "@/app/admin/pending/pending.module.css";
+import oauthStyles from "@/app/admin/oauth/oauth.module.css";
 import { SecurityForm } from "@/app/admin/security/security-form";
 import { ConnectedGateways } from "@/app/admin/security/connected-gateways";
 import { ProviderListView } from "@/app/admin/oauth/provider-list";
@@ -37,12 +45,15 @@ import { WebhookDetailActions } from "@/app/admin/notifications/webhooks/[id]/de
 import { WebhookForm } from "@/app/admin/notifications/webhooks/webhook-form";
 import { BaseUrlForm } from "@/app/admin/settings/general/base-url-form";
 import { MetricsForm } from "@/app/admin/settings/general/metrics-form";
+import { RetentionForm } from "@/app/admin/settings/general/retention-form";
+import { RETENTION } from "./fixtures";
 import { SmtpForm } from "@/app/admin/settings/smtp/smtp-form";
 import { productFrame, productViewports } from "./frame";
 
 const user = {
   id: "operator",
   email: "operator@example.test",
+  displayName: null,
   role: "admin" as const,
   enabled: true,
   approved: true,
@@ -50,6 +61,13 @@ const user = {
   lastSeenAt: null,
   createdAt: "2026-10-01T05:00:00Z",
 };
+const userPasskeys = passkeyListView({
+  availability: { available: true, reason: null },
+  currentOrigin: "https://nginx.example.test",
+  hasPassword: true,
+  canRemove: true,
+  passkeys: [],
+});
 const provider = {
   id: "company",
   name: "회사 로그인",
@@ -66,7 +84,7 @@ const recipient = {
   label: "운영팀",
   address: "operators@example.test",
   enabled: true,
-  events: ["certificate.failed"],
+  events: ["cert.failed"],
   lastAttemptAt: "2026-10-01T05:00:00Z",
   lastSuccessAt: "2026-10-01T05:00:00Z",
   lastError: null,
@@ -76,7 +94,7 @@ const webhook = {
   name: "운영 알림",
   enabled: true,
   format: "generic" as const,
-  events: ["certificate.failed"],
+  events: ["cert.failed"],
   lastAttemptAt: null,
   lastSuccessAt: null,
   lastStatus: null,
@@ -86,6 +104,7 @@ const webhook = {
   headerNames: ["Authorization"],
   openError: null,
 };
+const webhookEditRevision = "operations:1764486840000000";
 const token = {
   id: "gateway",
   name: "운영 게이트웨이",
@@ -98,23 +117,75 @@ const token = {
   revokedAt: null,
   revoked: false,
 };
+const certificateRecovery = "인증서를 다시 발급하거나, 보관하던 개인키로 다시 가져오세요.";
 const secrets: SecretRow[] = [
   {
-    group: "OAuth",
+    group: "OAuth 로그인",
     label: provider.name,
     state: "sealed-ok",
-    recovery: "비밀키를 다시 입력하세요.",
-    href: "/admin/oauth/company",
+    recovery: "공급자 수정 화면에서 클라이언트 비밀키를 다시 입력하세요.",
+    href: "/admin/oauth/company/edit",
   },
   {
-    group: "SMTP",
-    label: "SMTP 비밀번호",
+    group: "메일(SMTP)",
+    label: "smtp.example.test",
     state: "plaintext",
-    recovery: "비밀번호를 다시 입력하세요.",
+    recovery: "SMTP 설정에서 비밀번호를 다시 입력하세요.",
     href: "/admin/settings/smtp",
   },
+  {
+    group: "인증서",
+    label: "api.example.test, files.example.test",
+    state: "sealed-ok",
+    recovery: certificateRecovery,
+    href: "/certificates/api",
+  },
+  {
+    group: "Cloudflare 토큰",
+    label: "dns.example.test",
+    state: "sealed-broken",
+    recovery: "인증서 수정 화면에서 Cloudflare 토큰을 다시 입력하세요.",
+    href: "/certificates/dns",
+  },
+  {
+    group: "인증서",
+    label: "files.example.test, static.example.test",
+    state: "sealed-ok",
+    recovery: certificateRecovery,
+    href: "/certificates/static",
+  },
+  {
+    group: "인증서",
+    label: "dns.example.test",
+    state: "sealed-broken",
+    recovery: certificateRecovery,
+    href: "/certificates/dns",
+  },
 ];
+const dashboard: AdminDashboardVM = {
+  users: { ok: true, data: { count: 6, roles: { admin: 1, editor: 3, viewer: 2 } } },
+  pending: { ok: true, data: [
+    { id: "park", displayName: "박서연", email: "park@example.test", provider: "Google", createdAt: "2026-12-17T00:12:00Z" },
+    { id: "lee", displayName: null, email: "lee@example.test", provider: "GitHub", createdAt: "2026-12-16T09:40:00Z" },
+  ] },
+  activeTokens: { ok: true, data: 3 },
+  connectedGateways: { ok: true, data: 2 },
+  backups: { ok: true, data: {
+    archives: [], keys: [], requests: [],
+    storage: { code: null, freeBytes: null, requiredBytes: null },
+    settings: {
+      enabled: true, restoreScheduleConfirmationRequired: false, localTime: "03:00", keepScheduled: 7, timeZone: "Asia/Seoul",
+      location: "/var/lib/nginx-web-ui/backups", stale: false, lastResult: "verified",
+      lastSuccessAt: "2026-12-16T18:00:00Z", nextRunAt: "2026-12-17T18:00:00Z", retryAt: null,
+    },
+  } },
+  brokenSecrets: { ok: true, data: 1 },
+  mail: { ok: true, data: { activeCount: 0, failures: [] } },
+  failedWebhooks: { ok: true, data: [{ id: "operations", name: "ops-alert", at: "2026-12-17T01:42:00Z" }] },
+  smtp: { ok: true, data: null },
+};
 const pages = {
+  dashboard: ["/admin", "대시보드"],
   users: ["/admin/users", "사용자"],
   user: ["/admin/users/operator", "사용자 상세"],
   userEdit: ["/admin/users/operator/edit", "사용자 수정"],
@@ -131,8 +202,8 @@ const pages = {
   secrets: ["/admin/secrets", "저장된 비밀값"],
   mail: ["/admin/notifications/mail", "메일"],
   recipient: ["/admin/notifications/mail/operations", "운영팀"],
-  recipientEdit: ["/admin/notifications/mail/operations/edit", "수신처 수정"],
-  recipientNew: ["/admin/notifications/mail/new", "새 수신처"],
+  recipientEdit: ["/admin/notifications/mail/operations/edit", "메일 수신처 수정"],
+  recipientNew: ["/admin/notifications/mail/new", "새 메일 수신처"],
   webhooks: ["/admin/notifications/webhooks", "Webhook"],
   webhook: ["/admin/notifications/webhooks/operations", "운영 알림"],
   webhookEdit: [
@@ -143,13 +214,10 @@ const pages = {
   general: ["/admin/settings/general", "일반"],
   smtp: ["/admin/settings/smtp", "SMTP 설정"],
 } as const;
-// The two remaining admin routes are redirects, not rendered UI.
-const ADMIN_REDIRECTS = {
-  "/admin": "/admin/users",
-  "/admin/smtp": "/admin/settings/smtp",
-} as const;
 function AdminPage({ kind }: { kind: keyof typeof pages }) {
   switch (kind) {
+    case "dashboard":
+      return <AdminDashboard vm={dashboard} />;
     case "users":
       return (
         <UserList
@@ -176,49 +244,60 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
         <UserDetailView
           user={user}
           isSelf
+          twoFactor={<AdminTwoFactor user={user} isSelf canReset passkeyCount={0} />}
+          passkeys={<AdminPasskeys data={userPasskeys} isSelf userId={user.id} email={user.email} />}
           detailActions={<UserDetailActions targetName={user.email} id={user.id} isSelf enabled />}
         />
       );
     case "pending":
       return (
-        <PendingListView
-          pending={[
-            {
-              id: "pending",
-              email: "new@example.test",
-              displayName: "신규 사용자",
-              provider: provider.name,
-              createdAt: user.createdAt,
-            },
-          ]}
-          approvalForm={(u) => (
-            <ApiForm
-              action={{ id: "admin.pending.approve", args: [] }}
-              id={`approve-${u.id}`}
-            >
-              <input type="hidden" name="id" value={u.id} />
-              <Select
-                size="sm"
-                name="role"
-                defaultValue="viewer"
-                options={[
-                  { value: "viewer", label: "viewer" },
-                  { value: "editor", label: "editor" },
-                  { value: "admin", label: "admin" },
-                ]}
-                aria-label="승인할 등급"
-              />
-            </ApiForm>
-          )}
-          rejectionForm={(u) => (
-            <ApiForm action={{ id: "admin.pending.reject", args: [] }}>
-              <input type="hidden" name="id" value={u.id} />
-              <Button size="sm" type="submit" variant="secondary">
-                거절
-              </Button>
-            </ApiForm>
-          )}
-        />
+        <ApiFormGroup>
+          <PendingListView
+            pending={[
+              {
+                id: "pending",
+                email: "new@example.test",
+                displayName: "신규 사용자",
+                provider: provider.name,
+                createdAt: user.createdAt,
+              },
+            ]}
+            approvalForm={(u) => (
+              <ApiForm focusErrors
+                action={{ id: "admin.pending.approve", args: [] }}
+                id={`approve-${u.id}`}
+                className={`${oauthStyles.actions} ${pendingStyles.approval}`}
+              >
+                <input type="hidden" name="id" value={u.id} />
+                <Select
+                  size="sm"
+                  name="role"
+                  defaultValue="viewer"
+                  options={[
+                    { value: "viewer", label: "viewer" },
+                    { value: "editor", label: "editor" },
+                    { value: "admin", label: "admin" },
+                  ]}
+                  aria-label="승인할 역할"
+                />
+              </ApiForm>
+            )}
+            rejectionForm={(u) => (
+              <ApiForm action={{ id: "admin.pending.reject", args: [] }} id={`reject-${u.id}`}>
+                <input type="hidden" name="id" value={u.id} />
+                <ApiFormIconButton
+                  size="sm"
+                  lockedBy={`approve-${u.id}`}
+                  variant="secondary"
+                  icon="close"
+                  label={`${userName(u)} 거절`}
+                  pendingLabel={`${userName(u)} 거절 중`}
+                  shownName="거절"
+                />
+              </ApiForm>
+            )}
+          />
+        </ApiFormGroup>
       );
     case "oauth":
       return (
@@ -227,9 +306,9 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
           toggleForm={(p) => (
             <ApiForm action={{ id: "admin.oauth.toggle", args: [] }}>
               <input type="hidden" name="id" value={p.id} />
-              <Button size="sm" type="submit" variant="secondary">
-                사용 안 함
-              </Button>
+              <ApiFormButton size="sm" variant="secondary" pendingLabel={p.enabled ? "중지 중…" : "시작 중…"}>
+                {p.enabled ? "사용 중지" : "사용 시작"}
+              </ApiFormButton>
             </ApiForm>
           )}
         />
@@ -245,7 +324,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
       return (
         <SecretsHealthView
           rows={secrets}
-          broken={[]}
+          broken={secrets.filter((row) => row.state === "sealed-broken")}
           plaintext={secrets.filter((row) => row.state === "plaintext")}
         />
       );
@@ -282,6 +361,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
             <WebhookDetailActions
               targetName={webhook.name}
               id={webhook.id}
+              editRevision={webhookEditRevision}
               format={webhook.format}
               bodyTemplate={webhook.bodyTemplate}
             />
@@ -289,20 +369,6 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
         />
       );
   }
-  const explanation =
-    kind === "userNew"
-      ? "이메일, 비밀번호, 역할을 지정해 새 계정을 생성합니다."
-      : kind === "providerNew"
-        ? "공급자 쪽에서 애플리케이션을 먼저 만들고, 거기서 받은 클라이언트 ID 와 비밀키를 넣으세요. 저장하면 등록해야 할 콜백 주소를 알려 드립니다."
-        : kind === "recipientNew"
-          ? "인증서 알림을 받을 주소를 등록합니다."
-          : kind === "webhookNew"
-            ? "알림을 받을 HTTP 수신처를 추가합니다."
-            : kind === "general"
-              ? "사이트 전체에 적용되는 설정입니다."
-              : kind === "smtp"
-                ? "앱이 메일을 보낼 때 쓰는 서버입니다."
-                : undefined;
   const isForm = kind !== "tokens" && kind !== "token";
   const content = (
     <>
@@ -332,7 +398,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
           />
         </>
       )}
-      {kind === "providerNew" && <ProviderForm mode="create" />}
+      {kind === "providerNew" && <ProviderForm mode="create" appUrl="https://nginx.example.test" />}
       {kind === "providerEdit" && (
         <ProviderForm
           mode="edit"
@@ -385,7 +451,12 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
         />
       )}
       {kind === "webhookEdit" && (
-        <WebhookForm mode="edit" defaults={{ ...webhook, bodyTemplate: "" }} />
+        <WebhookForm
+          mode="edit"
+          maskedUrl={webhook.maskedUrl}
+          storedHeaderNames={webhook.headerNames}
+          defaults={{ ...webhook, editRevision: webhookEditRevision, bodyTemplate: "" }}
+        />
       )}
       {kind === "general" && (
         <>
@@ -394,6 +465,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
             defaultRetentionDays="30"
             defaultExcludedHosts="localhost"
           />
+          <RetentionForm values={RETENTION} />
         </>
       )}
       {kind === "smtp" && (
@@ -419,12 +491,7 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
       <PageHeader
         title={pages[kind][1]}
         description={
-          kind === "security" ? (
-            <>
-              기본값은 모두 <strong>해제</strong>이며, 강제로 바꾸면 해당 역할
-              사용자는 다음 로그인 시 2FA 등록(계정 → 2FA)을 마쳐야 합니다.
-            </>
-          ) : kind === "userEdit" ? (
+          kind === "userEdit" ? (
             user.email
           ) : kind === "providerEdit" ? (
             provider.name
@@ -458,7 +525,6 @@ function AdminPage({ kind }: { kind: keyof typeof pages }) {
       />
       {isForm ? (
         <FormStack>
-          {explanation ? <Banner tone="info" title={explanation} /> : null}
           {content}
         </FormStack>
       ) : (
@@ -483,6 +549,7 @@ const meta = {
 } satisfies Meta<typeof AdminPage>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+export const Dashboard: Story = { args: { kind: "dashboard" } };
 export const Users: Story = { args: { kind: "users" } };
 export const User: Story = { args: { kind: "user" } };
 export const UserEdit: Story = { args: { kind: "userEdit" } };

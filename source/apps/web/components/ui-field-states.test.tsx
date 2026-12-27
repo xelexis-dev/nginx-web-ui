@@ -21,6 +21,9 @@ describe("Field → Select / Combobox", () => {
       </Field>,
     );
     const a = attrsOf(html, "button", 'id="p"');
+    expect(a.role).toBe("combobox");
+    expect(a["aria-expanded"]).toBe("false");
+    expect(a["aria-controls"]).toBeUndefined();
     expect(a["aria-invalid"]).toBe("true");
     expect(a["aria-required"]).toBe("true");
     expect(a["aria-describedby"]?.split(" ")).toEqual(["p-hint", "p-error"]);

@@ -1,9 +1,9 @@
 import { installationTimeZone } from "@/lib/time-zone";
-import { dnsCheckStopped, readAcmeAccount, readInstant, stoppedDnsNames, toIssueLogLines, type CertificateDetailVM, type CertificateRowVM } from "@/components/certificates/certificate-vm";
+import { dnsCheckStopped, readAcmeAccount, readInstant, readRenewalPhase, stoppedDnsNames, toIssueLogLines, type CertificateDetailVM, type CertificateRowVM } from "@/components/certificates/certificate-vm";
 export type { CertificateListItemView as CertificateRowResponse, CertificateDetailDataView as CertificateDetailResponse } from "@repo/contracts";
 import type { CertificateListItemView as CertificateRowResponse, CertificateDetailDataView as CertificateDetailResponse } from "@repo/contracts";
 export function certificateRowPresentation(row:CertificateRowResponse):CertificateRowVM {
-  return {...row,expiresAt:readInstant(row.expiresAt)};
+  return {...row,issuedAt:readInstant(row.issuedAt),expiresAt:readInstant(row.expiresAt)};
 }
 export function certificateDetailPresentation(row:CertificateDetailResponse):CertificateDetailVM {
   const dnsOrder = row.dnsOrder?.phase === "awaiting-txt"
@@ -14,5 +14,5 @@ export function certificateDetailPresentation(row:CertificateDetailResponse):Cer
       return { domain: record.domain, recordName: record.recordName, recordValue: record.recordValue };
     }) }
     : row.dnsOrder;
-  return {...row,dnsOrder,acmeAccount:readAcmeAccount(row.acmeAccount),dnsCheckStopped:dnsCheckStopped(row.issueLog,row.lastError),stoppedDnsNames:stoppedDnsNames(row.issueLog,row.lastError),issueLog:toIssueLogLines(row.issueLog,installationTimeZone()),issuedAt:readInstant(row.issuedAt),expiresAt:readInstant(row.expiresAt),lastAttemptAt:readInstant(row.lastAttemptAt)};
+  return {...row,dnsOrder,renewalPhase:readRenewalPhase(row.renewalPhase),firstIssue:row.jobMode === "initial",stopTarget:row.stopTarget ?? undefined,acmeAccount:readAcmeAccount(row.acmeAccount),dnsCheckStopped:dnsCheckStopped(row.issueLog,row.lastError),stoppedDnsNames:stoppedDnsNames(row.issueLog,row.lastError),issueLog:toIssueLogLines(row.issueLog,installationTimeZone()),issuedAt:readInstant(row.issuedAt),expiresAt:readInstant(row.expiresAt),lastAttemptAt:readInstant(row.lastAttemptAt)};
 }

@@ -4,6 +4,8 @@ use sha2::{Digest, Sha256};
 use std::{fs::{self, File, OpenOptions}, io::{self, Read, Write}, path::{Component, Path}};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
+pub(crate) const CONTROL_FILE_LIMIT: usize = 1_048_576;
+
 pub static CANCELLED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
 fn checkpoint()->io::Result<()> {
     if CANCELLED.load(std::sync::atomic::Ordering::Relaxed){return Err(io::Error::new(io::ErrorKind::Interrupted,"storage operation interrupted"));}Ok(())
@@ -38,14 +40,14 @@ fn control_file(path:&Path)->io::Result<File> {
     private_parent(path.parent().ok_or_else(||invalid("missing control parent"))?)?;
     let file=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path)?;
     let metadata=file.metadata()?;
-    if !metadata.is_file() || metadata.uid()!=unsafe{libc::geteuid()} || metadata.mode()&0o7777!=0o600 || metadata.nlink()!=1 || metadata.len()>1_048_576 {
+    if !metadata.is_file() || metadata.uid()!=unsafe{libc::geteuid()} || metadata.mode()&0o7777!=0o600 || metadata.nlink()!=1 || metadata.len()>CONTROL_FILE_LIMIT as u64 {
         return Err(invalid("unsafe control file"));
     }
     Ok(file)
 }
 pub fn read_json<T:DeserializeOwned>(path:&Path)->io::Result<T> {
-    let mut bytes=Vec::new();control_file(path)?.take(1_048_577).read_to_end(&mut bytes)?;
-    if bytes.len()>1_048_576 { return Err(invalid("oversized control record")); }
+    let mut bytes=Vec::new();control_file(path)?.take(CONTROL_FILE_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len()>CONTROL_FILE_LIMIT { return Err(invalid("oversized control record")); }
     serde_json::from_slice(&bytes).map_err(|_|invalid("invalid control record"))
 }
 pub fn atomic_json<T:Serialize>(path:&Path,value:&T)->io::Result<()> {
@@ -56,7 +58,7 @@ pub fn atomic_json<T:Serialize>(path:&Path,value:&T)->io::Result<()> {
         Err(e) => return Err(e),
     }
     let bytes=serde_json::to_vec(value).map_err(|_|invalid("invalid control record"))?;
-    if bytes.len()>1_048_576 { return Err(invalid("oversized control record")); }
+    if bytes.len()>CONTROL_FILE_LIMIT { return Err(invalid("oversized control record")); }
     let temporary=parent.join(format!(".nwui-{}.tmp",uuid::Uuid::new_v4()));
     let result=(||{
         let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;

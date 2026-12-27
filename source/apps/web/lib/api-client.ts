@@ -14,11 +14,16 @@ export class ApiRequestError extends Error {
 
 /** One read per path per server render. React owns the request scope.
  * Callers share the parsed result and must not mutate it. Cookie issuance belongs to the API. */
-export function apiRead<T>(path: string): Promise<T> {
-  return readOnce(path) as Promise<T>;
+export async function apiRead<T>(path: string): Promise<T> {
+  return (await readOnce(path)).value as T;
 }
 
-const readOnce = cache(async (path: string): Promise<unknown> => {
+export async function readWebhookEdit<T>(path: string): Promise<{ target: T; editRevision: string | null }> {
+  const { value, editRevision } = await readOnce(path);
+  return { target: value as T, editRevision };
+}
+
+const readOnce = cache(async (path: string) => {
   const incoming = await headers();
   const forwarded = apiForwardHeaders(incoming);
   let response: Response;
@@ -41,7 +46,7 @@ const readOnce = cache(async (path: string): Promise<unknown> => {
     throw new ApiRequestError(response.status, typeof error?.code === "string" ? error.code : "api_error",
       typeof error?.message === "string" ? error.message : "API 요청에 실패했습니다.");
   }
-  return value;
+  return { value, editRevision: response.headers.get("x-nwui-webhook-edit-revision") };
 });
 
 export function readSession(): Promise<SessionView> {

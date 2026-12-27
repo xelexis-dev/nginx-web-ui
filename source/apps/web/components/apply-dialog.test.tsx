@@ -8,6 +8,7 @@ vi.mock("react", async (original) => ({
   useState: (initial: unknown) => [initial, () => {}],
   useRef: (initial: unknown) => ({ current: initial }),
   useEffect: () => {},
+  useContext: () => null,
   useActionState: () => [null, () => {}, hooks.pending],
 }));
 vi.mock("@/lib/use-api-action", () => ({
@@ -78,6 +79,15 @@ it("keeps apply for unknown baseline with zero items and never claims all applie
   expect(html).toContain('type="submit"');
   expect(html).toContain("적용 상태 확인 필요");
   expect(html).not.toContain("모두 적용됨");
+});
+
+it.each([
+  [true, "<span>미적용 <strong>12</strong>건</span>"],
+  [false, "<span>적용 상태 확인 필요 · 미적용 <strong>12</strong>건</span>"],
+])("names the count like the top bar (baseline %s)", (pendingHasBaseline, text) => {
+  expect(renderToStaticMarkup(
+    <ApplyDialog {...props} pendingHasBaseline={pendingHasBaseline} pendingCount={12} />,
+  )).toContain(text);
 });
 
 it("offers two labelled tabs and starts with the field changes visible", () => {

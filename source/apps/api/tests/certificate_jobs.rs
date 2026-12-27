@@ -1,6 +1,6 @@
 mod auth_support;
 use nwui_api::{
-    certificates::{jobs, service},
+    certificates::{jobs, service, views},
     contracts::Actor,
 };
 use serde_json::json;
@@ -102,6 +102,66 @@ async fn restart_preserves_unsubmitted_manual_order_and_recovers_submitted_order
     );
     assert!(row.get::<_, Option<String>>(2).unwrap().contains("재시작"));
     assert_eq!(row.get::<_, serde_json::Value>(3)[0]["level"], "info");
+}
+
+/// The API ended after a stop was recorded on a running TXT verification and before the worker
+/// settled it. The stop must hold: no order comes back, and the certificate can be used again.
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn restart_settles_a_stopped_verification() {
+    let t = auth_support::test_db().await;
+    let order = json!({"order":{"url":"http://localhost/order/1","expires":(chrono::Utc::now()+chrono::Duration::days(1)).to_rfc3339()},"csrPem":"csr","keyPem":"enc:v1:sealed","records":[],"submittedAt":"2026-09-23T00:00:00Z"});
+    let mut ids = Vec::new();
+    for (domain, renewal) in [("renewal.example.com", true), ("initial.example.com", false), ("held.example.com", false)] {
+        let input = service::parse_input(
+            &json!({"domains":[domain],"email":"admin@example.com","challengeType":"dns-01"}),
+        )
+        .unwrap();
+        let id = service::create(&t.state, &input, &actor()).await.unwrap();
+        t.client.execute("UPDATE certificates SET dns_order=$2,issue_log='[]' WHERE id=$1", &[&id, &order]).await.unwrap();
+        if renewal {
+            t.client.execute("UPDATE certificates SET status='issued',cert_pem='live certificate',key_pem='live key',expires_at=now()+interval '60 days',last_error='earlier error' WHERE id=$1", &[&id]).await.unwrap();
+        }
+        let mode = if renewal { "renew" } else { "initial" };
+        t.client.execute("UPDATE certificate_jobs SET kind='dns_complete',mode=$2,state='active',cancel_requested=true WHERE certificate_id=$1", &[&id, &mode]).await.unwrap();
+        ids.push(id);
+    }
+    let (renewal, initial, held) = (&ids[0], &ids[1], &ids[2]);
+    t.client.execute("INSERT INTO certificate_restore_holds(id,certificate_id,job_id,display_name,kind,step,txt_names) SELECT gen_random_uuid(),certificate_id,id,'held.example.com',kind,state,'[]' FROM certificate_jobs WHERE certificate_id=$1", &[held]).await.unwrap();
+
+    // The second start is the one that used to turn the order back into a TXT wait.
+    for start in 1..=2 {
+        let worker = jobs::start(t.state.clone()).await.unwrap();
+        if start == 2 {
+            assert_eq!(wait_terminal(&t, renewal).await, "cancelled");
+            assert_eq!(wait_terminal(&t, initial).await, "cancelled");
+        }
+        worker.shutdown().await.unwrap();
+        let row = t.client.query_one("SELECT status::text,dns_order,last_error,cert_pem,key_pem,issue_log FROM certificates WHERE id=$1", &[renewal]).await.unwrap();
+        assert_eq!(row.get::<_, String>(0), "issued", "start {start}");
+        assert!(row.get::<_, Option<serde_json::Value>>(1).is_none(), "start {start}");
+        assert_eq!(row.get::<_, String>(2), "earlier error");
+        assert_eq!(row.get::<_, String>(3), "live certificate");
+        assert_eq!(row.get::<_, String>(4), "live key");
+        let log: serde_json::Value = row.get(5);
+        assert_eq!(log.as_array().unwrap().len(), 1, "start {start}");
+        assert_eq!(log[0]["msg"], "인증서 발급이 중단되었거나 실패했습니다.");
+
+        let row = t.client.query_one("SELECT status::text,dns_order,last_error,issue_log FROM certificates WHERE id=$1", &[initial]).await.unwrap();
+        assert_eq!(row.get::<_, String>(0), "failed", "start {start}");
+        assert!(row.get::<_, Option<serde_json::Value>>(1).is_none(), "start {start}");
+        assert_eq!(row.get::<_, String>(2), "요청이 중단되었습니다.");
+        assert_eq!(row.get::<_, serde_json::Value>(3).as_array().unwrap().len(), 1, "start {start}");
+
+        // A certificate held after a restore waits for its release, stop or not.
+        let row = t.client.query_one("SELECT status::text,dns_order,last_error,issue_log FROM certificates WHERE id=$1", &[held]).await.unwrap();
+        assert_eq!(row.get::<_, String>(0), "issuing", "start {start}");
+        assert_eq!(row.get::<_, serde_json::Value>(1), order);
+        assert!(row.get::<_, Option<String>>(2).is_none());
+        assert_eq!(row.get::<_, serde_json::Value>(3), json!([]));
+    }
+
+    service::renew_dns(&t.state, renewal, &actor()).await.unwrap();
 }
 
 #[tokio::test]
@@ -625,12 +685,13 @@ async fn unconfirmed_cloudflare_create_ends_failed_after_limit_with_original_err
     // The failure was announced once, with the create error.
     let sent = t
         .client
-        .query("SELECT type,data->>'error' FROM notifications WHERE link=$1", &[&format!("/certificates/{id}")])
+        .query("SELECT type,data->>'error',title FROM notifications WHERE link=$1", &[&format!("/certificates/{id}")])
         .await
         .unwrap();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].get::<_, String>(0), "cert.failed");
     assert_eq!(sent[0].get::<_, Option<String>>(1).as_deref(), Some(original.as_str()));
+    assert_eq!(sent[0].get::<_, String>(2), "인증서 발급에 실패했습니다.");
     service::retry(&t.state, &id, &actor(), false).await.unwrap();
     cf.abort();
     ca.abort();
@@ -885,6 +946,27 @@ async fn job_row(t: &auth_support::TestDb, id: &str) -> (String, String, serde_j
         .unwrap();
     (row.get(0), row.get(1), row.get(2))
 }
+/// What the gateway's own page reads: phase, reason and the mark of a failing TXT cleanup.
+async fn page_state(t: &auth_support::TestDb, id: &str) -> serde_json::Value {
+    let viewer = nwui_api::auth::principal::SessionPrincipal {
+        user_id: "u1".into(),
+        email: None,
+        name: None,
+        role: nwui_api::contracts::Role::Viewer,
+        session_version: 1,
+        totp_enabled: false,
+        requires_2fa: false,
+        mfa_verified: true,
+        signed_in_at: None,
+        expires_at: i64::MAX,
+    };
+    let view = views::view(&t.state, &viewer.into(), &format!("/certificates/{id}"), &Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    let data = &view["data"];
+    json!([data["renewalPhase"], data["lastError"], data["txtCleanupFailing"]])
+}
 async fn backdate_failing_since(t: &auth_support::TestDb, id: &str, interval: &str) {
     t.client.execute(&format!("UPDATE certificate_jobs SET cf_records=(SELECT jsonb_agg(jsonb_set(item,'{{failing_since}}',to_jsonb(now()-interval '{interval}'))) FROM jsonb_array_elements(cf_records) item) WHERE certificate_id=$1"),&[&id]).await.unwrap();
 }
@@ -938,7 +1020,10 @@ async fn refused_cloudflare_cleanup_is_given_up_after_its_limit_and_keeps_the_re
     let (cf, server) = cleanup_cloudflare(mode, deletes.clone()).await;
     let t = auth_support::test_db_with(&[("CF_API_BASE", &cf)]).await;
     let id = in_cleanup(&t, "failed", Some("원래 발급 오류"), txt_intent(), None).await;
+    t.client.execute("UPDATE certificates SET challenge_type='dns-01',dns_provider='cloudflare' WHERE id=$1", &[&id]).await.unwrap();
+    assert_eq!(page_state(&t, &id).await, json!(["cleaning", "원래 발급 오류", false]));
     cleanup_run(&t, &id).await;
+    assert_eq!(page_state(&t, &id).await, json!(["cleaning", "원래 발급 오류", true]));
     let (_, _, records) = job_row(&t, &id).await;
     let first = records[0]["failing_since"].clone();
     assert!(first.is_string(), "{records}");
@@ -968,7 +1053,9 @@ async fn refused_cloudflare_cleanup_is_given_up_after_its_limit_and_keeps_the_re
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].get::<_, serde_json::Value>(1)["records"][0]["recordId"], "rec-1");
     assert_no_secrets(&t).await;
-    // The job slot is free: a retry is accepted.
+    // The page offers a new try again, and the job slot is free: it is accepted.
+    assert_eq!(page_state(&t, &id).await, json!([null, "원래 발급 오류", false]));
+    t.client.execute("UPDATE certificates SET challenge_type='http-01',dns_provider=NULL WHERE id=$1", &[&id]).await.unwrap();
     service::retry(&t.state, &id, &actor(), false).await.unwrap();
     server.abort();
 }
@@ -996,6 +1083,160 @@ async fn unavailable_cloudflare_cleanup_is_given_up_after_a_day() {
     assert!(cert.get::<_, Option<String>>(1).is_some_and(|m| m.starts_with("Cloudflare TXT 레코드를 지우지 못해") && m.contains("rec-1")));
     assert_eq!(cleanup_notices(&t, &id).await.len(), 1);
     server.abort();
+}
+
+/// 「중단」 takes the certificate row, then the job row. The end of a cleanup that had failed before
+/// writes both rows as well: it has to wait for the first one and must not hold the job meanwhile.
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn a_stop_at_the_end_of_a_cleanup_does_not_deadlock() {
+    for given_up in [false, true] {
+        let t = auth_support::test_db().await;
+        let mut intent = txt_intent();
+        if given_up {
+            intent["abandoned_at"] = json!(chrono::Utc::now());
+        } else {
+            // Refused by Cloudflare: no record was made, so this run needs no request to end.
+            intent["rejected"] = json!(true);
+        }
+        let id = in_cleanup(&t, "issued", None, intent, None).await;
+        t.client.execute("UPDATE certificates SET last_error='발급 후 정리를 재시도합니다: 이전 오류' WHERE id=$1", &[&id]).await.unwrap();
+        // The statements of `service::cancel`, one at a time.
+        let mut connection = t.state.db.get().await.unwrap();
+        let stop = connection.transaction().await.unwrap();
+        let pid: i32 = stop
+            .query_one(
+                "SELECT pg_backend_pid() FROM certificates WHERE id=$1 FOR UPDATE",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        let worker = jobs::start(t.state.clone()).await.unwrap();
+        let mut waiting = false;
+        for _ in 0..500 {
+            waiting = t.client.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))", &[&pid]).await.unwrap().get(0);
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            waiting,
+            "the end of the cleanup waits for the certificate (given up: {given_up})"
+        );
+        stop.execute("UPDATE certificate_jobs SET cancel_requested=true,updated_at=now() WHERE certificate_id=$1 AND state IN ('queued','active','cleanup')", &[&id])
+            .await
+            .expect("the waiting cleanup holds no lock on the job");
+        stop.commit().await.unwrap();
+        // A cleanup that lost a deadlock would only be tried again after 30 seconds.
+        for _ in 0..250 {
+            if job_row(&t, &id).await.0 != "cleanup" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        worker.shutdown().await.unwrap();
+        assert_eq!(
+            job_row(&t, &id).await.0,
+            "cancelled",
+            "given up: {given_up}"
+        );
+        let shown: Option<String> = t
+            .client
+            .query_one("SELECT last_error FROM certificates WHERE id=$1", &[&id])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(
+            shown.is_some_and(|m| m.starts_with("Cloudflare TXT 레코드를 지우지 못해")),
+            given_up
+        );
+        assert_eq!(cleanup_notices(&t, &id).await.len(), usize::from(given_up));
+    }
+}
+
+/// Whether a statement that contains `text` waits for a lock of the connection `pid`.
+async fn waits_for(t: &auth_support::TestDb, pid: i32, text: &str) -> bool {
+    for _ in 0..500 {
+        let waiting: bool = t.client.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND strpos(query,$2)>0)", &[&pid, &text]).await.unwrap().get(0);
+        if waiting {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// A rollback locks the table of the certificates and then writes servers, whose foreign key needs
+/// the certificate row. A cleanup that ends in between waits for the table and must let that through.
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn a_rollback_at_the_end_of_a_cleanup_does_not_deadlock() {
+    let t = auth_support::test_db().await;
+    let mut intent = txt_intent();
+    // Refused by Cloudflare: no record was made, so this run needs no request to end.
+    intent["rejected"] = json!(true);
+    let id = in_cleanup(&t, "issued", None, intent, None).await;
+    t.client.execute("UPDATE certificates SET last_error='발급 후 정리를 재시도합니다: 이전 오류' WHERE id=$1", &[&id]).await.unwrap();
+    // Holds the cleanup at its first lock: the start of the worker writes certificates as well and
+    // would wait for the rollback itself.
+    let mut first = t.state.db.get().await.unwrap();
+    let hold = first.transaction().await.unwrap();
+    let pid: i32 = hold
+        .query_one(
+            "SELECT pg_backend_pid() FROM certificates WHERE id=$1 FOR UPDATE",
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    assert!(
+        waits_for(&t, pid, "SELECT id FROM certificates").await,
+        "the end of the cleanup waits for the certificate"
+    );
+    // The statements of a rollback, one at a time.
+    let mut second = t.state.db.get().await.unwrap();
+    let rollback = second.transaction().await.unwrap();
+    rollback
+        .batch_execute("LOCK TABLE certificates IN SHARE MODE")
+        .await
+        .unwrap();
+    let pid: i32 = rollback
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await
+        .unwrap()
+        .get(0);
+    hold.commit().await.unwrap();
+    assert!(
+        waits_for(&t, pid, "starts_with(last_error").await,
+        "the cleanup holds the certificate and waits for the table"
+    );
+    rollback
+        .execute(
+            "INSERT INTO nginx_servers(id,server_name,certificate_id) VALUES('s','example.com',$1)",
+            &[&id],
+        )
+        .await
+        .expect("the waiting cleanup lets a server refer to the certificate");
+    rollback.commit().await.unwrap();
+    // A cleanup that lost a deadlock would only be tried again after 30 seconds.
+    for _ in 0..250 {
+        if job_row(&t, &id).await.0 != "cleanup" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    worker.shutdown().await.unwrap();
+    assert_eq!(job_row(&t, &id).await.0, "succeeded");
+    let shown: Option<String> = t
+        .client
+        .query_one("SELECT last_error FROM certificates WHERE id=$1", &[&id])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(shown, None);
 }
 
 #[tokio::test]
@@ -1150,6 +1391,37 @@ async fn renewal_sweep_reports_a_certificate_it_cannot_queue_and_goes_on() {
     sweep(&t, &[]).await;
     assert_eq!(t.client.query_one("SELECT jsonb_array_length(issue_log) FROM certificates WHERE id=$1", &[failing]).await.unwrap().get::<_, i32>(0), 2);
     assert_eq!(notices().await.len(), 1);
+}
+
+/// A certificate that has ended is still renewed every 12 hours. When that fails, its notice no longer says that
+/// the certificate goes on being used. Mail, Discord and Dooray turn red by the same comparison.
+#[tokio::test]
+#[ignore = "requires disposable NWUI_TEST_DATABASE_URL"]
+async fn a_failed_renewal_says_when_the_certificate_has_already_ended() {
+    let t = auth_support::test_db_with(&[("ACME_DIRECTORY_URL", "http://127.0.0.1:9/directory")]).await;
+    let ids = due_certificates(&t, 2).await;
+    t.client.execute("UPDATE certificates SET expires_at=now()-interval '1 day' WHERE id=$1", &[&ids[1]]).await.unwrap();
+    let worker = jobs::start(t.state.clone()).await.unwrap();
+    for (id, ended, title) in [
+        (&ids[0], false, "인증서 갱신에 실패했습니다. 지금 인증서는 그대로 쓰입니다."),
+        (&ids[1], true, "인증서 갱신에 실패했습니다. 인증서가 만료됐습니다."),
+    ] {
+        let notice = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let sent = t.client.query_opt("SELECT title,(data->>'expiresAt')::timestamptz<=created_at,severity::text FROM notifications WHERE type='cert.renew_failed' AND link=$1", &[&format!("/certificates/{id}")]).await.unwrap();
+                if let Some(sent) = sent {
+                    break sent;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the failed renewal must be announced");
+        assert_eq!(notice.get::<_, String>(0), title);
+        assert_eq!(notice.get::<_, bool>(1), ended);
+        assert_eq!(notice.get::<_, String>(2), "warning", "the severity stays");
+    }
+    worker.shutdown().await.unwrap();
 }
 
 /// A manual renewal queued while the sweep's own attempt for the same certificate was failing

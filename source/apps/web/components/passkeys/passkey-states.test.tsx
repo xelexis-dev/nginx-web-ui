@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BasicFormState } from "@repo/contracts";
-import { buttonClassName } from "@repo/ui";
+import { FormStack, buttonClassName, formFieldsClassName } from "@repo/ui";
 import type { PasskeyListView } from "@/lib/passkey-api";
+import type { useFormErrorFocus } from "@/lib/use-form-error-focus";
 const mocks = vi.hoisted(() => ({
   phase: "idle",
   supported: true,
@@ -13,6 +14,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/passkey-client", () => ({
   usePasskeyCeremony: () => ({ ...mocks, submit: vi.fn(), cancel: vi.fn() }),
 }));
+const focus = vi.hoisted(() => ({}) as { state?: unknown; options?: Parameters<typeof useFormErrorFocus>[1] });
+vi.mock("@/lib/use-form-error-focus", async (original) => {
+  const actual = await original<typeof import("@/lib/use-form-error-focus")>();
+  return {
+    ...actual,
+    useFormErrorFocus: (...args: Parameters<typeof useFormErrorFocus>) => {
+      [focus.state, focus.options] = args;
+      return actual.useFormErrorFocus(...args);
+    },
+  };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -79,7 +91,7 @@ describe("account list", () => {
     const output = html(<AccountPasskeys data={data()} />);
     expect(output).toContain("이 주소에서 사용 불가");
     expect(output).not.toContain("백업됨");
-    expect(output).toContain("사용한 적 없음");
+    expect(output).toMatch(/data-label="최근 사용">—<\/td>/);
   });
   it("shows the zero as the centred EmptyState also where the address cannot use passkeys", () => {
     const value = data();
@@ -98,7 +110,7 @@ describe("account list", () => {
     oauth.hasPassword = false;
     oauth.passkeys = [];
     expect(html(<AccountPasskeys data={oauth} />)).toContain(
-      "외부 로그인만 쓰는 계정은 패스키를 등록할 수 없습니다.",
+      "외부 로그인 전용 계정은 패스키를 등록할 수 없습니다.",
     );
     const limit = data();
     limit.passkeys = Array.from({ length: 10 }, (_, i) => ({
@@ -122,22 +134,51 @@ describe("registration and removal", () => {
     expect(output).not.toContain('placeholder="현재 비밀번호 입력"');
   });
   it.each([
-    ["waiting", "기기에서 확인해 주세요."],
+    ["waiting", "기기에서 확인하세요."],
     ["cancelled", "패스키 등록을 취소했습니다."],
-    ["failed", "패스키를 등록하지 못했습니다."],
+    ["failed", "패스키를 등록하지 못했습니다. 다시 시도하세요."],
     ["duplicate", "이 기기에는 이미 등록된 패스키가 있습니다"],
   ])("renders %s", (phase, text) => {
     mocks.phase = phase;
     expect(html(<RegisterPasskeyForm data={data()} />)).toContain(text);
   });
+  it.each([
+    ["cancelled", "패스키 등록을 취소했습니다."],
+    ["failed", "패스키를 등록하지 못했습니다. 다시 시도하세요."],
+    ["duplicate", "이 기기에는 이미 등록된 패스키가 있습니다"],
+  ])("focuses the message after a try that ended as %s", (phase, text) => {
+    mocks.phase = phase;
+    const output = html(<RegisterPasskeyForm data={data()} />);
+    const { state, options } = focus;
+    expect([state, options?.failed]).toEqual([phase, true]);
+    // The browser would search the form: its only alert or status is the message.
+    const found: string[] = [];
+    const form = { querySelector: (selector: string) => { found.push(selector); return null; } };
+    options!.target!(form as unknown as HTMLFormElement);
+    expect(found).toEqual(["[data-form-error-summary]", '[role="alert"],[role="status"]']);
+    const messages = output.split(/(?=<[a-z]+[^>]* role="(?:alert|status)")/).slice(1);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain(text);
+  });
+  it.each(["idle", "waiting"])("leaves the focus alone while %s", (phase) => {
+    mocks.phase = phase;
+    html(<RegisterPasskeyForm data={data()} />);
+    expect(focus.options?.failed).toBe(false);
+  });
   it("puts wrong-password details on the field and 429/409 errors in a banner", () => {
+    mocks.phase = "failed";
     mocks.result = {
       ok: false,
+      error: "입력값이 올바르지 않습니다.",
       fieldErrors: { currentPassword: "현재 비밀번호가 올바르지 않습니다." },
     };
-    expect(html(<RegisterPasskeyForm data={data()} />)).toContain(
-      "현재 비밀번호가 올바르지 않습니다.",
-    );
+    const wrong = html(<RegisterPasskeyForm data={data()} />);
+    expect(wrong).toContain("현재 비밀번호가 올바르지 않습니다.");
+    expect(wrong).not.toContain("입력값이 올바르지 않습니다.");
+    expect(wrong).not.toContain("패스키를 등록하지 못했습니다.");
+    expect(wrong.match(/role="alert"/g)).toHaveLength(1);
+    mocks.result.fieldErrors = { currentPassword: "비밀번호 오류", name: "이름 오류" };
+    expect(html(<RegisterPasskeyForm data={data()} />)).toMatch(/이름 오류.*비밀번호 오류.*이름 오류/s);
     for (const error of ["너무 많이 시도했습니다.", "다시 시작하세요."]) {
       mocks.result = { ok: false, error };
       expect(html(<RegisterPasskeyForm data={data()} />)).toMatch(
@@ -146,6 +187,16 @@ describe("registration and removal", () => {
       expect(html(<RegisterPasskeyForm data={data()} />)).toContain(error);
     }
   });
+  it("keeps the gap of the form between the list of errors and the first card (M4-2)", () => {
+    mocks.phase = "failed";
+    mocks.result = { ok: false, error: "입력값이 올바르지 않습니다.", fieldErrors: { currentPassword: "비밀번호 오류" } };
+    const output = html(<RegisterPasskeyForm data={data()} />);
+    // The stack gives the gap: the list is its first child and the card follows, as in the rename form.
+    const stack = html(<FormStack>{null}</FormStack>).replace("</div>", "");
+    const [, inside] = output.split(stack);
+    expect(inside).toMatch(/^<div[^>]*role="alert"/);
+    expect(inside!.indexOf("data-form-error-summary")).toBeLessThan(inside!.indexOf("data-card"));
+  });
   it.each([
     { userId: undefined, id: "key-1", all: false },
     { userId: "u1", id: "key-1", all: false },
@@ -153,6 +204,7 @@ describe("registration and removal", () => {
   ])("preserves delete payload $userId/$id/$all and field errors", (props) => {
     mocks.state = {
       ok: false,
+      error: "입력값이 올바르지 않습니다.",
       fieldErrors: { currentPassword: "비밀번호 오류" },
     };
     const output = html(
@@ -175,8 +227,30 @@ describe("registration and removal", () => {
     expect(output.includes('name="all"')).toBe(props.all);
     expect(output).toContain('name="currentPassword"');
     expect(output).toContain("비밀번호 오류");
-    expect(output).toContain("삭제할까요?");
+    expect(output).not.toContain("입력값이 올바르지 않습니다.");
+    expect(output).toContain(
+      props.all
+        ? "패스키 0개를 모두 삭제하시겠습니까?"
+        : props.userId
+          ? "개인 노트북 패스키를 삭제하시겠습니까?"
+          : "이 패스키를 삭제하시겠습니까?",
+    );
     expect(html(<RenamePasskeyForm row={row} />)).toMatch(/max[Ll]ength="64"/);
+  });
+  it("names a refused passkey name once in the list and once on the field", () => {
+    const refusal = "이름을 1~64자로 입력하세요.";
+    mocks.state = { ok: false, error: "입력값이 올바르지 않습니다.", fieldErrors: { name: refusal } };
+    const output = html(<RenamePasskeyForm row={row} />);
+    expect(output.split(refusal)).toHaveLength(3);
+    expect(output).not.toContain("입력값이 올바르지 않습니다.");
+    expect(output).toMatch(/<input[^>]*name="name"[^>]*aria-invalid="true"|<input[^>]*aria-invalid="true"[^>]*name="name"/);
+    expect(output).toMatch(/<input[^>]*value="개인 노트북"/);
+  });
+  it("keeps the name field of a rename at half the card and a refusal below it", () => {
+    mocks.state = { ok: false, error: "이름을 저장하지 못했습니다." };
+    const output = html(<RenamePasskeyForm row={row} />);
+    expect(output).toContain(`<div class="${formFieldsClassName({ columns: 2 })}">`);
+    expect(output).toMatch(/<div[^>]*data-wide=""[^>]*role="alert"/);
   });
   it.each([false, true])(
     "warns about removed passkeys without redundant session copy (all=%s)",
@@ -229,12 +303,29 @@ describe("registration and removal", () => {
     expect(output).toMatch(/<button[^>]*disabled/);
   });
 });
+it("tells an administrator without a password about removal only when the user has a passkey", () => {
+  const section = (passkeys: PasskeyListView["passkeys"]) =>
+    html(<AdminPasskeys data={{ ...data(), canRemove: false, passkeys }} userId="u1" email="member@example.test" />);
+  expect(section([row])).toContain("외부 로그인 전용 관리자 계정은 패스키를 삭제할 수 없습니다.");
+  const empty = section([]);
+  expect(empty).toContain("등록된 패스키가 없습니다.");
+  expect(empty).not.toContain("외부 로그인 전용 관리자 계정");
+  expect(empty).not.toContain("비밀번호를 사용하는 관리자에게 요청하세요.");
+});
+it("offers 「전체 삭제」 only when the user has a passkey", () => {
+  const section = (value: PasskeyListView) =>
+    html(<AdminPasskeys data={value} userId="u1" email="member@example.test" />);
+  expect(section(data())).toMatch(/<button[^>]*>전체 삭제<\/button>/);
+  const empty = section({ ...data(), passkeys: [] });
+  expect(empty).toContain("등록된 패스키가 없습니다.");
+  expect(empty).not.toContain("<button");
+});
 describe("login", () => {
   it.each([
     ["idle", "패스키로 로그인"],
-    ["waiting", "기기에서 확인해 주세요"],
+    ["waiting", "기기에서 확인하세요"],
     ["cancelled", "로그인을 취소했습니다."],
-    ["failed", "패스키를 확인하지 못했습니다."],
+    ["failed", "패스키를 확인하지 못했습니다. 다시 시도하세요."],
   ])("renders %s without marking password inputs", (phase, text) => {
     mocks.phase = phase;
     const output = html(
@@ -263,7 +354,7 @@ describe("login", () => {
 });
 
 it.each([false, true, undefined])(
-  "public unavailable note only for false (%s)",
+  "shows no unavailable note on the public login screen (%s)",
   (available) => {
     const output = html(
       <LoginScreen
@@ -272,9 +363,8 @@ it.each([false, true, undefined])(
         passkeyAvailable={available}
       />,
     );
-    expect(
-      output.includes("이 접속에서는 패스키 로그인을 쓸 수 없습니다."),
-    ).toBe(available === false);
+    expect(output).not.toContain("쓸 수 없습니다");
+    expect(output.includes("패스키로 로그인")).toBe(available === true);
     expect(output).not.toContain("AUTH_URL");
   },
 );
@@ -288,7 +378,7 @@ it("prioritizes passwordless, count, then connection blocks without a disabled f
   };
   let output = html(<NewPasskeyView data={value} role="admin" />);
   expect(output).toContain(
-    "외부 로그인만 쓰는 계정은 패스키를 등록할 수 없습니다.",
+    "외부 로그인 전용 계정은 패스키를 등록할 수 없습니다.",
   );
   expect(output).not.toContain("<form");
   value.hasPassword = true;
@@ -300,7 +390,7 @@ it("prioritizes passwordless, count, then connection blocks without a disabled f
   expect(output).toContain("패스키 접속 조건 확인 실패");
   expect(output).not.toContain("<form");
   value.availability = { available: true, reason: null };
-  expect(html(<NewPasskeyView data={value} />)).toContain("패스키 만들기");
+  expect(html(<NewPasskeyView data={value} />)).toMatch(/<button[^>]*type="submit"[^>]*>.*패스키 등록/);
 });
 it("shows a scheme-only mismatch and the backup status", () => {
   const output = html(
@@ -321,10 +411,54 @@ it("shows a scheme-only mismatch and the backup status", () => {
   );
   expect(output).toContain("이 주소(localhost:8080)에서는 쓸 수 없습니다.");
   expect(output).toContain("백업 상태");
+  expect(output).toMatch(/<dt>최근 사용<\/dt><dd[^>]*>—<\/dd>/);
   expect(output).toContain('data-notes=""');
   expect(output).not.toContain("기기를 잃어도");
   const opener = output.match(/<button[^>]*>삭제<\/button>/)?.[0];
   expect(opener).toContain(`class="${buttonClassName({ variant: "dangerOutline" })}"`);
+});
+it("names the reason and the way out in a fact 「삭제」 when the account cannot remove its passkey", () => {
+  const view = (canRemove: boolean) =>
+    html(
+      <PasskeyDetailView
+        data={{
+          passkey: { ...row, createdAt: "2026-11-01T00:00:00Z", lastUsedAt: null, unavailableHere: false },
+          currentOrigin: "https://admin.example.test",
+          availability: { available: true, reason: null },
+          hasPassword: canRemove,
+          canRemove,
+        }}
+        query={{ renamed: "1" }}
+      />,
+    );
+  const kept = view(false);
+  expect(kept).toMatch(
+    /<div[^>]*data-wide=""[^>]*><dt>삭제<\/dt><dd[^>]*>외부 로그인 전용 계정은 패스키를 삭제할 수 없습니다\. 비밀번호를 사용하는 관리자에게 요청하세요\.<\/dd>/,
+  );
+  expect(kept).not.toMatch(/<button[^>]*>삭제<\/button>/);
+  // The place of results holds the result alone.
+  expect(kept.match(/role="status"/g)).toHaveLength(1);
+  expect(kept).toContain("이름을 변경했습니다.");
+  expect(view(true)).not.toContain("<dt>삭제</dt>");
+});
+it("leaves the note of the fact 「삭제」 empty beside the note of another address", () => {
+  const output = html(
+    <PasskeyDetailView
+      data={{
+        passkey: { ...row, createdAt: "2026-11-01T00:00:00Z", lastUsedAt: null },
+        currentOrigin: "https://admin.example.test",
+        availability: { available: true, reason: null },
+        hasPassword: false,
+        canRemove: false,
+      }}
+    />,
+  );
+  expect(output).toContain('data-notes=""');
+  expect(output).toContain("이 주소(admin.example.test)에서는 쓸 수 없습니다.");
+  // data.module.css gives the value of a wide fact the column of its note only when that note is `:empty`.
+  expect(output).toMatch(
+    /<div[^>]*data-wide=""[^>]*><dt>삭제<\/dt><dd[^>]*>외부 로그인 전용 계정은 [^<]*요청하세요\.<\/dd><dd[^>]*><\/dd><\/div>/,
+  );
 });
 it("uses the short passkey note when the current origin is unavailable", () => {
   const output = html(

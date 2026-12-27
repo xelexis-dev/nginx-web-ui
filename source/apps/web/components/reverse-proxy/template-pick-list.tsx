@@ -37,6 +37,7 @@ function PreviewBody({ t }: { t: TemplatePick }) {
       <Facts items={t.facts.map((f) => ({ term: f.term, value: <Lines lines={f.lines} />, mono: true }))} />
       {unresolvedPaths?.length ? (
         <div role="status" className={shared.previewHint}>
+          이름 확인 없이 만든 미리보기입니다. 실제 적용에서는 이 경로의 결과가 다를 수 있습니다.
           <ul className={shared.opsTargets}>
             {unresolvedPaths.map((path, index) => (
               <li className={shared.opsTarget} key={index}>

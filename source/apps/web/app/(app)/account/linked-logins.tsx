@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import type { BasicFormState } from "@repo/contracts";
 import { Time } from "@/components/time/time";
+import { rememberScreen } from "@/lib/return-screen";
 import { useApiAction } from "@/lib/use-api-action";
 import {
   Button,
@@ -33,9 +34,12 @@ export interface LinkedLogin {
 export function LinkedLoginRow({
   row,
   isLastMethod,
+  unlinked = false,
 }: {
   row: LinkedLogin;
   isLastMethod: boolean;
+  /** The person has just unlinked this login. */
+  unlinked?: boolean;
 }) {
   const linked = row.linkedAt !== null;
   const [state, action, pending] = useActionState(
@@ -77,7 +81,8 @@ export function LinkedLoginRow({
         ) : !isLastMethod ? (
           <>
             <form
-              action={action}
+              // Not the command: React calls this for a press from before the page was ready, and no `onSubmit`.
+              action={() => setConfirmOpen(true)}
               ref={formRef}
               onSubmit={(event) => {
                 event.preventDefault();
@@ -99,7 +104,7 @@ export function LinkedLoginRow({
               open={confirmOpen}
               onClose={() => setConfirmOpen(false)}
               title="연결 해제"
-              description="다시 연결할 때까지 이 외부 로그인으로 로그인할 수 없습니다."
+              description="다시 연결할 때까지 이 외부 로그인으로 로그인할 수 없습니다. 이 계정의 다른 세션은 모두 로그아웃됩니다."
               target={row.name}
               confirmLabel="연결 해제"
               pendingLabel="해제 중…"
@@ -115,7 +120,9 @@ export function LinkedLoginRow({
         ) : undefined
       }
       message={
-        linked && state.error ? <Banner tone="error" title={state.error} /> : undefined
+        linked && state.error ? <Banner tone="error" title={state.error} />
+          : !linked && unlinked ? <Banner tone="success" title="연결을 해제했습니다. 이 계정의 다른 세션은 모두 로그아웃했습니다." />
+          : undefined
       }
     />
   );
@@ -123,10 +130,27 @@ export function LinkedLoginRow({
 export function LinkedLogins({
   rows,
   hasPassword,
+  unlinkedId,
 }: {
   rows: LinkedLogin[];
   hasPassword: boolean;
+  unlinkedId?: string;
 }) {
+  // The result of an unlink is said once: neither a reload nor the return after a sign-in repeats it.
+  useEffect(() => {
+    if (!unlinkedId) return;
+    // On a new document the router joins in replaceState only after the effects of the page have run.
+    const timer = window.setTimeout(() => {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("unlinked")) return;
+      url.searchParams.delete("unlinked");
+      url.searchParams.delete("provider");
+      window.history.replaceState(null, "", url.toString());
+      // The shell has already stored the address with the result in it.
+      rememberScreen();
+    });
+    return () => window.clearTimeout(timer);
+  }, [unlinkedId]);
   const count = rows.filter((row) => row.linkedAt !== null).length;
   // One settings group: an untitled Surface; the page title names the group.
   return (
@@ -138,6 +162,7 @@ export function LinkedLogins({
               key={row.providerId}
               row={row}
               isLastMethod={row.linkedAt !== null && !hasPassword && count <= 1}
+              unlinked={row.providerId === unlinkedId}
             />
           ))}
         </SettingRows>

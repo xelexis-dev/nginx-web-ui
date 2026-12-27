@@ -1,6 +1,7 @@
 import { ImportForm } from "@/components/certificates/import-form";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
+import { PageHeader } from "@repo/ui";
 import type { LoadNodePageAllArgs } from "@/lib/node-page";
 
 /**
@@ -30,7 +31,14 @@ const notFoundMock = vi.fn(() => {
 });
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 
+// 로컬 교체 화면이 읽는 두 조회. 첫째는 권한 확인이고, 둘째는 제목 아래의 이름이다.
+vi.mock("@/lib/api-page", () => ({
+  readRefusableView: async () => ({ id: "cert-9" }),
+  readPageView: async () => ({ data: { alias: null, domains: { primary: "shop.example.com" } } }),
+}));
+
 const { default: ReplaceNodeCertificatePage } = await import("./page");
+const { default: ReplaceCertificatePage } = await import("@/app/(app)/certificates/[id]/replace/page");
 
 type Args = LoadNodePageAllArgs<"certificate", unknown>;
 
@@ -39,7 +47,7 @@ const CERT_ID = "cert-9";
 const BASE = `/nodes/${NODE_ID}/certificates`;
 
 function certificateResponse(extra: Record<string, unknown> = {}) {
-  return { certificate: { source: "manual", ...extra } };
+  return { certificate: { source: "manual", domains: ["shop.example.com"], ...extra } };
 }
 
 beforeEach(() => {
@@ -68,7 +76,10 @@ async function formProps(certificate: unknown = certificateResponse()): Promise<
     return Promise.resolve({ ok: true, node: { id: NODE_ID }, effectiveRole: "editor", data });
   });
 
-  const tree = await ReplaceNodeCertificatePage({ params: Promise.resolve({ id: NODE_ID, cid: CERT_ID }) });
+  return formOf(await ReplaceNodeCertificatePage({ params: Promise.resolve({ id: NODE_ID, cid: CERT_ID }) }));
+}
+
+function formOf(tree: unknown): Record<string, unknown> {
   const found: Record<string, unknown>[] = [];
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) return node.forEach(walk);
@@ -81,6 +92,23 @@ async function formProps(certificate: unknown = certificateResponse()): Promise<
   if (found.length !== 1) throw new Error(`폼을 찾지 못했습니다(${found.length}개)`);
   return found[0]!;
 }
+
+/** What the page writes under its title. */
+async function description(certificate: unknown): Promise<unknown> {
+  loadNodePageAllMock.mockReset();
+  loadNodePageAllMock.mockImplementation((args: Args) =>
+    Promise.resolve({ ok: true, node: { id: NODE_ID }, effectiveRole: "editor", data: args.toViewModel({ certificate } as Record<"certificate", unknown>) }));
+  const tree = await ReplaceNodeCertificatePage({ params: Promise.resolve({ id: NODE_ID, cid: CERT_ID }) });
+  const children = (tree.props as { children: unknown[] }).children;
+  const header = children.find((child) => isValidElement(child) && child.type === PageHeader);
+  return (header as { props: { description?: unknown } }).props.description;
+}
+
+it("names the certificate under the title: the alias, else the first domain", async () => {
+  expect(await description(certificateResponse({ alias: "Shop", domains: ["shop.example.com"] }))).toBe("Shop");
+  // An older node sends no alias key.
+  expect(await description(certificateResponse({ domains: ["shop.example.com", "www.example.com"] }))).toBe("shop.example.com");
+});
 
 describe("노드 인증서 교체 — 무엇을 어디서 읽는가", () => {
   it("인증서 한 건만 읽고, 노드 id 가 아니라 인증서 id 로 조회한다", async () => {
@@ -108,9 +136,10 @@ describe("노드 인증서 교체 — 무엇을 어디서 읽는가", () => {
   });
 
   it("경로의 인증서 id 를 이스케이프한다 — 주소창 값이 노드 API 경로를 벗어나지 못한다", async () => {
-    const args = await captureArgs("../../apply");
+    const args = await captureArgs("..%2F..%2Fapply");
 
     expect(args.paths.certificate).toBe("/api/v1/certificates/..%2F..%2Fapply");
+    expect(args.retryHref).toBe(`${BASE}/..%2F..%2Fapply/replace`);
   });
 
   /**
@@ -149,11 +178,13 @@ describe("노드 인증서 교체 — 폼에 무엇을 넘기나", () => {
     expect((await formProps()).certId).toBe(CERT_ID);
   });
 
-  it("취소는 노드 인증서 목록으로 간다 — 로컬 목록이 아니다", async () => {
-    const props = await formProps();
+  it("취소는 이 인증서의 노드 상세로 간다 — 목록도 로컬 상세도 아니다", async () => {
+    expect((await formProps()).cancelHref).toBe(`${BASE}/${CERT_ID}`);
+  });
 
-    expect(props.cancelHref).toBe(BASE);
-    expect(props.cancelHref).not.toBe("/certificates");
+  it("로컬 교체 화면의 취소도 그 인증서의 상세로 간다", async () => {
+    const tree = await ReplaceCertificatePage({ params: Promise.resolve({ id: CERT_ID }) });
+    expect(formOf(tree).cancelHref).toBe(`/certificates/${CERT_ID}`);
   });
 
   /**

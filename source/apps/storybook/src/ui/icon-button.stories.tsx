@@ -1,6 +1,6 @@
-import { Icon, IconButton } from "@repo/ui";
+import { Icon, IconButton, NamedIconButton } from "@repo/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 const meta = {
   title: "UI/IconButton",
@@ -40,3 +40,46 @@ export const StatesLight: Story = { render: () => <IconStates />, globals: { the
 export const StatesDark: Story = { render: () => <IconStates />, globals: { theme: "dark" } };
 
 export const ExtraSmall: Story = { args: { size: "xs", label: "추가", children: <Icon name="plus" size={14} /> } };
+
+export const ShownNameLight: Story = {
+  globals: { theme: "light" },
+  render: () => (
+    <>
+      <NamedIconButton size="sm" variant="secondary" label="김하늘 승인" shownName="승인">
+        <Icon name="check" />
+      </NamedIconButton>
+      <NamedIconButton disabled size="sm" variant="secondary" label="김하늘 거절" shownName="거절">
+        <Icon name="close" />
+      </NamedIconButton>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "김하늘 승인" });
+
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    await expect(canvas.getByText("승인")).toHaveAttribute("aria-hidden", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.queryByText("승인")).not.toBeInTheDocument();
+    await expect(button).toHaveFocus();
+    button.blur();
+
+    fireEvent.pointerOver(button, { pointerType: "mouse" });
+    await expect(canvas.queryByText("승인")).not.toBeInTheDocument();
+    await expect(await canvas.findByText("승인")).toHaveAttribute("aria-hidden", "true");
+    await expect(button).toHaveAccessibleName("김하늘 승인");
+    await userEvent.click(button);
+    await waitFor(() => expect(canvas.queryByText("승인")).not.toBeInTheDocument());
+    button.blur();
+    fireEvent.pointerOut(button, { pointerType: "mouse" });
+
+    fireEvent.pointerOver(button, { pointerType: "touch" });
+    const disabled = canvas.getByRole("button", { name: "김하늘 거절" });
+    fireEvent.pointerOver(disabled.parentElement!, { pointerType: "mouse" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(canvas.queryByText("승인")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("거절")).not.toBeInTheDocument();
+  },
+};
+export const ShownNameDark: Story = { ...ShownNameLight, globals: { theme: "dark" } };

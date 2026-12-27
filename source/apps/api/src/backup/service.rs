@@ -376,10 +376,11 @@ fn retry_at(now: DateTime<Utc>, previous: i32) -> Option<DateTime<Utc>> {
         .map(|minutes| now + TimeDelta::minutes(*minutes))
 }
 
-async fn notice(db: &Client) -> Result<()> {
+async fn notice(db: &mut Client) -> Result<()> {
     // The notification row supplies the title and body for the bell, mail and webhook.
-    // Updating the throttle and inserting it are one statement, separate from the outcome.
-    db.execute("WITH eligible AS (
+    // Updating the throttle and inserting it are one transaction, separate from the outcome.
+    let tx = db.transaction().await?;
+    let Some(row) = tx.query_opt("WITH eligible AS (
         UPDATE backup_settings SET last_notice_at=now()
         WHERE (last_notice_at IS NULL OR last_notice_at<=now()-interval '24 hours')
           AND (last_result IS DISTINCT FROM 'verified' AND last_result IS NOT NULL
@@ -387,7 +388,7 @@ async fn notice(db: &Client) -> Result<()> {
         RETURNING enabled,last_success_at,last_result,
           enabled AND coalesce(greatest(last_success_at,enabled_at),now())<=now()-interval '48 hours' AS stale
     ), message AS (
-        SELECT eligible.*, failure.at, failure.kind, CASE last_result
+        SELECT eligible.*, failure.at, failure.kind::text AS kind, CASE last_result
           WHEN 'backup_disk_full' THEN '저장 공간이 부족합니다.'
           WHEN 'backup_location_unavailable' THEN '백업 저장 위치를 사용할 수 없습니다.'
           WHEN 'backup_db_unavailable' THEN '데이터베이스에 연결하지 못했습니다.'
@@ -411,24 +412,56 @@ async fn notice(db: &Client) -> Result<()> {
               AND eligible.last_result='backup_location_unavailable'
           ) AS attempts ORDER BY at DESC LIMIT 1
         ) AS failure ON NOT eligible.stale
-    ) INSERT INTO notifications(id,type,severity,title,body,link,data)
-      SELECT $1,'system.backup_failed',CASE WHEN stale THEN 'warning' ELSE 'error' END::notification_severity,
-        CASE WHEN stale THEN '48시간 넘게 백업에 성공하지 못했습니다' ELSE '백업에 실패했습니다' END,
-        CASE WHEN stale THEN
-          coalesce('마지막 성공 ' || to_char(last_success_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') || ' UTC.',
-            '아직 성공한 백업이 없습니다.')
-          || coalesce(' 마지막 실패 이유: ' || reason, ' 백업 화면에서 이유를 확인하세요.')
-        ELSE
-          coalesce(to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') || ' UTC ' || CASE kind
-            WHEN 'scheduled' THEN '예약 백업'
-            WHEN 'cli' THEN '서버 명령 백업'
-            WHEN 'manual' THEN '수동 백업'
-          END || ' — ', '') || reason
-          || CASE WHEN kind='scheduled' AND enabled THEN ' 다시 시도합니다.' ELSE '' END
-        END,
-        '/admin/backups',jsonb_build_object('stale',stale) FROM message",
-      &[&Uuid::new_v4().to_string()]).await?;
+    ) SELECT stale,enabled,last_success_at,at,kind,reason FROM message", &[]).await? else {
+        return Ok(());
+    };
+    let stale: bool = row.get("stale");
+    let (severity, title) = if stale {
+        ("warning", "48시간 넘게 백업에 성공하지 못했습니다")
+    } else {
+        ("error", "백업에 실패했습니다")
+    };
+    tx.execute("INSERT INTO notifications(id,type,severity,title,body,link,data)
+        VALUES($1,'system.backup_failed',$2::text::notification_severity,$3,$4,'/admin/backups',jsonb_build_object('stale',$5::boolean))",
+        &[&Uuid::new_v4().to_string(), &severity, &title,
+          &notice_body(stale, row.get("enabled"), row.get("last_success_at"), row.get("at"), row.get("kind"), row.get("reason")), &stale]).await?;
+    tx.commit().await?;
     Ok(())
+}
+
+/// Times stand as on the screens and in the mails: the installation's zone and its offset.
+fn notice_body(
+    stale: bool,
+    enabled: bool,
+    last_success_at: Option<DateTime<Utc>>,
+    failed_at: Option<DateTime<Utc>>,
+    kind: Option<&str>,
+    reason: Option<&str>,
+) -> String {
+    let shown = |at: DateTime<Utc>| crate::notifications::mail::iso_display(&at.to_rfc3339());
+    if stale {
+        let last = last_success_at.map_or_else(
+            || "아직 성공한 백업이 없습니다.".to_owned(),
+            |at| format!("마지막 성공 {}.", shown(at)),
+        );
+        return match reason {
+            Some(reason) => format!("{last} 마지막 실패 이유: {reason}"),
+            // Read only after the last success: an older failure may still be in the list.
+            None => format!("{last} {}실패 기록은 없습니다. 관리자가 백업 화면에서 예약을 확인하세요.", if last_success_at.is_some() { "그 뒤 " } else { "" }),
+        };
+    }
+    let what = match kind {
+        Some("scheduled") => Some("예약 백업"),
+        Some("cli") => Some("서버 명령 백업"),
+        Some("manual") => Some("수동 백업"),
+        _ => None,
+    };
+    let start = failed_at
+        .zip(what)
+        .map(|(at, what)| format!("{} {what} — ", shown(at)))
+        .unwrap_or_default();
+    let again = if enabled && kind == Some("scheduled") { " 다시 시도합니다." } else { "" };
+    format!("{start}{}{again}", reason.unwrap_or_default())
 }
 
 async fn reconcile(db: &Client, archives: Vec<Archive>) -> Result<()> {
@@ -858,27 +891,48 @@ mod tests {
         assert!(!keys::list(&db.client).await.unwrap().iter().any(|key| key.id == initial));
     }
 
+    async fn notices(db: &Client) -> i64 {
+        db.query_one("SELECT count(*) FROM notifications WHERE type='system.backup_failed'", &[]).await.unwrap().get(0)
+    }
+
+    #[test]
+    fn notice_sentences_use_the_time_of_the_installation() {
+        let at = "2026-12-24T03:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let shown = crate::notifications::mail::iso_display("2026-12-24T03:00:00Z");
+        let reason = Some("저장 공간이 부족합니다.");
+        for (body, expected) in [
+            (notice_body(false, true, None, Some(at), Some("scheduled"), reason), format!("{shown} 예약 백업 — 저장 공간이 부족합니다. 다시 시도합니다.")),
+            (notice_body(false, false, None, Some(at), Some("scheduled"), reason), format!("{shown} 예약 백업 — 저장 공간이 부족합니다.")),
+            (notice_body(false, true, None, Some(at), Some("cli"), reason), format!("{shown} 서버 명령 백업 — 저장 공간이 부족합니다.")),
+            (notice_body(false, true, None, None, None, reason), "저장 공간이 부족합니다.".into()),
+            (notice_body(true, true, Some(at), None, None, reason), format!("마지막 성공 {shown}. 마지막 실패 이유: 저장 공간이 부족합니다.")),
+            (notice_body(true, true, Some(at), None, None, None), format!("마지막 성공 {shown}. 그 뒤 실패 기록은 없습니다. 관리자가 백업 화면에서 예약을 확인하세요.")),
+            (notice_body(true, true, None, None, None, None), "아직 성공한 백업이 없습니다. 실패 기록은 없습니다. 관리자가 백업 화면에서 예약을 확인하세요.".into()),
+        ] {
+            assert_eq!(body, expected);
+        }
+    }
+
     #[tokio::test]
     #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
     async fn backup_failure_throttles_for_one_day_and_plans_subscribed_deliveries() {
-        let db = test_db().await;
+        let mut db = test_db().await;
         db.client.batch_execute("UPDATE backup_settings SET enabled=true,last_result='backup_db_unavailable';
             INSERT INTO backup_catalog(id,kind,created_at,result,label)
               VALUES ('44444444-4444-4444-8444-444444444444','scheduled','2026-11-27 03:00:00+00','backup_db_unavailable','fixture-private-path');
             INSERT INTO mail_recipients(id,address,events) VALUES
               ('subscribed','backup@example.test','[\"system.backup_failed\"]'),
               ('unsubscribed','other@example.test','[\"cert.issued\"]')").await.unwrap();
-        notice(&db.client).await.unwrap();
-        notice(&db.client).await.unwrap();
-        let count = || db.client.query_one("SELECT count(*) FROM notifications WHERE type='system.backup_failed'", &[]);
-        assert_eq!(count().await.unwrap().get::<_, i64>(0), 1);
+        notice(&mut db.client).await.unwrap();
+        notice(&mut db.client).await.unwrap();
+        assert_eq!(notices(&db.client).await, 1);
         let first = db.client.query_one("SELECT title, body FROM notifications WHERE type='system.backup_failed'", &[]).await.unwrap();
         assert_eq!(first.get::<_, &str>("title"), "백업에 실패했습니다");
         assert_eq!(first.get::<_, &str>("body"),
-            "2026-11-27 03:00 UTC 예약 백업 — 데이터베이스에 연결하지 못했습니다. 다시 시도합니다.");
+            format!("{} 예약 백업 — 데이터베이스에 연결하지 못했습니다. 다시 시도합니다.", crate::notifications::mail::iso_display("2026-11-27T03:00:00Z")));
         db.client.batch_execute("UPDATE backup_settings SET last_notice_at=now()-interval '23 hours 59 minutes'").await.unwrap();
-        notice(&db.client).await.unwrap();
-        assert_eq!(count().await.unwrap().get::<_, i64>(0), 1);
+        notice(&mut db.client).await.unwrap();
+        assert_eq!(notices(&db.client).await, 1);
         assert_eq!(crate::notifications::queue::plan(&db.state, Utc::now()).await.unwrap(), 1);
         let delivery = db.client.query_one("SELECT d.channel,d.target_id,n.type FROM notification_deliveries d
             JOIN notifications n ON n.id=d.notification_id", &[]).await.unwrap();
@@ -887,11 +941,11 @@ mod tests {
         assert_eq!(delivery.get::<_, String>(2), "system.backup_failed");
         db.client.batch_execute("UPDATE backup_settings SET last_notice_at=now()-interval '24 hours';
             UPDATE backup_catalog SET kind='manual' WHERE id='44444444-4444-4444-8444-444444444444'").await.unwrap();
-        notice(&db.client).await.unwrap();
-        assert_eq!(count().await.unwrap().get::<_, i64>(0), 2);
+        notice(&mut db.client).await.unwrap();
+        assert_eq!(notices(&db.client).await, 2);
         let manual = db.client.query_one("SELECT body FROM notifications WHERE type='system.backup_failed' AND body LIKE '%수동 백업%'", &[]).await.unwrap();
         assert_eq!(manual.get::<_, &str>("body"),
-            "2026-11-27 03:00 UTC 수동 백업 — 데이터베이스에 연결하지 못했습니다.");
+            format!("{} 수동 백업 — 데이터베이스에 연결하지 못했습니다.", crate::notifications::mail::iso_display("2026-11-27T03:00:00Z")));
     }
 
     #[tokio::test]
@@ -930,25 +984,45 @@ mod tests {
     #[tokio::test]
     #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
     async fn fresh_schedule_is_off_and_stale_warning_requires_enabled_for_48_hours() {
-        let db = test_db().await;
+        let mut db = test_db().await;
         assert!(!Schedule::read(&db.client).await.unwrap().enabled);
-        let count = || db.client.query_one("SELECT count(*) FROM notifications WHERE type='system.backup_failed'", &[]);
         db.client.batch_execute("UPDATE backup_settings SET enabled_at=now()-interval '3 days',
             last_success_at=now()-interval '3 days',last_result='verified'").await.unwrap();
-        notice(&db.client).await.unwrap();
-        assert_eq!(count().await.unwrap().get::<_, i64>(0), 0);
+        notice(&mut db.client).await.unwrap();
+        assert_eq!(notices(&db.client).await, 0);
         db.client.batch_execute("UPDATE backup_settings SET enabled=true,last_success_at=now()-interval '47 hours 59 minutes'").await.unwrap();
-        notice(&db.client).await.unwrap();
-        assert_eq!(count().await.unwrap().get::<_, i64>(0), 0);
+        notice(&mut db.client).await.unwrap();
+        assert_eq!(notices(&db.client).await, 0);
         db.client.batch_execute("UPDATE backup_settings SET last_success_at=(now()-interval '48 hours'), enabled_at=(now()-interval '3 days'),
             last_result='backup_disk_full'").await.unwrap();
-        notice(&db.client).await.unwrap();
+        notice(&mut db.client).await.unwrap();
         let data = db.client.query_one("SELECT data,title,body FROM notifications WHERE type='system.backup_failed'", &[]).await.unwrap();
         assert_eq!(data.get::<_, serde_json::Value>("data"), serde_json::json!({"stale":true}));
         assert_eq!(data.get::<_, &str>("title"), "48시간 넘게 백업에 성공하지 못했습니다");
         let body: &str = data.get("body");
         assert!(body.starts_with("마지막 성공 "));
         assert!(body.contains("마지막 실패 이유: 저장 공간이 부족합니다."));
+        assert!(!body.contains("실패 기록은"));
+    }
+
+    #[tokio::test]
+    #[ignore = "real DB: set NWUI_TEST_DATABASE_URL"]
+    async fn stale_warning_without_a_recorded_failure_sends_an_admin_to_the_schedule() {
+        let mut db = test_db().await;
+        db.client.batch_execute("UPDATE backup_settings SET enabled=true").await.unwrap();
+        for (last, expected) in [
+            ("last_success_at='2026-01-02 01:00+00',last_result='verified'",
+             format!("마지막 성공 {}. 그 뒤 실패 기록은 없습니다. 관리자가 백업 화면에서 예약을 확인하세요.", crate::notifications::mail::iso_display("2026-01-02T01:00:00Z"))),
+            ("last_success_at=NULL,last_result=NULL",
+             "아직 성공한 백업이 없습니다. 실패 기록은 없습니다. 관리자가 백업 화면에서 예약을 확인하세요.".to_owned()),
+        ] {
+            db.client.batch_execute(&format!("DELETE FROM notifications WHERE type='system.backup_failed';
+                UPDATE backup_settings SET enabled_at=now()-interval '3 days',last_notice_at=NULL,{last}")).await.unwrap();
+            notice(&mut db.client).await.unwrap();
+            let row = db.client.query_one("SELECT title,body FROM notifications WHERE type='system.backup_failed'", &[]).await.unwrap();
+            assert_eq!(row.get::<_, &str>("title"), "48시간 넘게 백업에 성공하지 못했습니다");
+            assert_eq!(row.get::<_, &str>("body"), expected);
+        }
     }
 
     #[tokio::test]

@@ -21,6 +21,7 @@ import {
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import styles from "./form-layout.module.css";
 import { useId, useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 function ServerFormLayout({ withErrors }: { withErrors: boolean }) {
   // Per-instance ids: the Docs page shows both stories on one page.
@@ -55,20 +56,20 @@ function ServerFormLayout({ withErrors }: { withErrors: boolean }) {
         <Card
           id={id("target")}
           title="대상"
-          description="요청을 보낼 upstream 또는 주소"
+          description="요청을 보낼 Upstream 또는 주소"
         >
           <Field
-            label="upstream"
+            label="Upstream"
             htmlFor={id("upstream")}
             required
-            error={withErrors ? "upstream을 선택하세요." : undefined}
+            error={withErrors ? "Upstream을 선택하세요." : undefined}
           >
             <Select
               options={[
                 { value: "app_pool", label: "app_pool · 대상 3개" },
                 { value: "api_v2", label: "api_v2 · 대상 2개" },
               ]}
-              placeholder="upstream 선택"
+              placeholder="Upstream 선택"
             />
           </Field>
         </Card>
@@ -507,4 +508,100 @@ export const FieldGroups: Story = {
       </div>
     </Card>
   ),
+};
+
+/** 아래 저장 막대: 키보드로 옮겨 간 칸은 이름과 설명까지 막대 위에 보이고, 마우스로 누른 칸은 움직이지 않는다. */
+export const FormBarFocus: Story = {
+  render: () => (
+    <form onSubmit={(event) => event.preventDefault()}>
+      <FormStack>
+        <Card id="bar-focus" title="인증서">
+          {["별칭", "도메인", "이메일", "메모", "담당", "위치", "용도"].map((label, index) => (
+            <Field key={label} label={label} htmlFor={`bar-focus-${index}`} hint="한 줄에 하나씩 적습니다." wide>
+              <TextInput defaultValue="app.example.test" />
+            </Field>
+          ))}
+        </Card>
+        <FormBar note="저장 대상: 미리보기 노드">
+          <Button type="button" variant="secondary">
+            취소
+          </Button>
+          <Button type="submit">저장</Button>
+        </FormBar>
+      </FormStack>
+    </form>
+  ),
+  globals: { viewport: { value: "bar620", isRotated: false } },
+  parameters: { viewport: { options: { bar620: { name: "Mobile 390 × 620", styles: { width: "390px", height: "620px" }, type: "mobile" } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = canvasElement.ownerDocument.scrollingElement!;
+    const inputs = canvas.getAllByRole("textbox");
+    const bar = canvas.getByRole("button", { name: "저장" }).closest("footer")!;
+    page.scrollTop = 0;
+    await userEvent.tab();
+    await expect(inputs[0]).toHaveFocus();
+    await expect(page.scrollTop).toBe(0);
+    for (const input of inputs.slice(1)) {
+      await userEvent.tab();
+      await expect(input).toHaveFocus();
+      const hint = canvasElement.ownerDocument.getElementById(input.getAttribute("aria-describedby")!)!;
+      await waitFor(() =>
+        expect(hint.getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top + 1),
+      );
+    }
+  },
+};
+
+/** 칸에 초점을 둔 채 화면을 올려도, 키보드로 연 선택 목록의 칸은 저장 막대 위에 보인다. */
+export const FormBarDropdown: Story = {
+  render: () => (
+    <form onSubmit={(event) => event.preventDefault()}>
+      <FormStack>
+        <Card id="bar-dropdown" title="인증서">
+          {["별칭", "도메인", "이메일", "메모", "담당", "위치"].map((label, index) => (
+            <Field key={label} label={label} htmlFor={`bar-dropdown-${index}`} wide>
+              <TextInput defaultValue="app.example.test" />
+            </Field>
+          ))}
+          <Field label="방식" htmlFor="bar-dropdown-method" wide>
+            <Select
+              name="method"
+              defaultValue="http"
+              options={[
+                { value: "http", label: "HTTP-01" },
+                { value: "dns", label: "DNS-01" },
+              ]}
+            />
+          </Field>
+          <Field label="용도" htmlFor="bar-dropdown-last" wide>
+            <TextInput defaultValue="app.example.test" />
+          </Field>
+        </Card>
+        <FormBar>
+          <Button type="submit">저장</Button>
+        </FormBar>
+      </FormStack>
+    </form>
+  ),
+  globals: FormBarFocus.globals,
+  parameters: FormBarFocus.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = canvasElement.ownerDocument.scrollingElement!;
+    const bar = canvas.getByRole("button", { name: "저장" }).closest("footer")!;
+    const field = canvas.getByRole("combobox", { name: "방식" });
+    canvas.getByRole("textbox", { name: "위치" }).focus();
+    await userEvent.tab();
+    await expect(field).toHaveFocus();
+    field.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    page.scrollTop = 0;
+    await expect(field.getBoundingClientRect().bottom).toBeGreaterThan(bar.getBoundingClientRect().top);
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(canvas.getByRole("listbox")).toHaveFocus();
+    await waitFor(() =>
+      expect(field.getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top),
+    );
+    await expect(field).toHaveAttribute("aria-expanded", "true");
+  },
 };

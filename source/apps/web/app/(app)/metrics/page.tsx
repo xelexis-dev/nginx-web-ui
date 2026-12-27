@@ -12,6 +12,8 @@ import type { RangeKey } from "@/lib/metrics-view";
 // range 계산뿐이다.
 export const runtime = "nodejs";
 
+export const metadata = { title: "접속 지표" };
+
 export default async function MetricsPage({
   searchParams,
 }: {

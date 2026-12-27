@@ -7,6 +7,8 @@ import { SetupScreen } from "@/components/auth/setup-screen";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "최초 관리자 설정" };
+
 /**
  * First-run admin setup. Reachable only while the system has no users; once an
  * admin exists this redirects to /login, so the setup screen can never be used

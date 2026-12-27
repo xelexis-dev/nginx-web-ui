@@ -3,7 +3,7 @@ use crate::config::RuntimeConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::{BTreeMap, BTreeSet},path::PathBuf};
-use super::reserved_ports::{NGINX_BASE_LISTEN_PORTS, ReservedPorts};
+use super::reserved_ports::{NGINX_BASE_LISTEN_PORTS, PortHolder, ReservedPorts, own_holders};
 use anyhow::Result;
 
 #[derive(Debug, Clone, Default)]
@@ -25,7 +25,18 @@ pub struct ApplyResult {
     pub output: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rolled_back_to: Option<RestoredCounts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_started: Option<NotStarted>,
 }
+/// Why an operation ended before its first live write. The publisher sets it only when the operation record proves that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotStarted {
+    Timeout,
+    Refused,
+}
+/// First sentence of every `NotStarted::Timeout` output.
+pub const PREPARATION_TIME_OVER: &str = "30초 안에 적용 준비를 마치지 못했습니다. nginx 설정은 그대로입니다.";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SkippedKind {
@@ -261,35 +272,17 @@ pub fn ports_for_snapshot(config: &RuntimeConfig, data: &ConfigSnapshotData) -> 
     ports_for_snapshot_with_dns(config, data, &crate::dns_guard::status(config))
 }
 pub(crate) fn ports_for_snapshot_with_dns(config: &RuntimeConfig, data: &ConfigSnapshotData, dns: &crate::dns_guard::Descriptor) -> ReservedPorts {
-    let mut owners = BTreeMap::new();
-    let mut http = BTreeSet::new();
+    let process = process_ports(config);
+    let mut owners = own_holders(process[0], process[1], process[2]);
+    let mut stream_owners = BTreeMap::new();
+    let mut http = BTreeSet::from(NGINX_BASE_LISTEN_PORTS);
     let mut stream_tcp = BTreeSet::new();
-    for p in NGINX_BASE_LISTEN_PORTS {
-        http.insert(p);
-        owners.entry(p).or_insert_with(|| {
-            if p == 8080 {
-                format!("관리 화면 :{p}")
-            } else {
-                format!("nginx 기본 리스너 :{p}")
-            }
-        });
-    }
     for row in &data.servers {
-        let name = row["serverName"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("(이름 없음)");
-        if let Some(p) = valid_port(&row["listen"]) {
-            http.insert(p);
-            owners
-                .entry(p)
-                .or_insert_with(|| format!("리버스 프록시 {name}"));
-        }
-        if let Some(p) = valid_port(&row["config"]["tlsPort"]) {
-            http.insert(p);
-            owners
-                .entry(p)
-                .or_insert_with(|| format!("리버스 프록시 {name} 의 HTTPS 포트"));
+        for value in [&row["listen"], &row["config"]["tlsPort"]] {
+            if let Some(p) = valid_port(value) {
+                http.insert(p);
+                owners.entry(p).or_insert_with(|| PortHolder::server(row));
+            }
         }
     }
     for row in &data.streams {
@@ -298,18 +291,8 @@ pub(crate) fn ports_for_snapshot_with_dns(config: &RuntimeConfig, data: &ConfigS
         }
         if let Some(p) = valid_port(&row["listen"]) {
             stream_tcp.insert(p);
-            owners
-                .entry(p)
-                .or_insert_with(|| format!("stream → {}", row["proxyPass"].as_str().unwrap_or("")));
+            stream_owners.entry(p).or_insert_with(|| PortHolder::stream(row));
         }
-    }
-    let process = process_ports(config);
-    for (p, label) in process.iter().zip([
-        "웹 앱 (PORT)",
-        "API (API_PORT)",
-        "데이터베이스 (DATABASE_URL)",
-    ]) {
-        owners.entry(*p).or_insert_with(|| label.into());
     }
     let mut reserved = ReservedPorts {
         process,
@@ -319,6 +302,7 @@ pub(crate) fn ports_for_snapshot_with_dns(config: &RuntimeConfig, data: &ConfigS
         http_tls: std::iter::once(443).chain(data.servers.iter().filter_map(|r|valid_port(&r["config"]["tlsPort"]))).collect(),
         stream_tcp: stream_tcp.into_iter().collect(),
         owners,
+        stream_owners,
     };
     crate::dns_guard::reserve_port(&mut reserved, dns);
     reserved

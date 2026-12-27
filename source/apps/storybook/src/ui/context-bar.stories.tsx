@@ -31,6 +31,23 @@ export const Offline: Story = {
   },
 };
 export const OfflineDark: Story = { ...Offline, globals: { theme: "dark" } };
+/** The node answered and refused: the word of the node list, in the look of a node that cannot be read. */
+export const Refused: Story = {
+  args: {
+    offline: true,
+    facts: undefined,
+    status: <StatusBadge tone="error" size="sm">연결 끊김</StatusBadge>,
+  },
+};
+export const RefusedDark: Story = { ...Refused, globals: { theme: "dark" } };
+export const VersionMismatch: Story = {
+  args: {
+    offline: true,
+    facts: undefined,
+    status: <StatusBadge tone="warning" size="sm">버전 불일치</StatusBadge>,
+  },
+};
+export const VersionMismatchDark: Story = { ...VersionMismatch, globals: { theme: "dark" } };
 export const Long: Story = {
   args: {
     name: "productiongatewaywithoutwordbreaks-서울-데이터센터-장애대응-원격노드",

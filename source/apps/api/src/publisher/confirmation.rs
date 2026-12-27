@@ -11,8 +11,9 @@ pub(crate) const UNCERTAIN: &str = ".nwui-apply-uncertain";
 const HEADER: &str = "x-nwui-config-generation";
 const MAX_BODY: usize = 16 * 1024;
 const OPERATION: Duration = Duration::from_secs(280);
-// Restoration keeps its 30 s validation, 15 s ACK and 20 s of the shared I/O headroom.
-pub(crate) const RESTORE_RESERVE: Duration = Duration::from_secs(65);
+pub(super) const PAIR_ALLOWANCE: Duration = Duration::from_secs(30);
+// Restoration reserves 10 s for SQL, 30 s for validation, 30 s for R1/R2 and 20 s for I/O.
+pub(crate) const RESTORE_RESERVE: Duration = Duration::from_secs(90);
 
 fn marker_bytes(token: &str) -> Result<Vec<u8>> {
     let id = uuid::Uuid::parse_str(token)?;
@@ -649,7 +650,7 @@ impl Witness {
             .await
             .context("nginx status probe timed out")?
     }
-    async fn observe(&self, token: &str, deadline: Instant, master: &Master) -> Result<()> {
+    async fn observe(&self, token: &str, deadline: Instant, master: &Master, now: impl Fn() -> Instant) -> Result<()> {
         loop {
             ensure!(
                 &Master::read(&self.pid_file)? == master,
@@ -660,11 +661,12 @@ impl Witness {
                 &Master::read(&self.pid_file)? == master,
                 "nginx master changed during acknowledgement"
             );
+            ensure!(now() < deadline, "nginx generation remains unconfirmed");
             if observed.is_ok_and(|ok| ok) {
                 return Ok(());
             }
             let remaining = deadline
-                .checked_duration_since(Instant::now())
+                .checked_duration_since(now())
                 .context("nginx generation remains unconfirmed")?;
             tokio::time::sleep(remaining.min(Duration::from_millis(100))).await;
         }
@@ -677,24 +679,29 @@ impl Witness {
         deadline: Instant,
     ) -> Result<()> {
         let bin=config.nginx_bin.clone();
-        self.confirm_using(config,first,deadline,move |remaining, guard| {
-            let process=super::process::NginxProcess::new(bin.clone()).with_timeout(remaining);
-            async move { guard.check()?; process.reload().await }
+        self.confirm_using(config,first,(deadline, Instant::now),move |deadline, guard| {
+            let bin = bin.clone();
+            async move {
+                guard.check()?;
+                let remaining = deadline.checked_duration_since(Instant::now())
+                    .context("nginx acknowledgement timed out")?;
+                super::process::NginxProcess::new(bin).with_timeout(remaining).reload().await
+            }
         },|_|Ok(())).await
     }
     pub(super) async fn confirm_with(
         &self, config: &RuntimeConfig, first: &str, deadline: Instant,
         store: &super::store::PublisherStore, acknowledged: impl FnMut(usize) -> Result<()>,
     ) -> Result<()> {
-        self.confirm_using(config, first, deadline, |timeout, guard| {
-            super::command::reload(store.clone(), config.nginx_bin.clone(), timeout, guard)
+        self.confirm_using(config, first, (deadline, Instant::now), |deadline, guard| {
+            super::command::reload(store.clone(), config.nginx_bin.clone(), deadline, guard)
         }, acknowledged).await
     }
 
     async fn confirm_using<R,Fut,F>(
-        &self,config:&RuntimeConfig,first:&str,deadline:Instant,mut reload:R,mut acknowledged:F,
+        &self,config:&RuntimeConfig,first:&str,(deadline, now):(Instant, impl Fn() -> Instant),mut reload:R,mut acknowledged:F,
     )->Result<()>
-    where R:FnMut(Duration, ReloadGuard)->Fut,Fut:std::future::Future<Output=Result<()>>,F:FnMut(usize)->Result<()> {
+    where R:FnMut(Instant, ReloadGuard)->Fut,Fut:std::future::Future<Output=Result<()>>,F:FnMut(usize)->Result<()> {
         ensure!(
             tokio::fs::read(config.nginx_conf_dir.join(MARKER)).await? == marker_bytes(first)?,
             "Generation template changed after validation"
@@ -703,6 +710,7 @@ impl Witness {
         let master = identity.running().await?;
         let guard = ReloadGuard { identity, expected: master.clone() };
         for phase in 0..2 {
+            ensure!(now() < deadline, "nginx acknowledgement timed out");
             let token = if phase == 0 {
                 first.to_owned()
             } else {
@@ -715,12 +723,14 @@ impl Witness {
                 publish(config, &next).await?;
                 next
             };
-            let remaining = deadline
-                .checked_duration_since(Instant::now())
-                .context("nginx acknowledgement timed out")?;
-            reload(remaining, guard.clone()).await?;
-            self.observe(&token, deadline, &master).await?;
+            ensure!(now() < deadline, "nginx acknowledgement timed out");
+            let phase_name = if phase == 0 { "1차" } else { "2차" };
+            reload(deadline, guard.clone()).await
+                .with_context(|| format!("nginx {phase_name} 다시 읽기 실패"))?;
+            self.observe(&token, deadline, &master, &now).await
+                .with_context(|| format!("nginx {phase_name} 설정 확인 실패"))?;
             acknowledged(phase)?;
+            ensure!(now() < deadline, "nginx acknowledgement timed out");
         }
         Ok(())
     }
@@ -777,9 +787,11 @@ impl Budget {
         Self::with_limit(OPERATION)
     }
     pub(crate) fn with_limit(limit:Duration)->Self {Self{started:Instant::now(),limit:limit.min(OPERATION)}}
+    pub(crate) fn admission_deadline(&self) -> Instant {
+        self.started + self.limit.min(Duration::from_secs(30))
+    }
     pub(crate) fn admission_remaining(&self) -> Result<Duration> {
-        self.limit.min(Duration::from_secs(30))
-            .checked_sub(self.started.elapsed())
+        self.admission_deadline().checked_duration_since(Instant::now())
             .context("설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.")
     }
     pub(crate) async fn admit<F: std::future::Future>(&self, future: F) -> Result<F::Output> {
@@ -788,6 +800,18 @@ impl Budget {
             .context("설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.")?;
         self.admission_remaining()?;
         Ok(result)
+    }
+    pub(super) fn preparation_deadline(&self) -> Instant {
+        self.admission_deadline().min(self.containment_deadline())
+    }
+    pub(super) async fn prepare<F: std::future::Future>(&self, future: F) -> Result<F::Output> {
+        let deadline = self.preparation_deadline();
+        self.forward()?;
+        self.admission_remaining()?;
+        let result = tokio::time::timeout_at(deadline.into(), future).await;
+        self.forward()?;
+        self.admission_remaining()?;
+        result.context("설정 준비 시간이 지났습니다.")
     }
     pub(crate) fn containment_deadline(&self) -> Instant {
         self.started + self.limit.saturating_sub(RESTORE_RESERVE + Duration::from_secs(45))
@@ -799,13 +823,29 @@ impl Budget {
         );
         Ok(())
     }
+    pub(crate) fn completion_deadline(&self) -> Instant {
+        self.started + self.limit.saturating_sub(RESTORE_RESERVE)
+    }
+    pub(super) fn post_confirmation_scan_deadline(&self) -> Instant {
+        // Leave time for the audit and COMMIT even if the inspection expires.
+        self.started + self.limit.saturating_sub(RESTORE_RESERVE + Duration::from_secs(5))
+    }
+    #[cfg(test)]
+    pub(super) fn with_elapsed(limit: Duration, elapsed: Duration) -> Self {
+        Self { started: Instant::now() - elapsed, limit: limit.min(OPERATION) }
+    }
+    pub(super) fn after_confirmation(&self, needs_isolation: bool) -> Result<()> {
+        if needs_isolation {
+            return self.forward();
+        }
+        ensure!(Instant::now() < self.completion_deadline(), "설정 적용의 완료 대기 시간이 지났습니다.");
+        Ok(())
+    }
     pub(crate) fn ack_deadline(&self) -> Result<Instant> {
-        let last = self.started + self.limit.saturating_sub(RESTORE_RESERVE);
-        ensure!(
-            Instant::now() < last,
-            "이전 설정 복구 시간을 남기기 위해 새 적용을 중단했습니다."
-        );
-        Ok((Instant::now() + Duration::from_secs(15)).min(last))
+        let now = Instant::now();
+        let last = self.completion_deadline();
+        ensure!(now < last, "설정 적용의 완료 대기 시간이 지났습니다.");
+        Ok((now + PAIR_ALLOWANCE).min(last))
     }
     pub(crate) fn remaining(&self) -> Duration {
         self.limit.saturating_sub(self.started.elapsed())
@@ -1253,7 +1293,7 @@ mod tests {
         let w = witness(&s, &p);
         let master = Master::read(&p).unwrap();
         assert!(
-            w.observe(&token, Instant::now() + Duration::from_millis(30), &master)
+            w.observe(&token, Instant::now() + Duration::from_millis(30), &master, Instant::now)
                 .await
                 .is_err()
         );
@@ -1268,7 +1308,7 @@ mod tests {
         let mut master = Master::read(&p).unwrap();
         master.start_ticks += 1;
         assert!(
-            w.observe(&token, Instant::now() + Duration::from_secs(1), &master)
+            w.observe(&token, Instant::now() + Duration::from_secs(1), &master, Instant::now)
                 .await
                 .is_err()
         );
@@ -1491,7 +1531,7 @@ exit 0
                 let attempted = AtomicUsize::new(0);
                 let acknowledged = AtomicUsize::new(0);
                 let result = f.witness.confirm_using(
-                    &f.cfg, &f.first, Instant::now() + Duration::from_secs(3),
+                    &f.cfg, &f.first, (Instant::now() + Duration::from_secs(3), Instant::now),
                     |remaining, guard| {
                         let phase = attempted.fetch_add(1, Ordering::SeqCst);
                         if phase == blocked_phase {
@@ -1509,6 +1549,57 @@ exit 0
                 let trace = std::fs::read_to_string(&f.trace).unwrap();
                 assert_eq!(trace.lines().filter(|line| line.starts_with("HUP ")).count(), blocked_phase, "{trace}");
             }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reduced_preparation_wait_ends_at_the_earlier_containment_deadline() {
+        let budget = Budget::with_limit(Duration::from_secs(150));
+        assert_eq!(budget.admission_deadline() - budget.preparation_deadline(), Duration::from_secs(15));
+        let started = tokio::time::Instant::now();
+        assert!(budget.prepare(std::future::pending::<()>()).await.is_err());
+        assert!(started.elapsed() < Duration::from_secs(16));
+        let elapsed = Budget::with_elapsed(Duration::from_secs(150), Duration::from_secs(15));
+        assert!(elapsed.prepare(async { panic!("expired preparation started") }).await.is_err());
+    }
+
+    #[test]
+    fn apply_budget_keeps_recovery_and_limits_repeat_isolation() {
+        let budget = Budget::with_limit(Duration::from_secs(400));
+        assert_eq!(budget.containment_deadline() - budget.started, Duration::from_secs(145));
+        assert_eq!(budget.completion_deadline() - budget.started, Duration::from_secs(190));
+        let budget = Budget { started: Instant::now() - Duration::from_secs(150), limit: budget.limit };
+        assert!(budget.after_confirmation(false).is_ok());
+        assert!(budget.after_confirmation(true).is_err());
+        let reduced = Budget::with_limit(Duration::from_secs(135));
+        assert!(reduced.forward().is_err());
+        let exhausted = Budget::with_limit(Duration::from_secs(1));
+        assert!(exhausted.ack_deadline().is_err());
+    }
+
+    #[tokio::test]
+    async fn pair_accepts_twenty_seconds_and_rejects_a_late_second_observation() {
+        for (second, expected) in [(20, 2), (31, 1)] {
+            let f = ack_fixture(AckMode::Normal).await;
+            let (_root, _, store, _, _) = super::super::recovery::tests::durable_fixture();
+            let start = Instant::now();
+            let deadline = start + PAIR_ALLOWANCE;
+            let clock = std::cell::Cell::new(start);
+            let mut phases = [false; 2];
+            let mut calls = 0;
+            let result = f.witness.confirm_using(
+                &f.cfg, &f.first, (deadline, || clock.get()),
+                |until, guard| {
+                    assert_eq!(until, deadline);
+                    clock.set(start + Duration::from_secs(if calls == 0 { 9 } else { second }));
+                    calls += 1;
+                    super::super::command::reload(store.clone(), f.cfg.nginx_bin.clone(), until, guard)
+                },
+                |phase| { phases[phase] = true; Ok(()) },
+            ).await;
+            assert_eq!(calls, 2);
+            assert_eq!(phases.into_iter().filter(|ack| *ack).count(), expected);
+            assert_eq!(result.is_ok(), expected == 2);
         }
     }
 

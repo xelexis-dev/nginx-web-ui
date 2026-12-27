@@ -20,7 +20,7 @@ are available from https://snapshot.debian.org/ at the source versions listed be
 - docker/pins/inventory/runtime-arm64.tsv: 28adfc58ebc51f3977c8f7bd65c59056e46139513626a33c08613935b6d78d9b
 - docker/turbo/package-lock.json: 90541d8aac02c8edc1506278f64156743e6bc4f4278be7bb0ecb28a7b3e82254
 - package.json: c8d669874cc3c0f44f498b8d066075cc1c806285a5d4249ca1ab08f88f735667
-- yarn.lock: c7c27a0af23fc6c0ba2603a48a766c6ee03538fec60cf2cc0875509172467e88
+- yarn.lock: db2e2fa39672ba418b88ef71391a0eaf7769c6d471091959b9e5aa08cc4e8cdf
 - .yarn/patches/node-gyp-13.0.1-tar8.patch: 641d04152de3aa89cd923c86cd8a996ba585ff337877afee657428fff0ea099f
 - Dockerfile:ARG: d6b97f7f959334a504b3da4aec481e890bc86ffc7e85746e3e76533fbbd6ec35
 
@@ -36506,22 +36506,22 @@ The licenses of externally maintained libraries from which parts of the Software
 <!-- /nwui-text:23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734 -->
 
 Applies to:
-- npm:@rolldown/binding-android-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-darwin-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-darwin-x64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-freebsd-x64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-arm-gnueabihf=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-arm64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-arm64-musl=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-ppc64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-s390x-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-x64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-linux-x64-musl=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-openharmony-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-wasm32-wasi=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-win32-arm64-msvc=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:@rolldown/binding-win32-x64-msvc=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/LICENSE
-- npm:rolldown=1.1.5 — package/LICENSE
+- npm:@rolldown/binding-android-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-darwin-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-darwin-x64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-freebsd-x64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-arm-gnueabihf=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-arm64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-arm64-musl=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-ppc64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-s390x-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-x64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-linux-x64-musl=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-openharmony-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-wasm32-wasi=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-win32-arm64-msvc=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:@rolldown/binding-win32-x64-msvc=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/LICENSE
+- npm:rolldown=1.1.8 — package/LICENSE
 
 ## Text 23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2
 
@@ -66816,36 +66816,36 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 <!-- /nwui-text:5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3 -->
 
 Applies to:
-- npm:@rolldown/binding-android-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-android-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-darwin-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-darwin-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-darwin-x64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-darwin-x64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-freebsd-x64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-freebsd-x64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-arm-gnueabihf=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-arm-gnueabihf=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-arm64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-arm64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-arm64-musl=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-arm64-musl=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-ppc64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-ppc64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-s390x-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-s390x-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-x64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-x64-gnu=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-x64-musl=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-linux-x64-musl=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-openharmony-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-openharmony-arm64=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-wasm32-wasi=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-wasm32-wasi=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-win32-arm64-msvc=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-win32-arm64-msvc=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-win32-x64-msvc=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
-- npm:@rolldown/binding-win32-x64-msvc=1.1.5 — rolldown-f09947ab017d6df74299f691853dcfc4f4f0f86e/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-android-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-android-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-darwin-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-darwin-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-darwin-x64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-darwin-x64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-freebsd-x64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-freebsd-x64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-arm-gnueabihf=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-arm-gnueabihf=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-arm64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-arm64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-arm64-musl=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-arm64-musl=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-ppc64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-ppc64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-s390x-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-s390x-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-x64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-x64-gnu=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-x64-musl=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-linux-x64-musl=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-openharmony-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-openharmony-arm64=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-wasm32-wasi=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-wasm32-wasi=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-win32-arm64-msvc=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-win32-arm64-msvc=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-win32-x64-msvc=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/node_modules_as_entries/node_modules/is-plain-obj/license
+- npm:@rolldown/binding-win32-x64-msvc=1.1.8 — rolldown-7b3948a52a23d193513b81cf535a8d8c409827aa/crates/rolldown/tests/rolldown/function/resolve/resolve_node_modules_by_default/node_modules/is-plain-obj/license
 - npm:bundle-name=4.1.0 — package/license
 - npm:default-browser-id=5.0.1 — package/license
 - npm:default-browser=5.5.1 — package/license
@@ -110316,7 +110316,7 @@ Repository: https://github.com/websockets/ws
 <!-- /nwui-text:b1d741c26b53de1bbc0d4d7d3365b79888f9fe511527544a8a7b8e24dec43147 -->
 
 Applies to:
-- npm:vite=8.1.6 — package/LICENSE.md
+- npm:vite=8.1.7 — package/LICENSE.md
 
 ## Text b1e96b5d8e53fef5b3e4319dd5cb3f9003ae1ad02a289a5c45048879c3b7dc3e
 
@@ -166829,108 +166829,108 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: f45c144d47aa782496db99a5ff33b4cae3c2080d85ea3cbacb8dc4bd6f539529.
 - Text 4b0af236f71ef3e7a38be5093970c974000c48946dde599a2218ec0e72dfaf7d
 
-### npm:@rolldown/binding-android-arm64=1.1.5
+### npm:@rolldown/binding-android-arm64=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 246e84279c4ccdc79562f2703d43b9a33fabc468ab63ba4c00cd34aae3072125.
+Evidence: archive; source archive SHA-256: e74ca0c654bb6bcf384f23f3ed2b3f377602d47c51c23a4df6b09fcb5a44a34a.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-darwin-arm64=1.1.5
+### npm:@rolldown/binding-darwin-arm64=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 483f67609297a9f4c45a4447542728bc0b69dec18cf4da0252ecaabf70affb75.
+Evidence: archive; source archive SHA-256: 1f6a7b63049a25c670292b64fd5a7a77d3b31ce1acb7d367e3e0d4b461b4bf2f.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-darwin-x64=1.1.5
+### npm:@rolldown/binding-darwin-x64=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 88533b1aa206d02aac342b83457fa584cd696f37dcbf9390a73541126b489874.
+Evidence: archive; source archive SHA-256: d19ebbbc2a90ae734670b6294acd8dde1a360426ad24b72fa719bf2ce795ed55.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-freebsd-x64=1.1.5
+### npm:@rolldown/binding-freebsd-x64=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: ca01bce02c0cb002476660d8eaed3adb9e60a9a4bb5879507d69b6027f911654.
+Evidence: archive; source archive SHA-256: 84fc567f7645a191f78c44ca70aa07d74abf3ac680872a4558785ddda0b90a13.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-arm-gnueabihf=1.1.5
+### npm:@rolldown/binding-linux-arm-gnueabihf=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: bd31613e73bd459364014690c2677f5e81502dc3452141464e4e3bcac914b160.
+Evidence: archive; source archive SHA-256: bbeeb44eb6701dbf1c2957fe9b05f9ce58465593d2ac14f9c9a301ca83990d78.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-arm64-gnu=1.1.5
+### npm:@rolldown/binding-linux-arm64-gnu=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 4c1b4c32884463fcf8f8884dca2bdfa7d002d5f257b2a7936383c25749d1b904.
+Evidence: archive; source archive SHA-256: a6e278fcd91da4b603a76b78b6f52587307ea7543d00e4c933fe3610d2238a16.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-arm64-musl=1.1.5
+### npm:@rolldown/binding-linux-arm64-musl=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 7fdf4eea56130cc1f0be0126fff51346ee721014b2dd65b765dc6217b4d9b01d.
+Evidence: archive; source archive SHA-256: db0e09312e04e9defb11e78288f8a95d37d3112446b3a804b87257f33544c256.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-ppc64-gnu=1.1.5
+### npm:@rolldown/binding-linux-ppc64-gnu=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: cdd6b17ecdaf504f17c8ef68a859df7b55dccc4eda0f81399da1fc3ab94692c0.
+Evidence: archive; source archive SHA-256: 7639468ea91844d863368dc1426f699b0a5a59eec028885fdad52c978c557a54.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-s390x-gnu=1.1.5
+### npm:@rolldown/binding-linux-s390x-gnu=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 04494db4c52bb9fbca500dba00887c41bd40e12c4228d139200ba71fb26ca27d.
+Evidence: archive; source archive SHA-256: b6578ca4236979dffccf2a984eb5c7330e60ef65ce9f03eda3cb810567f80e48.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-x64-gnu=1.1.5
+### npm:@rolldown/binding-linux-x64-gnu=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: f9810c10a3bdd9e962c43c42234c8b661e389fdc75febeec19da0c68928be913.
+Evidence: archive; source archive SHA-256: 849c06d590672b4c5fb1db5b7941ec9b139cd0818a24924cc6732ff0d9f420b3.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-linux-x64-musl=1.1.5
+### npm:@rolldown/binding-linux-x64-musl=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: f2d0ee7d098db5b06b8930802f4fb446cd8baab5ee4a0e486d60f96d21ca93e4.
+Evidence: archive; source archive SHA-256: 7fa82ce685763bd8cd47b7d640cd22df35102b08571f12366149306cf62c8be8.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-openharmony-arm64=1.1.5
+### npm:@rolldown/binding-openharmony-arm64=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: e0183b1cfe5fbc3b47f0656edb2e6120a99647aa8c256967f0a1efbc9961255e.
+Evidence: archive; source archive SHA-256: 9fcd339342fe5c3869c4c3e2655b1b2d782cdbb2b3088249150bf9920ff5cc98.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-wasm32-wasi=1.1.5
+### npm:@rolldown/binding-wasm32-wasi=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 85bab0bfa490f0bde20f8d2a60838285add911abf12ceef866e26322141bcd15.
+Evidence: archive; source archive SHA-256: 113921a0b9057793aaafa8bb4bc01aa57cf5c0b9711b6516fb2efba9ca925f57.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-win32-arm64-msvc=1.1.5
+### npm:@rolldown/binding-win32-arm64-msvc=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 1f7e0fe39f6e84b0b8bf481edc58b13253f63cfe5646e14f33e17b68bd5ac965.
+Evidence: archive; source archive SHA-256: 024a5d2e42b1ec45134d8017099ab58d41dc4253217ca51f4b22eb07c87badbc.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
-### npm:@rolldown/binding-win32-x64-msvc=1.1.5
+### npm:@rolldown/binding-win32-x64-msvc=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 5c28be2c40599918af90d78b6f765b7bafa08abe6c311ae9c0befd04afe06827.
+Evidence: archive; source archive SHA-256: e126c8d63f1bc2ae5a1db5e9e16dd6190336a84d4571663f7782bfb811667b82.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 - Text 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
 
@@ -168657,10 +168657,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: c6a29dbf1f4c0754a94387b379e699f5594216e16ef0d5ee17ccf9518f844dc1.
 - Text 60acd7711e6c138e6041836e32d922705254cc1568a30fdf16aa8f59bb87aeaa
 
-### npm:rolldown=1.1.5
+### npm:rolldown=1.1.8
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 1c5ed26d1c8d29fb9b35050679c411f3eaf8357e857873003a691df1e66dfdc9.
+Evidence: archive; source archive SHA-256: fd00a71fa1116c350800448d6d630266282e19d003cfc7bff894ef7c09fcdcc6.
 - Text 23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734
 
 ### npm:run-applescript=7.1.0
@@ -168973,10 +168973,10 @@ Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
 Evidence: archive; source archive SHA-256: 4f62a44660396a55417322fb0c71c14413b784192e4cd18acfec6bdf3157e359.
 - Text da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
 
-### npm:vite=8.1.6
+### npm:vite=8.1.7
 
 Coverage: source/build/runtime-superset; architecture: all; licence: MIT.
-Evidence: archive; source archive SHA-256: 4e512df2b82176a9b7462d72188e984bda6d55629a46d506f43cff7848957ee1.
+Evidence: archive; source archive SHA-256: 5102ed320612b9cb5c771b7ac8535d5e7aa91453390f939250dfcc1889686db0.
 - Text b1d741c26b53de1bbc0d4d7d3365b79888f9fe511527544a8a7b8e24dec43147
 
 ### npm:vitest=4.1.12

@@ -40,7 +40,16 @@ vi.mock("./api-page", () => ({
     state.probes.push({ kind: "view", path: route, query });
     throw new Error("page-read-probe");
   },
+  readRefusableView: async (route: string) => {
+    state.probes.push({ kind: "view", path: route });
+    throw new Error("page-read-probe");
+  },
   readPageApi: async (route: string) => {
+    state.probes.push({ kind: "api", path: route });
+    throw new Error("page-read-probe");
+  },
+  // The same GET as `readPageApi`, with the revision taken from its response header.
+  readPageWebhookEdit: async (route: string) => {
     state.probes.push({ kind: "api", path: route });
     throw new Error("page-read-probe");
   },
@@ -49,7 +58,8 @@ vi.mock("./admin-api", async (original) => ({
   ...(await original<typeof import("./admin-api")>()),
   readAdminSession: async () => session,
 }));
-import { breadcrumbRoutes, renderBreadcrumbs } from "./breadcrumbs";
+import { ShellRole } from "@/components/operations/shell-role";
+import { breadcrumbMetadata, breadcrumbRoutes, renderBreadcrumbs } from "./breadcrumbs";
 
 beforeEach(() => {
   state.reads = [];
@@ -155,6 +165,48 @@ it.each(named)(
   },
 );
 
+// Next hands params to a page and to its crumbs still encoded.
+const encodedParams = Object.fromEntries(
+  Object.entries(params).map(([key, value]) => [
+    key,
+    key === "id" ? value : encodeURIComponent(`${value}/가 %2F`),
+  ]),
+);
+const nodeResources = named.filter(([pattern]) => pattern.startsWith("/nodes/[id]/"));
+it("knows every node page that shows one resource", () => {
+  expect(nodeResources).toHaveLength(11);
+});
+it.each(nodeResources)(
+  "keeps the encoded resource ID of %s as it is in the page read, the crumb read and the link",
+  async (pattern, route) => {
+    const fill = (path: string) =>
+      path.replace(/\[([^\]]+)\]/g, (_, key: string) => encodedParams[key]!);
+    const expected = fill("source" in route ? route.source : "");
+    const module = (await modules[`../app/(node)${pattern}/page.tsx`]!()) as {
+      default: (props: unknown) => Promise<unknown>;
+    };
+    const props = { params: Promise.resolve(encodedParams), searchParams: Promise.resolve({}) };
+    await module.default(props).catch(() => undefined);
+    expect(state.probes.map((probe) => probe.path)).toContain(expected);
+    state.reads = [];
+    state.value = {
+      ok: true,
+      data: {
+        server: { serverName: "node.test" },
+        upstream: { name: "backend" },
+        stream: { listen: 5432, protocol: "tcp" },
+        certificate: { alias: "운영 인증서" },
+        iso: "2026-11-11T09:00:00Z",
+        log: { action: "node:pair" },
+      },
+    };
+    const html = renderToStaticMarkup(await renderBreadcrumbs(pattern as keyof typeof breadcrumbRoutes, props));
+    expect(state.reads.map((read) => read.path)).toContain(expected);
+    if (/\/(?:edit|replace)$/.test(pattern))
+      expect(html).toContain(`href="${fill(pattern.replace(/\/(?:edit|replace)$/, ""))}"`);
+  },
+);
+
 it.each([
   [
     "/reverse-proxy/[id]",
@@ -194,6 +246,8 @@ it.each([
     { email: "member@example.test" },
     "member@example.test",
   ],
+  ["/admin/users/[id]", { displayName: " 김하늘 ", email: "sky@example.com" }, "김하늘"],
+  ["/admin/users/[id]", { id: "u1", displayName: null, email: null }, "(이름 없음)"],
   ["/account/tokens/[id]", { name: "자동화" }, "자동화"],
   ["/account/passkeys/[id]/edit", { passkey: { name: "노트북" } }, "노트북"],
 ] as const)(
@@ -289,6 +343,10 @@ it("failed reads leave only group/item crumbs and never redirect or expose an un
   expect(html).toContain("구성");
   expect(html).toContain("리버스 프록시");
   expect(html).not.toContain("수정");
+  const userCrumbs = renderToStaticMarkup(
+    await renderBreadcrumbs("/admin/users/[id]", { params: Promise.resolve(params) }),
+  );
+  expect(userCrumbs).not.toContain("(이름 없음)");
   state.failure = false;
   state.value = { name: { secret: "must-never-print" } };
   expect(
@@ -308,6 +366,15 @@ it("renders the separate password page breadcrumb without any data read", async 
   expect(html).toContain('aria-current="page"');
   expect(html).toContain("비밀번호 변경");
   expect(state.reads).toEqual([]);
+});
+
+it.each([
+  ["/nodes/new", "연결"],
+  ["/account/passkeys/new", "등록"],
+] as const)("ends the trail of %s with the verb of its title", async (pattern, action) => {
+  const html = renderToStaticMarkup(await renderBreadcrumbs(pattern));
+  expect(html).toContain(`aria-current="page" title="${action}">${action}</span>`);
+  expect(html).not.toContain("새로 만들기");
 });
 
 it("names the new backup key page 「새 키」 like its title, without an API read", async () => {
@@ -333,4 +400,54 @@ it.each([
     expect(html).toContain(`aria-current="page" title="${id}">${id}</span>`);
   }
   expect(state.reads).toEqual([]);
+});
+
+it.each([
+  ["/admin", "대시보드"],
+  ["/admin/users", "사용자"],
+  ["/admin/backups/keys/new", "백업"],
+] as const)("starts the %s breadcrumbs at the admin dashboard", async (path, label) => {
+  const html = renderToStaticMarkup(await renderBreadcrumbs(path));
+  expect(html).toContain('href="/admin">관리자 패널</a>');
+  expect(html).toContain(label);
+  expect(html).not.toContain('title="설정"');
+});
+
+it.each(["editor", "viewer"] as const)("writes the trail of a refused admin page as text for %s", async (role) => {
+  const inShell = async (pattern: keyof typeof breadcrumbRoutes, value: typeof role | "admin") => renderToStaticMarkup(
+    <ShellRole.Provider value={value}>{await renderBreadcrumbs(pattern, { params: Promise.resolve(params) })}</ShellRole.Provider>,
+  );
+  // The API refuses the name to this role as well.
+  state.failure = true;
+  for (const pattern of ["/admin/users", "/admin/users/new", "/admin/users/[id]/edit", "/admin/backups/keys/[id]/export"] as const) {
+    const html = await inShell(pattern, role);
+    expect(html).toContain('<span title="관리자 패널">관리자 패널</span>');
+    expect(html).not.toContain("<a");
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(await inShell(pattern, "admin")).toContain('href="/admin">관리자 패널</a>');
+  }
+  // A list of the gateway opens for every role, so its link stays above a refused form.
+  expect(await inShell("/reverse-proxy/new", role)).toContain('href="/reverse-proxy"');
+});
+
+it("uses the same authorized record and node reads as the breadcrumb slot", async () => {
+  const pattern = "/nodes/[id]/reverse-proxy/[sid]";
+  const props = { params: Promise.resolve({ id: "edge", sid: "server" }) };
+  state.value = { ok: true, data: { server: { serverName: "app.example.com extra.example.com" } } };
+  await renderBreadcrumbs(pattern, props);
+  const crumbReads = state.reads.splice(0);
+  await expect(breadcrumbMetadata(pattern, "리버스 프록시", props))
+    .resolves.toEqual({ title: "app.example.com · 서울 운영 노드" });
+  expect(state.reads).toEqual(crumbReads);
+});
+
+it("uses the general screen name when the node response does not grant record access", async () => {
+  const props = { params: Promise.resolve({ id: "edge", sid: "server" }) };
+  state.value = { ok: false, data: { server: { serverName: "private.example.com" } } };
+  await expect(breadcrumbMetadata("/nodes/[id]/reverse-proxy/[sid]", "리버스 프록시", props))
+    .resolves.toEqual({ title: "리버스 프록시 · 서울 운영 노드" });
+
+  state.failure = true;
+  await expect(breadcrumbMetadata("/nodes/[id]/reverse-proxy/[sid]", "리버스 프록시", props))
+    .resolves.toEqual({ title: "리버스 프록시" });
 });

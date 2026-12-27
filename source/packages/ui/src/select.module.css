@@ -62,12 +62,19 @@
 }
 
 /* Focus/open has a solid indicator; the Field message still carries the error. */
-.trigger[aria-expanded="true"]:not(:disabled),
-.trigger[aria-invalid="true"][aria-expanded="true"]:not(:disabled),
 .trigger[aria-invalid="true"]:focus:not(:disabled),
 .trigger[aria-invalid="true"]:focus-visible:not(:disabled) {
   border-color: var(--focus);
   box-shadow: 0 0 0 1px var(--focus);
+}
+
+/* Open: the second pixel lies inside the border, so the field and its list end on one line.
+   After the focus rules on purpose: an open invalid field has the same weight as a focused one. */
+.trigger[aria-expanded="true"]:not(:disabled),
+.trigger[aria-invalid="true"][aria-expanded="true"]:not(:disabled) {
+  border-color: var(--focus);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 
 .value {
@@ -89,16 +96,14 @@
   color: var(--text-2);
 }
 
+/* Left, top, width and the height of the used side are measured from the field (select.tsx). */
 .popover {
-  position: absolute;
-  top: calc(100% + var(--sp-1));
-  left: 0;
-  right: 0;
+  position: fixed;
   z-index: var(--z-pop);
+  width: max-content;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  min-width: min(var(--size-pop-min), 100%);
   max-height: var(--size-pop-max-h);
   padding: var(--pad-popover);
   background: var(--bg-raised);
@@ -109,6 +114,8 @@
 
 .search {
   box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
   margin-bottom: var(--sp-1);
   min-height: var(--size-ctl-sm);
   padding: 0 var(--sp-3);
@@ -131,6 +138,10 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
+}
+
+.list:focus {
+  outline: none;
 }
 
 .option {

@@ -1,6 +1,8 @@
-import type { ActionRef, ConfigDiff, Role, ServerListView } from "@repo/contracts";
+import type { ActionRef, ConfigDiff, NodeStatus, Role, ServerListView } from "@repo/contracts";
 import { readView } from "./api-client";
-import { readConfigDiff } from "./config-diff";
+import type { NodeFailure } from "./node-result";
+import { readLocalCertificateNames, readNodeCertificateNames } from "@/components/reverse-proxy/certificate-read";
+import { diffNames, readConfigDiff } from "./config-diff";
 import { can } from "./permissions";
 
 export type OperationsShellData = {
@@ -11,16 +13,30 @@ export type OperationsShellData = {
   pendingCount: number;
   pendingHasBaseline: boolean;
   pendingDiff: ConfigDiff;
+  pendingNames?: Record<string, string>;
   canApply: boolean;
   applyAction: ActionRef;
-} | { available: false };
+} | {
+  available: false;
+  /** The node answered this read and refused it. Absent when it gave no answer or the reason has no word. */
+  refused?: NodeStatus;
+};
 
-type RemoteList = { ok: false } | {
+/** The words of the node list for a refusal, as `NodeResult::status` in nodes/client.rs stores them. */
+const REFUSED: Partial<Record<NodeFailure["kind"], NodeStatus>> = {
+  unauthorized: "unauthorized",
+  version_mismatch: "version_mismatch",
+  too_old: "version_mismatch",
+  node_error: "error",
+};
+
+type RemoteList = { ok: false; nodeError?: { failure: NodeFailure } } | {
   ok: true;
   effectiveRole: Role;
   node?: { lastVersion?: string | null };
   data: {
     servers: { servers: { enabled: boolean }[] };
+    upstreams?: { upstreams?: { id: string; name: string }[] };
     pending: { count: number; hasBaseline?: boolean; diff: ConfigDiff };
   };
 };
@@ -33,15 +49,19 @@ export async function readOperationsShellData(nodeId?: string): Promise<Operatio
     const basePath = nodeId ? `/nodes/${nodeId}/reverse-proxy` : "/reverse-proxy";
     if (nodeId) {
       const view = await readView<RemoteList>(basePath);
-      if (!view.ok) return { available: false };
-      const data = snapshot(view.data.servers.servers, view.data.pending,
+      if (!view.ok) {
+        const refused = view.nodeError && REFUSED[view.nodeError.failure.kind];
+        return refused ? { available: false, refused } : { available: false };
+      }
+      const data = await snapshot(view.data.servers.servers, view.data.pending,
         can(view.effectiveRole, "nginx:reload"),
-        { id: "node.applyNodeConfig", args: [nodeId, basePath] });
+        { id: "node.applyNodeConfig", args: [nodeId, basePath] },
+        view.data.upstreams?.upstreams, () => readNodeCertificateNames(nodeId));
       return data.available ? { ...data, nodeVersion: view.node?.lastVersion ?? null } : data;
     }
     const view = await readView<ServerListView>(basePath);
-    return snapshot(view.servers, view.pending, view.canApply,
-      { id: "apply.applyConfig", args: [] });
+    return await snapshot(view.servers, view.pending, view.canApply,
+      { id: "apply.applyConfig", args: [] }, view.upstreams, readLocalCertificateNames);
   } catch {
     // The authenticated layout's existing session guard owns redirects. Failure
     // of this secondary read must not hide the page or imply zero/healthy state.
@@ -49,17 +69,25 @@ export async function readOperationsShellData(nodeId?: string): Promise<Operatio
   }
 }
 
-function snapshot(servers: { enabled: boolean }[], pending: { count: number; hasBaseline?: boolean; diff: ConfigDiff },
-  canApply: boolean, applyAction: ActionRef): OperationsShellData {
+async function snapshot(
+  servers: { enabled: boolean }[],
+  pending: { count: number; hasBaseline?: boolean; diff: ConfigDiff },
+  canApply: boolean,
+  applyAction: ActionRef,
+  upstreams: Parameters<typeof diffNames>[1],
+  readCertificates: Parameters<typeof diffNames>[2],
+): Promise<OperationsShellData> {
   if (!Array.isArray(servers) || servers.some(server => typeof server.enabled !== "boolean") ||
       !Number.isSafeInteger(pending.count) || pending.count < 0) return { available: false };
+  const pendingDiff = readConfigDiff(pending.diff);
   return {
     available: true,
     serverTotal: servers.length,
     serverActive: servers.filter(server => server.enabled).length,
     pendingCount: pending.count,
     pendingHasBaseline: pending.hasBaseline === true,
-    pendingDiff: readConfigDiff(pending.diff),
+    pendingDiff,
+    pendingNames: await diffNames(pendingDiff, upstreams, readCertificates),
     canApply,
     applyAction,
   };

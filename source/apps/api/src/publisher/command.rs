@@ -1,6 +1,6 @@
 //! Bounded root-only nginx execution; caller retains the mutation locks until completion.
 use anyhow::{Result, bail};
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{path::PathBuf, process::Stdio, time::{Duration, Instant}};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CommandResult { Accepted(String), Rejected(String), TimedOut }
@@ -26,13 +26,23 @@ pub(super) async fn validate_includes(
 pub(super) async fn validate_includes_in(
     store:super::store::PublisherStore,bin:PathBuf,main:Option<PathBuf>,timeout:Duration,prefixes:&[(&std::path::Path,&std::path::Path)],
 ) -> std::result::Result<String,crate::upgrade::StepError> {
-    match validate_candidate(store,bin,main,timeout).await? {
+    validate_includes_until(store,bin,main,Instant::now()+timeout,prefixes).await
+}
+pub(super) async fn validate_includes_until(
+    store:super::store::PublisherStore,bin:PathBuf,main:Option<PathBuf>,deadline:Instant,prefixes:&[(&std::path::Path,&std::path::Path)],
+) -> std::result::Result<String,crate::upgrade::StepError> {
+    match validate_candidate_until(store,bin,main,deadline).await? {
         CommandResult::Rejected(stderr)=>Err(test_failed_in(&stderr,prefixes)),
         result=>strict(result),
     }
 }
 pub(super) async fn validate_candidate(
     store:super::store::PublisherStore,bin:PathBuf,main:Option<PathBuf>,timeout:Duration,
+) -> std::result::Result<CommandResult,crate::upgrade::StepError> {
+    validate_candidate_until(store,bin,main,Instant::now()+timeout).await
+}
+async fn validate_candidate_until(
+    store:super::store::PublisherStore,bin:PathBuf,main:Option<PathBuf>,deadline:Instant,
 ) -> std::result::Result<CommandResult,crate::upgrade::StepError> {
     tokio::task::spawn_blocking(move || {
         use std::io::Read;
@@ -41,32 +51,38 @@ pub(super) async fn validate_candidate(
             args.insert(0,std::ffi::OsString::from("-t"));
             args.extend([std::ffi::OsString::from("-c"),main.into_os_string()]);
         }
-        root_capture(store,bin,args,timeout,None,|stdout| {
+        root_capture(store,bin,args,deadline,None,|stdout| {
             super::trusted_includes::validate_dump(std::io::BufReader::new(stdout.take((super::trusted_includes::MAX_NGINX_T_OUTPUT as u64)+1)))
         })
     }).await.map_err(|_|root_error("nginx validation worker failed"))?
 }
 
 pub(super) async fn execute(store:super::store::PublisherStore,bin:PathBuf,args:Vec<std::ffi::OsString>,timeout:Duration)->std::result::Result<String,crate::upgrade::StepError> {
-    execute_checked(store, bin, args, timeout, None).await
+    execute_until(store, bin, args, Instant::now() + timeout).await
+}
+
+pub(super) async fn execute_until(
+    store: super::store::PublisherStore, bin: PathBuf, args: Vec<std::ffi::OsString>, deadline: Instant,
+) -> std::result::Result<String, crate::upgrade::StepError> {
+    execute_checked(store, bin, args, deadline, None).await
 }
 
 pub(super) async fn reload(
-    store: super::store::PublisherStore, bin: PathBuf, timeout: Duration,
+    store: super::store::PublisherStore, bin: PathBuf, deadline: Instant,
     guard: super::confirmation::ReloadGuard,
 ) -> Result<()> {
-    execute_checked(store, bin, vec!["-s".into(), "reload".into()], timeout, Some(guard)).await?;
+    execute_checked(store, bin, vec!["-s".into(), "reload".into()], deadline, Some(guard)).await?;
     Ok(())
 }
 
 async fn execute_checked(
-    store: super::store::PublisherStore, bin: PathBuf, args: Vec<std::ffi::OsString>, timeout: Duration,
+    store: super::store::PublisherStore, bin: PathBuf, args: Vec<std::ffi::OsString>, deadline: Instant,
     guard: Option<super::confirmation::ReloadGuard>,
 ) -> std::result::Result<String, crate::upgrade::StepError> {
     tokio::task::spawn_blocking(move || {
         use std::io::Read;
         let stdout=std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));let captured=stdout.clone();
-        let result=root_capture(store,bin,args,timeout,guard,move |pipe| {
+        let result=root_capture(store,bin,args,deadline,guard,move |pipe| {
             let mut bytes=Vec::new();pipe.take(65537).read_to_end(&mut bytes).map_err(|error|root_error(&error.to_string()))?;
             if bytes.len()>65536 {return Err(root_error("nginx stdout exceeds 64 KiB"));}
             *captured.lock().map_err(|_|root_error("nginx output worker failed"))?=bytes;Ok(true)
@@ -126,12 +142,12 @@ impl Drop for RootChild {
 }
 
 fn root_capture(
-    store:super::store::PublisherStore,bin:PathBuf,args:Vec<std::ffi::OsString>,timeout:Duration,
+    store:super::store::PublisherStore,bin:PathBuf,args:Vec<std::ffi::OsString>,deadline:Instant,
     guard: Option<super::confirmation::ReloadGuard>,
     validate:impl FnOnce(std::process::ChildStdout)->std::result::Result<bool,crate::upgrade::StepError>+Send+'static,
 ) -> std::result::Result<CommandResult,crate::upgrade::StepError> {
-    use std::{io::Read,os::unix::process::CommandExt,sync::mpsc,time::Instant};
-    let deadline=Instant::now()+timeout;
+    use std::{io::Read,os::unix::process::CommandExt,sync::mpsc};
+    if Instant::now() >= deadline { return Ok(CommandResult::TimedOut); }
     super::poison::check(&store).map_err(|error|root_error(&error.to_string()))?;
     // Refuse unsupported /proc before starting a child whose identity we cannot preserve.
     super::poison::start_ticks(std::process::id()).map_err(|error|root_error(&error.to_string()))?
@@ -206,6 +222,7 @@ fn root_capture(
                 }
                 owned.child.as_mut().unwrap().wait().map_err(|error|root_error(&error.to_string()))?;
                 owned.child.take();
+                if Instant::now() >= deadline { return Ok(CommandResult::TimedOut); }
                 if !success {return Ok(CommandResult::Rejected(text));}
                 if !admitted {return Err(super::trusted_includes::validate_stream(&b""[..]).unwrap_err());}
                 return Ok(CommandResult::Accepted(text));
@@ -217,7 +234,7 @@ fn root_capture(
 #[cfg(all(test,target_os="linux"))]
 mod root_stream_tests {
     use super::*;
-    use std::{io,os::unix::fs::PermissionsExt,path::Path,sync::{Arc,atomic::{AtomicU64,Ordering}},time::Instant};
+    use std::{io,os::unix::fs::PermissionsExt,path::Path,sync::{Arc,atomic::{AtomicU64,Ordering}}};
 
     fn fixture(body:&str) -> (tempfile::TempDir,super::super::store::PublisherStore,PathBuf) {
         let temp=tempfile::tempdir().unwrap();
@@ -240,7 +257,7 @@ mod root_stream_tests {
     fn child_environment_tz_probe() {
         let Ok(expected)=std::env::var("NWUI_EXPECT_TZ") else {return;};
         let (_temp,store,bin)=fixture("/usr/bin/env >&2");
-        let result=root_capture(store,bin,vec![],Duration::from_secs(2),None,drain).unwrap();
+        let result=root_capture(store,bin,vec![],Instant::now()+Duration::from_secs(2),None,drain).unwrap();
         let CommandResult::Accepted(env)=result else {panic!("{result:?}")};
         let mut lines:Vec<_>=env.lines().collect(); lines.sort();
         // /bin/sh may add PWD; the captured executable must see no injected secret.
@@ -285,7 +302,7 @@ if read value; then exit 10; fi
 printf '\377body\n'
 printf 'diagnostic\n' >&2"#);
         let count=Arc::new(AtomicU64::new(0));let observed=count.clone();
-        let output=root_capture(store,bin,vec!["-T".into(),"-c".into(),temp.path().join("wrapper with spaces").into_os_string()],Duration::from_secs(2),None,move |mut stdout| {
+        let output=root_capture(store,bin,vec!["-T".into(),"-c".into(),temp.path().join("wrapper with spaces").into_os_string()],Instant::now()+Duration::from_secs(2),None,move |mut stdout| {
             let bytes=io::copy(&mut stdout,&mut io::sink()).map_err(|error|root_error(&error.to_string()))?;
             observed.store(bytes,Ordering::Relaxed);Ok(true)
         }).unwrap();
@@ -294,12 +311,21 @@ printf 'diagnostic\n' >&2"#);
     }
 
     #[test]
+    fn expired_root_command_does_not_spawn() {
+        let (temp, store, bin) = fixture(r#"touch "$1""#);
+        let marker = temp.path().join("started");
+        let result = root_capture(store, bin, vec![marker.clone().into_os_string()], Instant::now(), None, drain).unwrap();
+        assert_eq!(result, CommandResult::TimedOut);
+        assert!(!marker.exists());
+    }
+
+    #[test]
     fn root_timeout_kills_the_group_and_reaps_its_owned_leader() {
         let (temp,store,bin)=fixture(r#"echo $$ > "$1"
 sleep 60 &
 wait"#);
         let pid=temp.path().join("pid");let started=Instant::now();
-        let result=root_capture(store,bin,vec![pid.clone().into_os_string()],Duration::from_millis(500),None,drain).unwrap();
+        let result=root_capture(store,bin,vec![pid.clone().into_os_string()],Instant::now()+Duration::from_millis(500),None,drain).unwrap();
         assert_eq!(result,CommandResult::TimedOut);
         assert!(started.elapsed()<Duration::from_secs(5));
         assert_reaped(&pid);
@@ -311,7 +337,7 @@ wait"#);
 head -c 65537 /dev/zero >&2
 sleep 60"#);
         let pid=temp.path().join("pid");let started=Instant::now();
-        let error=root_capture(store,bin,vec![pid.clone().into_os_string()],Duration::from_secs(2),None,drain).unwrap_err();
+        let error=root_capture(store,bin,vec![pid.clone().into_os_string()],Instant::now()+Duration::from_secs(2),None,drain).unwrap_err();
         assert!(error.detail.unwrap().contains("64 KiB"));
         assert!(started.elapsed()<Duration::from_secs(5));
         assert_reaped(&pid);
@@ -323,7 +349,7 @@ sleep 60"#);
 printf '# refused\n'
 sleep 60"#);
         let pid=temp.path().join("pid");
-        let error=root_capture(store,bin,vec![pid.clone().into_os_string()],Duration::from_secs(2),None,|mut stdout| {
+        let error=root_capture(store,bin,vec![pid.clone().into_os_string()],Instant::now()+Duration::from_secs(2),None,|mut stdout| {
             use std::io::Read;
             let mut byte=[0];stdout.read_exact(&mut byte).map_err(|error|root_error(&error.to_string()))?;
             Err(crate::upgrade::StepError {code:"trusted_input_unsafe",message:"fixture",detail:Some("/fixture/include".into())})

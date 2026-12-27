@@ -7,6 +7,7 @@ pub(crate) use record::is_prepare_record;
 pub(crate) use record::fixture_prepare_records;
 pub mod access_probe;
 mod handles;
+pub(crate) use handles::sampling_directory;
 pub mod pre_exec;
 pub mod selection;
 mod privilege;
@@ -398,7 +399,7 @@ pub async fn activate(sel: &StorageSelection, p: &Prepared, j: &mut Journal) -> 
     let copy = io_error(handles::read_runtime_key(Path::new(RUNTIME_KEY)), "key_handle_failed")?;
     if canonical != copy { return Err(error("key_handle_failed", "런타임 키 복사본이 정식 키와 다릅니다.")); }
     let store = publisher::PublisherStore::open(&config)?;
-    publisher::boot::publish_live(&config, &store, &payload.id).await?;
+    publisher::boot::publish_live(&config, &store, payload).await?;
     io_error(receipt.write(), "key_handle_failed")?;
     j.record(Step::S4Activate, StepState::Done, None)
 }

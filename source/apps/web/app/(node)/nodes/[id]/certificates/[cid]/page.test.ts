@@ -74,9 +74,9 @@ function certificateResponse(extra: Record<string, unknown> = {}) {
 /** 노드의 서버 목록 — **둘만 이 인증서를 쓴다.** */
 const NODE_SERVERS = {
   servers: [
-    { id: "srv-1", serverName: "a.example.com", listen: 80, certificateId: CERT_ID },
-    { id: "srv-2", serverName: "z.example.com", listen: 8080, certificateId: "other" },
-    { id: "srv-3", serverName: "b.example.com", listen: 80, certificateId: CERT_ID },
+    { id: "srv-1", serverName: "a.example.com", listen: 80, certificateId: CERT_ID, config: { tlsPort: 8443 } },
+    { id: "srv-2", serverName: "z.example.com", listen: 8080, certificateId: "other", config: { tlsPort: 9443 } },
+    { id: "srv-3", serverName: "b.example.com", listen: 80, certificateId: CERT_ID, config: {} },
   ],
 };
 
@@ -124,12 +124,13 @@ describe("노드 인증서 상세 — 무엇을 어디서 읽는가", () => {
 
   it("경로의 인증서 id 를 이스케이프한다 — 주소창 값이 노드 API 경로를 벗어나지 못한다", async () => {
     await NodeCertificateDetailPage({
-      params: Promise.resolve({ id: NODE_ID, cid: "../../apply" }),
+      params: Promise.resolve({ id: NODE_ID, cid: "..%2F..%2Fapply" }),
       searchParams: search(),
     });
     const args = loadNodePageAllMock.mock.calls[0]![0] as Args;
 
     expect(args.paths.certificate).toBe("/api/v1/certificates/..%2F..%2Fapply");
+    expect(args.retryHref).toBe(`${BASE}/..%2F..%2Fapply`);
   });
 
   it("경로마다 서로 다른 이름을 준다", async () => {
@@ -149,12 +150,12 @@ describe("노드 인증서 상세 — 무엇을 어디서 읽는가", () => {
 });
 
 describe("노드 인증서 상세 — 응답 → 뷰모델", () => {
-  it("연결된 서버만 남기고 순서를 그대로 둔다", async () => {
+  it("연결된 서버만 남기고 순서를 그대로 두며, HTTP 포트가 아니라 HTTPS 포트를 싣는다", async () => {
     const vm = viewModel(await captureArgs());
 
     expect(vm.linkedServers).toEqual([
-      { id: "srv-1", serverName: "a.example.com", listen: 80 },
-      { id: "srv-3", serverName: "b.example.com", listen: 80 },
+      { id: "srv-1", serverName: "a.example.com", tlsPort: 8443 },
+      { id: "srv-3", serverName: "b.example.com", tlsPort: 443 },
     ]);
   });
 
@@ -244,12 +245,12 @@ describe("노드 인증서 상세 — 응답 → 뷰모델", () => {
     // 연결된 서버 표의 두 셀.
     expect(() =>
       args.toViewModel(
-        raw(certificateResponse(), { servers: [{ id: "srv-1", serverName: { v: 1 }, listen: 80, certificateId: CERT_ID }] }),
+        raw(certificateResponse(), { servers: [{ id: "srv-1", serverName: { v: 1 }, certificateId: CERT_ID, config: { tlsPort: 443 } }] }),
       ),
     ).toThrow();
     expect(() =>
       args.toViewModel(
-        raw(certificateResponse(), { servers: [{ id: "srv-1", serverName: "a.example.com", listen: "80", certificateId: CERT_ID }] }),
+        raw(certificateResponse(), { servers: [{ id: "srv-1", serverName: "a.example.com", certificateId: CERT_ID, config: { tlsPort: "443" } }] }),
       ),
     ).toThrow();
   });
@@ -389,7 +390,7 @@ describe("노드 인증서 상세 — 링크와 쓰기 슬롯", () => {
     });
 
     const rendered = await NodeCertificateDetailPage({
-      params: Promise.resolve({ id: NODE_ID, cid: "../../apply" }),
+      params: Promise.resolve({ id: NODE_ID, cid: "..%2F..%2Fapply" }),
       searchParams: search(),
     });
     if (!isValidElement<CertificateDetailProps>(rendered)) throw new Error("엘리먼트가 아닙니다");

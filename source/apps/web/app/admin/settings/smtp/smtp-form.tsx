@@ -1,9 +1,10 @@
 "use client";
+import { formErrorSummary, useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { Card, FormStack, CardFoot } from "@repo/ui";
 import adminStyles from "@/app/admin/admin-pages.module.css";
 import resourceStyles from "@/components/resource-layout.module.css";
-import { FormErrors } from "@/components/form-errors";
-import { useActionState, useState } from "react";
+import { FormErrors, formError } from "@/components/form-errors";
+import { useId, useActionState, useState } from "react";
 import {
   Banner,
   Switch,
@@ -41,14 +42,15 @@ export interface SmtpFormProps {
  * 요청 하나의 결과 배너. 저장과 테스트가 각자의 배너를 갖는다 — 하나로 합치면
  * 직전 "테스트 성공"이 뒤이은 "저장 실패"를 가려 아무 일도 안 일어난 것처럼 보인다.
  */
-function Result({ state, label }: { state: SmtpState; label: string }) {
-  if (state.error) {
+function Result({ state, label, errorId }: { state: SmtpState; label: string; errorId: string }) {
+  if (formError(state)) {
     return (
       <Banner
+        id={errorId}
         tone={"error"}
         title={
           <>
-            {label} 실패 — {state.error}
+            {label} 실패: {state.error}
           </>
         }
         role="alert"
@@ -94,6 +96,13 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
   );
   const [password, setPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
+  // The page is read again after 「저장」 and this form stays: once nothing is stored, the choice is done. Left on,
+  // it would lock the field without its checkbox, and remove the next password that is stored. What was typed before
+  // the choice was not stored either: left in the field, the next 「저장」 would store it.
+  if (clearPassword && !hasStoredPassword) {
+    setClearPassword(false);
+    setPassword("");
+  }
   // 텍스트 필드도 전부 제어형이다: React 19는 form action이 끝나면 폼의 비제어
   // 필드를 리셋하므로, 검증에 걸려 되돌아왔을 때 입력이 통째로 사라진다.
   const [host, setHost] = useState(defaults.host);
@@ -105,7 +114,18 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
 
   // 저장과 테스트는 각자의 결과를 낸다. 하나로 합치면 "테스트 성공" 배너가
   // 그 뒤의 저장 실패를 가려버린다(실제로 겪은 문제).
-  const fieldErrors = saveState.fieldErrors ?? testState.fieldErrors;
+  const [testing, setTesting] = useState(false);
+  const saveErrorId = useId();
+  const testErrorId = useId();
+  const fieldErrors = (testing ? testState : saveState).fieldErrors;
+  const focusSaveError = useFormErrorFocus(saveState, {
+    target: (form) => (saveState.fieldErrors ? formErrorSummary(form) : undefined) ??
+      form.ownerDocument.getElementById(saveErrorId),
+  });
+  const focusTestError = useFormErrorFocus(testState, {
+    target: (form) => (testState.fieldErrors ? formErrorSummary(form) : undefined) ??
+      form.ownerDocument.getElementById(testErrorId),
+  });
   const pending = savePending || testPending;
 
   // 비었고 지우기도 아니면 "유지" 표식을 보낸다. 저장된 게 없으면 빈 문자열이 곧 "없음".
@@ -114,10 +134,18 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
     : password || (hasStoredPassword ? KEEP_PASSWORD : "");
 
   return (
-    <form className={resourceStyles.form}>
+    <form className={resourceStyles.form} noValidate onSubmit={(event) => {
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      const testSubmitted = submitter?.hasAttribute("data-test-action") === true;
+      setTesting(testSubmitted);
+      if (testSubmitted) focusTestError(event);
+      else focusSaveError(event);
+    }}>
       <FormErrors
         errors={fieldErrors}
         targets={{
+          host: "smtp-host",
+          port: "smtp-port",
           password: "smtp-password",
           fromEmail: "smtp-from-email",
           testTo: "smtp-test-to",
@@ -139,7 +167,7 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
               </Button>
               <Button
                 type="submit"
-                formAction={testAction}
+                formAction={testAction} data-test-action
                 disabled={pending}
                 variant="secondary"
                 pending={testPending}
@@ -155,7 +183,7 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
             <Switch
               checked={enabled}
               onCheckedChange={setEnabled}
-              label="메일 발송"
+              label="메일 발송 사용"
               visibleLabel="사용"
             />
           }
@@ -211,6 +239,8 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
               <Field
                 label="비밀번호"
                 htmlFor="smtp-password"
+                hint={hasStoredPassword ? "저장된 비밀번호가 있습니다. 바꿀 때만 입력하세요." : undefined}
+                error={fieldErrors?.password}
               >
                 {(control) => (
                   <>
@@ -221,9 +251,6 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
                       onChange={(e) => setPassword(e.target.value)}
                       disabled={clearPassword}
                       autoComplete="new-password"
-                      placeholder={
-                        hasStoredPassword ? "저장됨 — 바꿀 때만 입력" : "미설정"
-                      }
                     />
                     {hasStoredPassword ? (
                       <Checkbox
@@ -296,8 +323,8 @@ export function SmtpForm({ defaults, hasStoredPassword }: SmtpFormProps) {
               </Field>
             </div>
 
-            <Result state={saveState} label="저장" />
-            <Result state={testState} label="연결 확인" />
+            <Result errorId={saveErrorId} state={saveState} label="저장" />
+            <Result errorId={testErrorId} state={testState} label="연결 확인" />
           </div>
         </Card>
       </FormStack>

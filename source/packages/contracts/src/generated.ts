@@ -912,6 +912,8 @@ export interface paths {
          * admin.pending.approve
          * @description Approve a pending account and assign its initial role.
          *
+         *     result.outcome is approved, or unchanged when the ID is unknown or the account was already approved or rejected.
+         *
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
          *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
@@ -937,6 +939,8 @@ export interface paths {
         /**
          * admin.pending.reject
          * @description Reject a pending account.
+         *
+         *     result.outcome is rejected, or unchanged when the ID is unknown or the account was already approved or rejected.
          *
          *     Omit _apiArgs or send the JSON text [] to supply no arguments.
          *
@@ -1326,7 +1330,7 @@ export interface paths {
          *
          *     No form fields are required apart from any arguments specified above.
          *
-         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.notStarted means that this apply changed no nginx file. It is timeout when the preparation ran out of time and the same request can be sent again, or refused when the settings could not be applied.
          */
         post: operations["form_apply_applyConfig"];
         delete?: never;
@@ -1570,7 +1574,7 @@ export interface paths {
          *
          *     No form fields are required apart from any arguments specified above.
          *
-         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.notStarted means that this rollback changed no nginx file. It is timeout when the preparation ran out of time and the same request can be sent again, or refused when the settings could not be applied.
          *
          *     Requires both config:write and nginx:reload for a user token.
          */
@@ -1638,7 +1642,7 @@ export interface paths {
          *
          *     No form fields are required apart from any arguments specified above.
          *
-         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.nodeError.outcome with the value not_started, with the code config_busy for a user token, means that the preparation on the node ran out of time. That apply changed no nginx file and the same request can be sent again.
          *
          *     An optional nodeVersionFamily field accepts 1.19 or 2.0. API callers can omit it. Omit basePath to return to the node reverse-proxy list.
          */
@@ -2004,7 +2008,7 @@ export interface paths {
          *
          *     No form fields are required apart from any arguments specified above.
          *
-         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions.
+         *     HTTP 200 can carry a form failure. See the API overview for error envelopes and user-token permissions. If result.ok is false, result.outcome with the value not_started, with the code config_busy for a user token, means that the preparation on the node ran out of time. That rollback changed no nginx file and the same request can be sent again. The value not_sent means that the gateway asked the node first and never sent the rollback. The value unconfirmed, with the code apply_unconfirmed for a user token, means that the node could not confirm the end of the rollback, so check its history first.
          *
          *     Requires both config:write and nginx:reload on the gateway and node.
          *
@@ -4056,6 +4060,7 @@ export interface components {
         AdminUserView: {
             id: string;
             email: string | null;
+            displayName: string | null;
             role: components["schemas"]["Role"];
             enabled: boolean;
             approved: boolean;
@@ -4127,7 +4132,7 @@ export interface components {
         };
         SecretHealth: {
             /** @enum {string} */
-            kind: "oauth" | "certificate" | "acme" | "smtp" | "webhook" | "totp";
+            kind: "oauth" | "certificate" | "acme" | "smtp" | "webhook" | "totp" | "node" | "cloudflare" | "backup-key";
             label: string;
             /** @enum {string} */
             state: "sealed-ok" | "sealed-broken" | "plaintext" | "absent";
@@ -4823,12 +4828,20 @@ export interface components {
             canApply: boolean;
             runtimeDns?: components["schemas"]["RuntimeDnsStatus"];
         };
+        BrowserPortHolder: {
+            /** @enum {string} */
+            kind: "admin" | "database" | "dns" | "nginx" | "server" | "stream";
+            name?: string;
+        };
         BrowserReservedPorts: {
             process: number[];
             http: number[];
             streamTcp: number[];
             owners: {
-                [key: string]: string;
+                [key: string]: components["schemas"]["BrowserPortHolder"];
+            };
+            streamOwners?: {
+                [key: string]: components["schemas"]["BrowserPortHolder"];
             };
             processUdp?: number[];
         };
@@ -4838,6 +4851,14 @@ export interface components {
             alias: string | null;
             staging: boolean;
             status: string;
+            /** @enum {string} */
+            source: "acme" | "manual";
+            /** Format: date-time */
+            issuedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            held: components["schemas"]["CertificateHeldMark"];
+            applyRetry: components["schemas"]["CertificateApplyRetry"];
             tlsReady: boolean;
         };
         ServerOptionsView: {
@@ -5067,6 +5088,10 @@ export interface components {
             all: string;
             extra: number;
         };
+        /** @description What is held since a backup was restored: a first issue, a renewal, or only the cleanup of an issued certificate. Null when nothing is held. */
+        CertificateHeldMark: ("first" | "renew" | "cleanup") | null;
+        /** @description The job of an issued certificate that nginx has not taken after at least one try, or null. 'replace' is an uploaded certificate whose file a person replaced */
+        CertificateApplyRetry: ("initial" | "renew" | "replace") | null;
         CertificateListItemView: {
             id: string;
             domains: components["schemas"]["CertificateDomainView"];
@@ -5077,8 +5102,12 @@ export interface components {
             source: "acme" | "manual";
             staging: boolean;
             /** Format: date-time */
+            issuedAt: string | null;
+            /** Format: date-time */
             expiresAt: string | null;
             linkedCount: number;
+            held: components["schemas"]["CertificateHeldMark"];
+            applyRetry: components["schemas"]["CertificateApplyRetry"];
         };
         CertificateListView: {
             data: {
@@ -5095,8 +5124,28 @@ export interface components {
             id: string;
             serverName: string;
             listen: number;
+            /** @description HTTPS port of the server. 443 when the server stores none. */
+            tlsPort: number;
+        };
+        CertificateRestoreHoldView: {
+            kind: string;
+            /** @description Held job mode, or null for a certificate-level manual DNS order */
+            mode: ("initial" | "renew") | null;
+            step: string;
         };
         CertificateDetailDataView: {
+            renewalPhase?: string | null;
+            /** @description Whether the unfinished job is a first issue or a renewal, or null without a job. An uploaded certificate has 'replace' while nginx has not taken its new file after at least one try, and null otherwise */
+            jobMode?: ("initial" | "renew" | "replace") | null;
+            stopTarget?: string | null;
+            /** @description What the last error tells when the certificate itself was issued: nginx has not taken it and the apply is retried, nginx has not taken it and the retry was stopped, the cleanup is retried, or TXT records stayed at Cloudflare. Null after a real failure */
+            afterIssue?: ("apply" | "not-applied" | "cleanup" | "txt-left") | null;
+            /** @description Whether the certificate nginx has not taken came from a first issue, a renewal or a replaced file. Null for every other value of afterIssue, and when the job is no longer known */
+            afterIssueMode?: ("initial" | "renew" | "replace") | null;
+            /** @description Whether the cleanup of a failed first issue has failed at least once to remove its TXT record at Cloudflare and is still being tried */
+            txtCleanupFailing?: boolean;
+            /** @description Work held since a backup was restored, waiting for an administrator. Empty when nothing is held. */
+            restoreHolds: components["schemas"]["CertificateRestoreHoldView"][];
             id: string;
             alias: string | null;
             /** @enum {string} */
@@ -5208,6 +5257,11 @@ export interface components {
             listHref: string;
             subject?: string;
             nodeErrorTitle?: string;
+            /**
+             * @description Set when the gateway knows more about the end of the command. not_sent: the gateway asked the node first and never sent the command. not_started: the preparation of an apply on the node ran out of time. In both cases the command changed nothing on the node. unconfirmed: the node took the command and could not confirm its end, so it may have changed the node.
+             * @enum {string}
+             */
+            outcome?: "not_sent" | "not_started" | "unconfirmed";
         };
         RemoteNodeViewSuccess: {
             /** @constant */
@@ -11401,6 +11455,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     form_reverse_proxy_deleteServer: {
@@ -11645,6 +11700,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     form_session_signOut: {
@@ -11817,6 +11873,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     form_stream_deleteStream: {
@@ -12005,6 +12062,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     form_upstreams_createUpstream: {
@@ -12069,6 +12127,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     form_upstreams_deleteUpstream: {
@@ -12197,6 +12256,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     readNodeInfo: {
@@ -13393,7 +13453,7 @@ export interface operations {
                     "application/json": components["schemas"]["NodeApiError"];
                 };
             };
-            /** @description Database unavailable or configuration mutation is busy */
+            /** @description Database unavailable or configuration mutation is busy. With config_busy nothing was applied, because another operation was still running or the preparation ran out of time. The same request can be sent again. */
             503: {
                 headers: {
                     "Cache-Control"?: "no-store";
@@ -13978,7 +14038,7 @@ export interface operations {
                     "application/json": components["schemas"]["NodeApiError"];
                 };
             };
-            /** @description Database unavailable or configuration mutation is busy */
+            /** @description Database unavailable or configuration mutation is busy. With config_busy nothing was applied, because another operation was still running or the preparation ran out of time. The same request can be sent again. */
             503: {
                 headers: {
                     "Cache-Control"?: "no-store";
@@ -20151,7 +20211,10 @@ export interface operations {
     cancelBrowserCertificate: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Opaque local detail identity for a cancellable job or waiting DNS order. */
+                "X-Certificate-Stop-Target"?: string;
+            };
             path: {
                 id: string;
             };
@@ -20209,7 +20272,10 @@ export interface operations {
     cancelBrowserCertificateAlias: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Opaque local detail identity for a cancellable job or waiting DNS order. */
+                "X-Certificate-Stop-Target"?: string;
+            };
             path: {
                 id: string;
             };
@@ -21114,6 +21180,7 @@ export interface operations {
             429: components["responses"]["ApiError"];
             502: components["responses"]["ApiError"];
             503: components["responses"]["ApiError"];
+            507: components["responses"]["ApiError"];
         };
     };
     patchNodeServerFields: {

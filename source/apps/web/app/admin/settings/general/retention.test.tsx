@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RetentionCollectionView, RetentionSettingsView } from "@repo/contracts";
 import { AuditList } from "@/components/audit/audit-list";
 import { HistoryList } from "@/components/history/history-list";
+import { NO_ANSWER_RELOAD, TIMEOUT_RELOAD, TRANSPORT_ERROR } from "@/lib/api-transport";
 import { RetentionForm, needsRetentionConfirmation } from "./retention-form";
 
 const hooks = vi.hoisted(() => ({ state: [] as unknown[], cursor: 0, active: false }));
@@ -21,6 +22,12 @@ vi.mock("react", async (original) => {
     },
   };
 });
+
+// `renderForm` calls the form outside React, where the refs of this hook have no home; no test here is about the focus.
+vi.mock("@/lib/use-form-error-focus", async (original) => ({
+  ...await original<typeof import("@/lib/use-form-error-focus")>(),
+  useFormErrorFocus: () => () => undefined,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
@@ -67,10 +74,10 @@ describe("record retention settings", () => {
     expect(html).toContain(label);
     expect(html).toContain(next);
     expect(html).toContain("20,000건");
-    expect(html).toContain("한 번도 없음");
-    expect(html).toContain("90–3650일</");
-    expect(html).toContain("30–3650일</");
-    expect(html).toContain('placeholder="비우면 무제한"');
+    expect(html).toMatch(/<dt>마지막 정리<\/dt><dd[^>]*>—<\/dd>/);
+    expect(html).toContain("90–3650일, 비우면 무제한</");
+    expect(html).toContain("30–3650일, 비우면 무제한</");
+    expect(html).not.toContain("placeholder=");
     expect(html.includes("fixture cleanup error")).toBe(status === "failed");
   });
 });
@@ -90,6 +97,87 @@ function findInput(node: ReactNode, name: string): { value: string; onChange: (e
   if (node.props.name === name) return node.props;
   return Children.toArray(node.props.children).map((child) => findInput(child, name)).find(Boolean);
 }
+
+type ElementProps = { children?: ReactNode; footer?: ReactNode; title?: ReactNode; open?: boolean; onClick?: () => void };
+
+/** The first element whose props `match`; a card and a dialog keep their buttons in `footer`. */
+function findElement(node: ReactNode, match: (props: ElementProps) => boolean): ElementProps | undefined {
+  if (!isValidElement<ElementProps>(node)) return;
+  if (match(node.props)) return node.props;
+  return [...Children.toArray(node.props.children), node.props.footer].map((child) => findElement(child, match)).find(Boolean);
+}
+
+it("tells a refused save once, inside the confirmation that stays open", async () => {
+  hooks.state = [];
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ audit: { cutoff: at, deleted: 1_234 }, history: null })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "service_unavailable", message: "fixture refusal" } }), { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const props = { audit: off, history: off };
+    const dialog = (form: ReactNode) => findElement(form, ({ title }) => title === "보존 기간 저장")!;
+    const refusal = '"저장 실패: ","fixture refusal"';
+    findInput(renderForm(props), "auditRetentionDays")!.onChange({ target: { value: "120" } });
+    await renderForm(props).props.onSubmit({ preventDefault() {} });
+
+    const asked = renderForm(props);
+    expect(dialog(asked).open).toBe(true);
+    expect(JSON.stringify(asked)).not.toContain("저장 실패: ");
+    findElement(asked, ({ children }) => children === "저장하고 정리 시작")!.onClick!();
+    await vi.waitFor(() => expect(JSON.stringify(renderForm(props))).toContain(refusal));
+
+    const refused = renderForm(props);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.lastCall?.[1]?.method).toBe("PUT");
+    expect(dialog(refused).open).toBe(true);
+    expect(JSON.stringify(dialog(refused).children)).toContain(refusal);
+    // Not a second time in the card behind the dialog.
+    expect(JSON.stringify(refused).split(refusal)).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+    hooks.state = [];
+  }
+});
+
+// The browser's own limit rejects with a DOMException, which has a `code` and an English `message`.
+const timeOver = new DOMException("signal timed out", "TimeoutError");
+const LATE = `null,"${TIMEOUT_RELOAD}"`;
+const LOST = `null,"${NO_ANSWER_RELOAD}"`;
+const PLAIN = `"저장 실패: ","${TRANSPORT_ERROR}"`;
+it.each<[string, string, () => Promise<Response>, string]>([
+  // The estimate changes nothing: it can simply be asked for again.
+  ["the estimate", "our own limit was over", () => Promise.reject(timeOver), PLAIN],
+  ["the estimate", "the connection broke off", () => Promise.reject(new TypeError("Failed to fetch")), PLAIN],
+  ["the estimate", "a proxy gave up waiting", async () => new Response("<h1>504</h1>", { status: 504 }), PLAIN],
+  // The save may have been done. No list here, and no word of a failure.
+  ["the save", "our own limit was over", () => Promise.reject(timeOver), LATE],
+  ["the save", "a proxy gave up waiting", async () => new Response("<h1>504</h1>", { status: 504 }), LATE],
+  ["the save", "a proxy says so in JSON", async () => Response.json({ error: "timeout" }, { status: 524 }), LATE],
+  ["the save", "the connection broke off", () => Promise.reject(new TypeError("Failed to fetch")), LOST],
+  ["the save", "a proxy answered with its own page", async () => new Response("<h1>502</h1>", { status: 502 }), LOST],
+  ["the save", "the answer was cut", async () => new Response("{\"schedules", { status: 200 }), LOST],
+  ["the save", "a proxy refused it", async () => new Response("<h1>413</h1>", { status: 413 }), PLAIN],
+])("words a lost answer of %s when %s", async (step, _case, answer, text) => {
+  hooks.state = [];
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(answer);
+  vi.stubGlobal("fetch", fetch);
+  try {
+    // Only a shorter period asks for the estimate first; a longer one is saved at once.
+    const props = { audit: { ...off, days: 180, status: "done" } as const, history: off };
+    findInput(renderForm(props), "auditRetentionDays")!.onChange({ target: { value: step === "the estimate" ? "120" : "365" } });
+    await renderForm(props).props.onSubmit({ preventDefault() {} });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.lastCall?.[1]?.method).toBe(step === "the estimate" ? "GET" : "PUT");
+    const shown = JSON.stringify(renderForm(props));
+    expect(shown).toContain(text);
+    expect(shown).not.toContain("목록에서");
+    expect(shown).not.toContain(timeOver.message);
+  } finally {
+    vi.unstubAllGlobals();
+    hooks.state = [];
+  }
+});
 
 it.each([false, true])("binds submissions to the right policies after a refresh (dirty = %s)", async (dirty) => {
   hooks.state = [];
@@ -116,7 +204,7 @@ it.each([false, true])("binds submissions to the right policies after a refresh 
     expect(body.get("expectedAuditRetentionDays")).toBe("90");
     expect(body.get("historyRetentionDays")).toBe(dirty ? "" : "365");
     expect(body.get("expectedHistoryRetentionDays")).toBe(dirty ? "" : "365");
-    if (dirty) expect(JSON.stringify(renderForm(props))).toContain("changed");
+    if (dirty) expect(JSON.stringify(renderForm(props))).toContain('"저장 실패: ","changed"');
   } finally {
     vi.unstubAllGlobals();
     hooks.state = [];

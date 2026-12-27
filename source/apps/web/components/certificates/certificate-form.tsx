@@ -1,8 +1,10 @@
 "use client";
 
+import { focusFormErrorLink, orderedErrors } from "@/components/form-errors";
+import summary from "@/components/form-errors.module.css";
+import { refusedElsewhere, useBrowserRefusal, wrongDnsToken, wrongEmail } from "@/lib/form-refusal";
 import {
   buttonClassName,
-  linkClassName,
   SegmentedControl,
   TextArea,
   TextInput,
@@ -17,12 +19,12 @@ import {
 
 import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Button } from "@repo/ui";
+import { Button, Icon } from "@repo/ui";
 // 이 폼이 `NodeErrorCard` 를 들여오는 것은 **의도한 것이다** — 로컬·노드가 같은
 // 컴포넌트를 쓰는 것이 이 계획의 방식이라, 노드 액션이 넘어올 자리를 로컬 화면이
 // 그리는 폼도 그대로 갖고 있어야 한다(`components/upstreams/upstream-form.tsx`
 // 헤더와 같은 판단). 그 카드는 클라이언트용이라 `node:tls` 사슬을 끌고 오지 않는다.
-import { NodeErrorCard } from "@/components/node-error";
+import { NO_ANSWER, NodeErrorCard } from "@/components/node-error";
 import type { NodeActionState, NodeFormAction } from "@/lib/node-action-state";
 import { useApiAction } from "@/lib/use-api-action";
 // 라우트 그룹의 시트를 그대로 들여온다 — 왜 복사하지 않는지는
@@ -34,12 +36,6 @@ import {
 import styles from "@/app/(app)/certificates/certificates.module.css";
 
 const INITIAL: NodeActionState = { ok: false };
-const ERROR_FIELDS: Record<string, string> = {
-  alias: "cert-alias",
-  domains: "cert-domains",
-  email: "cert-email",
-  dnsToken: "cert-dns-token",
-};
 
 /** Rust certificate API alias limit, mirrored for the input length hint. */
 const MAX_ALIAS_LENGTH = 100;
@@ -81,13 +77,26 @@ export function CertificateForm({
   target?: OperationsTarget;
 }) {
   const [dnsToken, setDnsToken] = useState("");
+  // A typed token went out and no save is proven since; the answer left it in its field, or the form emptied it.
+  const [sentToken, setSentToken] = useState<"kept" | "emptied">();
+  // Saved: the next screen is on its way. Until it is here a second press would save, or start, once more.
+  const [leaving, setLeaving] = useState(false);
   const submit = useApiAction<NodeActionState>(action);
-  const [state, formAction, pending] = useActionState(
+  const [answer, formAction, pending] = useActionState(
     async (previous: NodeActionState, form: FormData) => {
+      const sent = Boolean(form.get("dnsToken"));
+      let saved = false;
+      let keepToken = false;
       try {
-        return await submit(previous, form);
+        const next = await submit(previous, form);
+        saved = next === previous || next.ok;
+        if (saved) setLeaving(true);
+        keepToken = refusedElsewhere(previous, next, ["dnsToken"]);
+        return next;
       } finally {
-        setDnsToken("");
+        if (!keepToken) setDnsToken("");
+        if (saved) setSentToken(undefined);
+        else if (sent) setSentToken(keepToken ? "kept" : "emptied");
       }
     },
     INITIAL,
@@ -100,21 +109,71 @@ export function CertificateForm({
     "http-01",
   );
   const [dnsProvider, setDnsProvider] = useState<"" | "cloudflare">("");
+  // Another way needs no token: what was typed goes at once.
+  function chooseChallenge(next: typeof challengeType) {
+    if (next !== challengeType) setDnsToken("");
+    setChallengeType(next);
+  }
+  function chooseProvider(next: typeof dnsProvider) {
+    if (next !== dnsProvider) setDnsToken("");
+    setDnsProvider(next);
+  }
+  const tokenShown = challengeType === "dns-01" && dnsProvider === "cloudflare";
+  // In the order of the screen. Another way may be picked after a refusal: a field that is gone leaves its link to
+  // the choice of the way.
+  const errorFields: Record<string, string> = {
+    challengeType: "cert-challenge",
+    dnsProvider: challengeType === "http-01" ? "cert-challenge" : "cert-dns-provider",
+    dnsToken: tokenShown ? "cert-dns-token" : "cert-challenge",
+    alias: "cert-alias",
+    domains: "cert-domains",
+    email: "cert-email",
+  };
+  const { state: latest, onSubmit } = useBrowserRefusal(answer, (field) => ({
+    ...wrongEmail(field, "올바른 이메일을 입력하세요."),
+    ...(tokenShown ? wrongDnsToken(field("dnsToken")?.value ?? "", Boolean(sentToken)) : {}),
+  }));
+  // No request left: what the last answer said about the node, or left open, still holds: its card stays above the list.
+  const stopped = latest !== answer;
+  const card = answer.nodeError ?? (answer.timedOut ? NO_ANSWER : undefined);
+  // The stop's words about the token go away with its field: without it the next press is sent.
+  const { dnsToken: tokenError, ...otherErrors } = latest.fieldErrors ?? {};
+  const state: NodeActionState = !stopped ? latest : tokenShown && tokenError
+    ? { ...latest, error: "입력값이 올바르지 않습니다." }
+    : { ...latest, fieldErrors: otherErrors };
 
   return (
-    <form action={formAction} className={styles.form}>
+    <form action={formAction} onSubmit={onSubmit} className={styles.form} noValidate>
       {/* 노드 액션이 낸 「닿지 못함」·「버전 불일치」 등은 한 줄 빨간 글씨가 아니라
             §9 카드다. 로컬 액션은 `nodeError` 를 채우는 일이 없어 아래 한 줄로
-            그대로 떨어진다(동작 무변화) — `upstream-form.tsx` 와 같은 갈래. */}
-      {state.nodeError ? (
-        <NodeErrorCard {...state.nodeError} />
-      ) : state.error || Object.keys(state.fieldErrors ?? {}).length > 0 ? (
-        <Banner tone="error" role="alert" title={state.error}>
-          {Object.entries(state.fieldErrors ?? {}).map(([name, message]) => (
-            <div key={name}>
+            그대로 떨어지고, 답을 못 받았을 때만 같은 카드를 쓴다. */}
+      {card ? (
+        <NodeErrorCard
+          {...card}
+          domainFailureTitle={null}
+          saveResult={{
+            title: "발급 시작 결과를 확인할 수 없습니다",
+            body: answer.nodeError || target?.kind === "node"
+              ? "노드에 인증서가 이미 만들어졌을 수 있습니다. 다시 시작하기 전에 노드의 인증서 목록을 확인하세요."
+              : "인증서가 이미 만들어졌을 수 있습니다. 다시 시작하기 전에 인증서 목록을 확인하세요.",
+            link: cancelHref,
+            linkLabel: "인증서 목록",
+          }}
+        />
+      ) : null}
+      {(stopped || !card) && (state.error || Object.keys(state.fieldErrors ?? {}).length > 0) ? (
+        // The token's refusal comes as the message and as its field's error: it is listed once, as the link.
+        <Banner
+          tone="error"
+          role="alert"
+          title={Object.values(state.fieldErrors ?? {}).some((message) => message === state.error) ? undefined : state.error}
+        >
+          {orderedErrors(state.fieldErrors, errorFields).map(([name, message]) => (
+            // The mark takes the focus here and not to the node's card above.
+            <div key={name} data-form-error-summary>
               <a
-                className={linkClassName()}
-                href={`#${ERROR_FIELDS[name] ?? "certificate-settings-heading"}`}
+                className={summary.errorLink}
+                href={`#${errorFields[name] ?? "certificate-settings-heading"}`} onClick={(event) => focusFormErrorLink(event, name, errorFields[name])}
               >
                 {message}
               </a>
@@ -142,27 +201,35 @@ export function CertificateForm({
               className={styles.verificationChoice}
               data-wide
               aria-labelledby="certificate-verification-heading"
+              aria-describedby={state.fieldErrors?.challengeType ? "cert-challenge-error" : undefined}
             >
               <SegmentedControl
                 label="검증 방식"
                 value={challengeType}
-                onChange={setChallengeType}
+                onChange={chooseChallenge}
                 options={[
                   { value: "http-01", label: "HTTP-01 (자동)" },
-                  { value: "dns-01", label: "DNS-01 (수동 TXT)" },
+                  { value: "dns-01", label: "DNS-01 (TXT)" },
                 ]}
               />
+              {state.fieldErrors?.challengeType ? (
+                <p id="cert-challenge-error" className={styles.fieldError}>
+                  <Icon name="circleAlert" size={14} />
+                  {state.fieldErrors.challengeType}
+                </p>
+              ) : null}
             </fieldset>
             {challengeType === "dns-01" ? (
               <FieldGroup
                 id="cert-dns-provider"
                 legend="TXT 자동 등록"
+                error={state.fieldErrors?.dnsProvider}
                 wide
               >
                 <SegmentedControl
                   label="TXT 자동 등록"
                   value={dnsProvider}
-                  onChange={setDnsProvider}
+                  onChange={chooseProvider}
                   options={[
                     { value: "", label: "직접 입력" },
                     { value: "cloudflare", label: "Cloudflare (자동)" },
@@ -170,18 +237,30 @@ export function CertificateForm({
                 />
               </FieldGroup>
             ) : null}
-            {challengeType === "dns-01" && dnsProvider === "cloudflare" ? (
+            {tokenShown ? (
               <Field
                 label="Cloudflare API 토큰"
                 htmlFor="cert-dns-token"
+                hint={
+                  <>
+                    {sentToken === "emptied" && !dnsToken && !state.fieldErrors?.dnsToken ? (
+                      <p className={styles.fieldWarning}>
+                        <Icon name="alert" size={14} />
+                        입력한 토큰을 지웠습니다. 다시 입력하세요.
+                      </p>
+                    ) : null}
+                    <p>필요한 권한: Zone:DNS:Edit, Zone:Zone:Read</p>
+                  </>
+                }
+                error={state.fieldErrors?.dnsToken}
                 wide
               >
                 <TextInput
+                  name="dnsToken"
                   type="password"
                   value={dnsToken}
                   onChange={(e) => setDnsToken(e.target.value)}
                   autoComplete="new-password"
-                  placeholder="Zone:DNS:Edit + Zone:Zone:Read 권한 토큰"
                 />
               </Field>
             ) : null}
@@ -206,7 +285,6 @@ export function CertificateForm({
               name="dnsProvider"
               value={challengeType === "dns-01" ? dnsProvider : ""}
             />
-            <input type="hidden" name="dnsToken" value={dnsToken} />
             <Field
               label="별칭"
               htmlFor="cert-alias"
@@ -279,7 +357,7 @@ export function CertificateForm({
         >
           취소
         </Link>
-        <Button type="submit" pending={pending} pendingLabel="발급 시작 중…">
+        <Button type="submit" pending={pending || leaving} pendingLabel="발급 시작 중…">
           발급 시작
         </Button>
       </FormBar>

@@ -114,7 +114,7 @@ fn runtime_zone_hex(id: &Value) -> Result<String> {
     id.as_str()
         .filter(|id| UUID_RE.is_match(id))
         .map(|id| id.to_ascii_lowercase().replace('-', ""))
-        .ok_or_else(|| "실행 중 이름 확인에는 리소스의 전체 UUID가 필요합니다.".into())
+        .ok_or_else(|| "「실행 중에 이름 확인」에는 리소스의 전체 UUID가 필요합니다.".into())
 }
 
 fn runtime_group(
@@ -126,7 +126,7 @@ fn runtime_group(
     if resolver.is_some_and(|endpoint| {
         endpoint.ip() != std::net::IpAddr::V4(Ipv4Addr::LOCALHOST) || endpoint.port() == 0
     }) {
-        return Err("실행 중 이름 확인은 신뢰한 loopback DNS 서비스만 사용할 수 있습니다.".into());
+        return Err("「실행 중에 이름 확인」은 신뢰한 loopback DNS 서비스만 사용할 수 있습니다.".into());
     }
     let mut lines = vec![format!("    zone {zone} 64k;")];
     if let Some(endpoint) = resolver {
@@ -239,7 +239,7 @@ impl OriginalProxyTarget {
     pub(crate) fn parse(value: &str) -> Result<Self> {
         let invalid = || {
             ControlError::from(
-                "실행 중 이름 확인 대상은 변수·사용자 정보·fragment가 없는 고정 DNS 이름의 HTTP(S) URL이어야 합니다.",
+                "「실행 중에 이름 확인」 대상은 변수·사용자 정보·fragment가 없는 고정 DNS 이름의 HTTP(S) URL이어야 합니다.",
             )
         };
         if value.contains(['$', '#', '\\']) || super::validation::injection(value) {
@@ -323,6 +323,17 @@ impl OriginalProxyTarget {
         } else {
             (self.original.clone(), path.into())
         }
+    }
+    /// The mapping written in place of nginx's own default, if one can be written.
+    fn written_redirect(&self, path: &str) -> Option<Vec<String>> {
+        // Variable URLs have no implicit mapping; nginx rejects an explicit default.
+        if self.original.contains('$') {
+            return None;
+        }
+        // nginx reads variables in a written replacement, while its own default takes
+        // the path as plain text. A path with '$' therefore gets no written mapping.
+        let (from, to) = self.redirect_default(path);
+        (!to.contains('$')).then(|| vec![from, to])
     }
     /// Replace complete nginx variable tokens, preserving backslashes and matching complete names.
     fn restore_variables(&self, input: &str) -> String {
@@ -415,10 +426,10 @@ impl OriginalProxyTarget {
             }
             if d.name == "proxy_redirect" {
                 has_redirect = true;
-                // Variable URLs have no implicit mapping; nginx rejects an explicit default.
-                if d.args == ["default"] && !self.original.contains('$') {
-                    let (from, to) = self.redirect_default(path);
-                    d.args = vec![from, to];
+                if d.args == ["default"]
+                    && let Some(args) = self.written_redirect(path)
+                {
+                    d.args = args;
                     continue;
                 }
             }
@@ -437,11 +448,12 @@ impl OriginalProxyTarget {
                 ],
             });
         }
-        if !has_redirect && !self.original.contains('$') {
-            let (from, to) = self.redirect_default(path);
+        if !has_redirect
+            && let Some(args) = self.written_redirect(path)
+        {
             dirs.push(Directive {
                 name: "proxy_redirect".into(),
-                args: vec![from, to],
+                args,
             });
         }
         Ok(dirs)
@@ -755,7 +767,7 @@ pub(crate) fn render_reverse_proxy_context(cfg:&Value,resolver:Option<SocketAddr
     if cfg["locations"].as_array().is_some_and(|a| !a.is_empty()) {
         normalized["locations"] = json!(location_list);
     }
-    validate_performance_conflicts(&normalized)?;
+    validate_stored_performance_conflicts(&normalized)?;
     let cache_effective: Vec<_> = overrides
         .iter()
         .map(|(c, _)| is_cache_effective(cache.as_ref(), *c))
@@ -883,7 +895,8 @@ pub(crate) fn render_reverse_proxy_context(cfg:&Value,resolver:Option<SocketAddr
                     .any(|d| d.name == "proxy_ssl_name")
             {
                 return Err(
-                    "사용자 TLS 이름 설정은 실행 중 이름 확인과 함께 변환할 수 없습니다.".into(),
+                    "사용자 TLS 이름 설정은 「실행 중에 이름 확인」과 함께 변환할 수 없습니다."
+                        .into(),
                 );
             }
             let name = format!("nwui_resolve_{}_{}", runtime_zone_hex(&cfg["serverId"])?, i);
@@ -906,7 +919,7 @@ pub(crate) fn render_reverse_proxy_context(cfg:&Value,resolver:Option<SocketAddr
             if original.scheme == "https" {
                 if dirs.iter().any(|d| d.name == "proxy_ssl_name") {
                     return Err(
-                        "사용자 TLS 이름 설정은 실행 중 이름 확인과 함께 변환할 수 없습니다."
+                        "사용자 TLS 이름 설정은 「실행 중에 이름 확인」과 함께 변환할 수 없습니다."
                             .into(),
                     );
                 }
@@ -1207,6 +1220,51 @@ mod runtime_dns_adapter_tests {
     }
 
     #[test]
+    fn a_path_with_a_dollar_sign_gets_no_written_redirect_replacement() {
+        let redirects = |target: &OriginalProxyTarget, v: &Value| {
+            target
+                .adapt_directives(v, &json!([]))
+                .unwrap()
+                .into_iter()
+                .filter(|d| d.name == "proxy_redirect")
+                .map(|d| d.args)
+                .collect::<Vec<_>>()
+        };
+        let default = json!([{"name":"proxy_redirect","args":["default"]}]);
+        let own = json!([{"name":"proxy_redirect","args":["https://other/","/"]}]);
+        for target in [
+            OriginalProxyTarget::parse("http://svc.example/x/").unwrap(),
+            OriginalProxyTarget::admin("http://127.0.0.1:8080/x/").unwrap(),
+        ] {
+            for path in ["/$batch/", "/$host/", "/a$"] {
+                assert!(redirects(&target, &json!({"path":path})).is_empty());
+                assert!(redirects(&target, &json!({"path":path,"directives":[]})).is_empty());
+                // nginx's own default takes the path as plain text, so it may stay.
+                assert_eq!(
+                    redirects(&target, &json!({"path":path,"directives":default})),
+                    vec![vec!["default"]]
+                );
+                assert_eq!(
+                    redirects(&target, &json!({"path":path,"directives":own})),
+                    vec![vec!["https://other/", "/"]]
+                );
+            }
+            assert_eq!(
+                redirects(&target, &json!({"path":"/batch/"})),
+                vec![vec![target.original.as_str(), "/batch/"]]
+            );
+        }
+        // Without a path of its own the target maps to "/", which holds no variable.
+        let bare = OriginalProxyTarget::parse("http://svc.example").unwrap();
+        for directives in [json!([]), default] {
+            assert_eq!(
+                redirects(&bare, &json!({"path":"/$batch/","directives":directives})),
+                vec![vec!["http://svc.example/", "/"]]
+            );
+        }
+    }
+
+    #[test]
     fn inherited_response_headers_preserve_tokens_and_own_header_inheritance() {
         let target = OriginalProxyTarget::parse("http://px-web:3001").unwrap();
         let inherited = json!([{ "name":"add_header","args":["X-Original","$proxy_host","always"]},{"name":"add_header","args":["X-Cache-Status","$upstream_cache_status","always"]}]);
@@ -1256,6 +1314,17 @@ mod runtime_dns_native_render_tests {
         assert!(text.contains("proxy_set_header Host $host;"));
         assert!(text.contains("proxy_cache_key \"$scheme|$host|px-web:3001|$request_uri\";"));
         assert!(text.contains("proxy_redirect http://px-web:3001/app/a%2Fb?q=x%2Fy /;"));
+    }
+    #[test]
+    fn a_runtime_location_with_a_dollar_sign_in_its_path_is_rendered_without_a_redirect_line() {
+        let cfg = json!({"serverId":ID,"serverName":"example.test","listen":9080,"locations":[
+            {"path":"/$batch/","proxyPass":"http://svc.example/x/","resolveAtRuntime":true},
+            {"path":"/plain/","proxyPass":"http://svc.example/x/","resolveAtRuntime":true}
+        ]});
+        let text = render_reverse_proxy_with_dns(&cfg, Some(endpoint())).unwrap();
+        assert!(text.contains("location /$batch/ {"));
+        assert_eq!(text.matches("proxy_redirect ").count(), 1);
+        assert!(text.contains("proxy_redirect http://svc.example/x/ /plain/;"));
     }
     #[test]
     fn unavailable_guard_affects_only_opted_in_locations_without_any_fallback_lookup() {
@@ -1382,9 +1451,14 @@ mod runtime_dns_tls_tests {
         for field in ["locationDirectives", "serverDirectives"] {
             let mut cfg = config();
             cfg[field] = json!([{ "name":"proxy_ssl_name","args":["custom.example"] }]);
+            let error = render_reverse_proxy_with_dns(&cfg, endpoint())
+                .unwrap_err()
+                .to_string();
             assert!(
-                render_reverse_proxy_with_dns(&cfg, endpoint()).is_err(),
-                "{field}"
+                error.contains(
+                    "사용자 TLS 이름 설정은 「실행 중에 이름 확인」과 함께 변환할 수 없습니다."
+                ),
+                "{field}: {error}"
             );
         }
     }
@@ -1726,7 +1800,12 @@ mod admin_alias_tests {
             &cfg, Some("127.0.0.1:5354".parse().unwrap()), &never, &Default::default(), &local,
         )
         .unwrap_err();
-        assert!(error.to_string().contains("고정 DNS 이름"), "{error}");
+        assert!(
+            error.to_string().contains(
+                "「실행 중에 이름 확인」 대상은 변수·사용자 정보·fragment가 없는 고정 DNS 이름의"
+            ),
+            "{error}"
+        );
     }
 }
 

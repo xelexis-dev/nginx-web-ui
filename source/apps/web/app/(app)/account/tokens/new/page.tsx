@@ -8,6 +8,8 @@ import { TokenForm } from "../token-form";
 // Uses the authenticated Rust API view through the server-side page client.
 export const runtime = "nodejs";
 
+export const metadata = { title: "새 액세스 토큰" };
+
 /**
  * 토큰 발급 페이지.
  *

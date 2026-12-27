@@ -138,6 +138,7 @@ pub(crate) struct Action {
 }
 pub(crate) struct Report {
     pub validation: super::process::ValidationResult,
+    pub deadline_exhausted: bool,
     pub actions: Vec<Action>,
     pub quarantine_dirs: Vec<std::path::PathBuf>,
 }
@@ -260,22 +261,29 @@ fn can_keep(config: &RuntimeConfig, live: &RenderedConfig, unit: &Unit, bytes: &
         .all(|port| find_reserved_port_conflict(port, context, &reserved).is_none())
 }
 
+/// Old bytes can name a certificate that was deleted, or became unreadable, since they were applied.
+/// Its files cannot be written any more, and one such file would stop the write for every server.
+fn certificates_loaded(config: &RuntimeConfig, unit: &Unit, bytes: &[u8], loaded: impl Fn(&str) -> bool) -> bool {
+    let mut old = RenderedConfig::default();
+    match unit {
+        Unit::ConfFile(name) => old.conf.insert(name.clone(), bytes.to_vec()),
+        Unit::StreamFile(name) => old.stream.insert(name.clone(), bytes.to_vec()),
+        Unit::UpstreamBlock(_) => return true,
+    };
+    super::files::certificate_consumers(config, &old).is_ok_and(|named| named.keys().all(|id| loaded(id)))
+}
+
 #[cfg(test)]
 pub(crate) async fn contain_rendered_until(
     config:&RuntimeConfig,desired:&RenderedConfig,previous:&RenderedConfig,latest:std::time::Instant,
 )->anyhow::Result<Report> {
-    let live=desired.clone();let start=std::time::Instant::now();
-    run(config,live,Strategy::Previous(previous),move || {
-        if std::time::Instant::now()>=latest {start.elapsed().max(std::time::Duration::from_secs(60))}else{start.elapsed()}
-    },None,None,None).await
+    let start = std::time::Instant::now();
+    run(config, desired.clone(), Strategy::Previous(previous), (move || start.elapsed(), Some(latest)), None, None, None).await
 }
 pub(super) async fn contain_durable_until(
-    config:&RuntimeConfig,desired:&RenderedConfig,previous:&RenderedConfig,latest:std::time::Instant,mutation:&mut super::mutation::Mutation,
+    config:&RuntimeConfig,desired:&RenderedConfig,previous:&RenderedConfig,started:std::time::Instant,latest:std::time::Instant,mutation:&mut super::mutation::Mutation,
 )->anyhow::Result<Report> {
-    let start=std::time::Instant::now();
-    run(config,desired.clone(),Strategy::Previous(previous),move || {
-        if std::time::Instant::now()>=latest {start.elapsed().max(std::time::Duration::from_secs(60))}else{start.elapsed()}
-    },Some(mutation),None,None).await
+    run(config, desired.clone(), Strategy::Previous(previous), (move || started.elapsed(), Some(latest)), Some(mutation), None, None).await
 }
 pub(crate) async fn contain_on_disk(
     config: &RuntimeConfig,
@@ -291,11 +299,11 @@ pub(crate) async fn contain_on_disk(
         .await?,
     };
     let start = std::time::Instant::now();
-    run(config, live, Strategy::Quarantine(quarantine), move || start.elapsed(),None,None,None).await
+    run(config, live, Strategy::Quarantine(quarantine), (move || start.elapsed(),None),None,None,None).await
 }
 pub(super) async fn contain_on_disk_durable(config:&RuntimeConfig,quarantine:&std::path::Path,writer:&mut super::derivation::Derivation)->anyhow::Result<Report> {
     let live=RenderedConfig{conf:super::files::managed_files(&config.nginx_conf_dir,super::files::ManagedKind::Conf).await?,stream:super::files::managed_files(&config.nginx_stream_dir,super::files::ManagedKind::Stream).await?};
-    let start=std::time::Instant::now();run(config,live,Strategy::Quarantine(quarantine),move||start.elapsed(),None,Some(writer),None).await
+    let start=std::time::Instant::now();run(config,live,Strategy::Quarantine(quarantine),(move||start.elapsed(),None),None,Some(writer),None).await
 }
 pub(crate) fn explain_unconfirmed_previous(report:&mut Report) {
     const WHY:&str="직전 적용 결과를 확인하지 못해 이전 파일을 유지하지 않았습니다.";
@@ -332,6 +340,7 @@ fn finish(
     }
     Report {
         validation,
+        deadline_exhausted: false,
         actions: actions.into_values().collect(),
         quarantine_dirs,
     }
@@ -384,21 +393,36 @@ fn finish_run(validation:super::process::ValidationResult,mut actions:std::colle
         let why=format!("시작 시 nginx 오류 격리를 끝내지 못해 함께 제외했습니다: {}",reason(&validation.output,&[(boot.main,boot.live_config.nginx_main_conf.as_path()),(boot.view_config.nginx_conf_dir.as_path(),boot.live_config.nginx_conf_dir.as_path()),(boot.view_config.nginx_stream_dir.as_path(),boot.live_config.nginx_stream_dir.as_path()),(boot.view_config.certs_dir.as_path(),boot.live_config.certs_dir.as_path())]));
         for unit in boot_units(boot.data,live) {actions.entry(unit.clone()).or_insert(Action{unit,kept_previous:false,reason:why.clone()});}
     }}}
-    if boot.is_some(){Report{validation,actions:actions.into_values().collect(),quarantine_dirs}}else{finish(validation,actions,quarantine_dirs)}
+    if boot.is_some(){Report{validation,deadline_exhausted:false,actions:actions.into_values().collect(),quarantine_dirs}}else{finish(validation,actions,quarantine_dirs)}
 }
 pub(super) async fn contain_staged(
     config:&RuntimeConfig,files:&RenderedConfig,main:&std::path::Path,store:&super::store::PublisherStore,
     data:&crate::control::model::ConfigSnapshotData,live_config:&RuntimeConfig,mode:super::boot::BootMode,
 )->anyhow::Result<Report> {
     let started=std::time::Instant::now();let mut boot=BootView{main,store,data,live_config,view_config:config,mode,#[cfg(test)] timeout:None};
-    run(config,files.clone(),Strategy::Previous(&RenderedConfig::default()),move||started.elapsed(),None,None,Some(&mut boot)).await
+    run(config,files.clone(),Strategy::Previous(&RenderedConfig::default()),(move||started.elapsed(),None),None,None,Some(&mut boot)).await
+}
+
+/// A check that ends after the deadline always fails, but keeps the last thing nginx said.
+fn late_validation(
+    validation: super::process::ValidationResult,
+    previous_failure: Option<super::process::ValidationResult>,
+) -> super::process::ValidationResult {
+    let cut_off = validation.output.contains("nginx command timed out");
+    if !validation.ok && !cut_off {
+        return validation;
+    }
+    previous_failure.unwrap_or(super::process::ValidationResult {
+        ok: false,
+        output: "nginx 오류 격리 시간이 지났습니다.".into(),
+    })
 }
 
 async fn run(
     config: &RuntimeConfig,
     mut live: RenderedConfig,
     strategy: Strategy<'_>,
-    elapsed: impl Fn() -> std::time::Duration + Send + Sync,
+    (elapsed, latest): (impl Fn() -> std::time::Duration + Send + Sync, Option<std::time::Instant>),
     mut mutation:Option<&mut super::mutation::Mutation>,
     mut derivation:Option<&mut super::derivation::Derivation>,
     mut boot:Option<&mut BootView<'_>>,
@@ -411,23 +435,31 @@ async fn run(
     let mut previous_failure = None;
     // Round 0 plus at most ten corrective rounds; an in-flight validation has its own 30 s limit.
     let last_round=boot.as_ref().map_or(10,|boot|boot_units(boot.data,&live).len());
+    let expired = || latest.is_some_and(|latest| std::time::Instant::now() >= latest);
     for round in 0..=last_round {
-        if elapsed() >= Duration::from_secs(60) {
+        if expired() || elapsed() >= Duration::from_secs(60) {
             let validation=previous_failure.take().unwrap_or(super::process::ValidationResult {
                 ok:false,output:"nginx 오류 격리의 새 작업을 시작할 시간이 없습니다.".into(),
             });
-            return Ok(finish_run(validation,actions,quarantine_dirs,&live,boot.as_deref()));
+            let mut report = finish_run(validation,actions,quarantine_dirs,&live,boot.as_deref());
+            report.deadline_exhausted = true;
+            return Ok(report);
         }
-        if let Some(boot)=boot.as_deref(){write_boot_view(config,&live,boot.data).await?;}else if let Some(writer)=mutation.as_deref_mut() {writer.write_candidate(config,&live).await?;}else if let Some(writer)=derivation.as_deref_mut(){writer.write(config,&live,"guard-rejected").await?;}else{super::files::write_rendered(config, &live).await?;}
-        if elapsed() >= Duration::from_secs(60) {
+        if let Some(boot)=boot.as_deref(){write_boot_view(config,&live,boot.data).await?;}else if let Some(writer)=mutation.as_deref_mut() {writer.write_candidate(config,&live,latest.ok_or_else(||anyhow::anyhow!("Missing containment deadline"))?).await?;}else if let Some(writer)=derivation.as_deref_mut(){writer.write(config,&live,"guard-rejected").await?;}else{super::files::write_rendered(config, &live).await?;}
+        if expired() || elapsed() >= Duration::from_secs(60) {
             let validation = previous_failure
                 .take()
                 .unwrap_or(super::process::ValidationResult {
                     ok: false,
                     output: "nginx 오류 격리의 파일 쓰기 시간이 제한을 넘었습니다.".into(),
                 });
-            return Ok(finish_run(validation, actions, quarantine_dirs,&live,boot.as_deref()));
+            let mut report = finish_run(validation, actions, quarantine_dirs,&live,boot.as_deref());
+            report.deadline_exhausted = true;
+            return Ok(report);
         }
+        let now = std::time::Instant::now();
+        let command_limit = now + Duration::from_secs(30);
+        let deadline = latest.map_or(command_limit, |latest| latest.min(command_limit));
         let mut timed_out=false;
         let validation = if let Some(boot)=boot.as_deref_mut(){
             let timeout=Duration::from_secs(30);
@@ -437,7 +469,12 @@ async fn run(
                 super::command::CommandResult::Rejected(output)=>super::process::ValidationResult{ok:false,output},
                 super::command::CommandResult::TimedOut=>{timed_out=true;super::process::ValidationResult{ok:false,output:"nginx 설정 검증 명령의 제한 시간이 지났습니다.".into()}},
             }
-        }else if let Some(writer)=mutation.as_deref_mut() {writer.validate(config,Duration::from_secs(30)).await}else if let Some(writer)=derivation.as_deref_mut(){writer.validate(config).await}else{process.validate().await};
+        }else if let Some(writer)=mutation.as_deref_mut() {writer.validate(config,deadline).await}else if let Some(writer)=derivation.as_deref_mut(){writer.validate(config).await}else{process.clone().with_timeout(deadline.saturating_duration_since(std::time::Instant::now())).validate().await};
+        if expired() {
+            let mut report = finish_run(late_validation(validation, previous_failure), actions, quarantine_dirs, &live, boot.as_deref());
+            report.deadline_exhausted = true;
+            return Ok(report);
+        }
         let mut units = if validation.ok || timed_out {
             None
         } else {
@@ -447,17 +484,20 @@ async fn run(
             let allowed=boot_units(boot.data,&live);
             if units.iter().all(|unit|allowed.contains(unit)){boot_consumers(boot.data,&live,units);}else{units.clear();}
         }
+        let elapsed_cutoff = elapsed() >= Duration::from_secs(60);
         let stop = validation.ok
             || timed_out
             || round == last_round
-            || elapsed() >= Duration::from_secs(60)
+            || elapsed_cutoff
             || units.as_ref().is_none_or(|units| {
                 units.is_empty() || units
                     .iter()
                     .any(|u| actions.get(u).is_some_and(|a| !a.kept_previous))
             });
         if stop {
-            return Ok(finish_run(validation, actions, quarantine_dirs,&live,boot.as_deref()));
+            let mut report = finish_run(validation, actions, quarantine_dirs,&live,boot.as_deref());
+            report.deadline_exhausted = !report.validation.ok && (timed_out || elapsed_cutoff);
+            return Ok(report);
         }
         previous_failure = Some(validation.clone());
         let units = units.unwrap();
@@ -490,6 +530,9 @@ async fn run(
                 Strategy::Previous(previous) if boot.is_none() && !actions.contains_key(&unit) => {
                     previous_bytes(previous, &unit)
                         .filter(|bytes| can_keep(config, &live, &unit, bytes))
+                        .filter(|bytes| mutation.as_deref().is_none_or(|writer| {
+                            certificates_loaded(config, &unit, bytes, |id| writer.loaded(id))
+                        }))
                 }
                 _ => None,
             };
@@ -762,9 +805,9 @@ mod tests {
     async fn a_quarantine_crossing_the_cutoff_leaves_the_corrected_upstream_file_on_disk() {
         let (temp,config,live)=cutoff_fixture("bad").await;
         let quarantine=temp.path().join("quarantine");
-        let report=run(&config,live,Strategy::Quarantine(&quarantine),|| {
+        let report=run(&config,live,Strategy::Quarantine(&quarantine),(|| {
             if quarantine.exists() {std::time::Duration::from_secs(60)}else{std::time::Duration::ZERO}
-        },None,None,None).await.unwrap();
+        },None),None,None,None).await.unwrap();
         assert!(!report.validation.ok);
         let kept=std::fs::read_to_string(config.nginx_conf_dir.join("upstreams.conf")).expect("cutoff cannot leave the whole upstream file absent");
         assert!(kept.contains("upstream good"));assert!(!kept.contains("upstream bad"));
@@ -772,20 +815,49 @@ mod tests {
     #[tokio::test]
     async fn no_validation_starts_at_the_sixty_second_cutoff() {
         let(temp,config,live)=cutoff_fixture("bad").await;let previous=RenderedConfig::default();
-        let report=run(&config,live,Strategy::Previous(&previous),||std::time::Duration::from_secs(60),None,None,None).await.unwrap();
+        let report=run(&config,live,Strategy::Previous(&previous),(||std::time::Duration::from_secs(60),None),None,None,None).await.unwrap();
         assert!(!report.validation.ok);assert!(!temp.path().join("calls").exists());assert!(!config.nginx_conf_dir.join("upstreams.conf").exists(),"no write starts after the cutoff");
     }
     #[tokio::test]
     async fn a_validation_started_before_the_cutoff_may_finish_but_no_retry_starts() {
         let(temp,config,live)=cutoff_fixture("bad").await;let previous=RenderedConfig::default();let calls=temp.path().join("calls");
-        let report=run(&config,live,Strategy::Previous(&previous),||if calls.exists(){std::time::Duration::from_secs(60)}else{std::time::Duration::from_millis(59999)},None,None,None).await.unwrap();
-        assert!(!report.validation.ok);assert_eq!(std::fs::read_to_string(calls).unwrap().lines().count(),1);
+        let report=run(&config,live,Strategy::Previous(&previous),(||if calls.exists(){std::time::Duration::from_secs(60)}else{std::time::Duration::from_millis(59999)},None),None,None,None).await.unwrap();
+        assert!(!report.validation.ok);assert!(report.deadline_exhausted);assert_eq!(std::fs::read_to_string(calls).unwrap().lines().count(),1);
     }
     #[tokio::test]
     async fn a_final_inflight_validation_can_confirm_its_healthy_set() {
         let(temp,config,live)=cutoff_fixture("good").await;let previous=RenderedConfig::default();let calls=temp.path().join("calls");
-        let report=run(&config,live,Strategy::Previous(&previous),||if calls.exists(){std::time::Duration::from_secs(89)}else{std::time::Duration::from_millis(59999)},None,None,None).await.unwrap();
+        let report=run(&config,live,Strategy::Previous(&previous),(||if calls.exists(){std::time::Duration::from_secs(89)}else{std::time::Duration::from_millis(59999)},None),None,None,None).await.unwrap();
         assert!(report.validation.ok);assert_eq!(std::fs::read_to_string(calls).unwrap().lines().count(),1);
+    }
+
+    #[test]
+    fn a_late_validation_stays_a_failure_and_keeps_the_nginx_error() {
+        let result=|ok:bool,output:&str|super::super::process::ValidationResult{ok,output:output.into()};
+        let expired="nginx 오류 격리 시간이 지났습니다.";
+        for (current,previous,expected) in [
+            (result(false,"second error"),Some(result(false,"first error")),"second error"),
+            (result(false,"second error"),None,"second error"),
+            (result(false,"nginx command timed out"),Some(result(false,"first error")),"first error"),
+            (result(false,"nginx command timed out"),None,expired),
+            (result(true,"syntax is ok"),Some(result(false,"first error")),"first error"),
+            (result(true,"syntax is ok"),None,expired),
+        ] {
+            let late=late_validation(current,previous);
+            assert!(!late.ok);assert_eq!(late.output,expected);
+        }
+    }
+    #[tokio::test]
+    async fn a_validation_cut_off_by_the_containment_deadline_keeps_the_earlier_nginx_error() {
+        let(temp,config,live)=cutoff_fixture("bad").await;let previous=RenderedConfig::default();let calls=temp.path().join("calls");
+        // The first check names the bad upstream; the check of the corrected files never ends.
+        let script=std::fs::read_to_string(&config.nginx_bin).unwrap();
+        std::fs::write(&config.nginx_bin,script.replacen("#!/bin/sh\n",&format!("#!/bin/sh\nif [ -e '{0}' ]; then echo check >> '{0}'; exec sleep 30; fi\n",calls.display()),1)).unwrap();
+        let latest=std::time::Instant::now()+std::time::Duration::from_secs(3);
+        let report=contain_rendered_until(&config,&live,&previous,latest).await.unwrap();
+        assert!(!report.validation.ok);assert!(report.deadline_exhausted);
+        assert!(report.validation.output.contains("nginx: [emerg] invalid in"),"{}",report.validation.output);
+        assert_eq!(std::fs::read_to_string(calls).unwrap().lines().count(),2);
     }
 
     #[test]
@@ -797,6 +869,98 @@ mod tests {
             assert!(!can_keep(&config,&live,&unit,previous.as_bytes()),"old bytes must not reintroduce a plain/TLS collision");
         }
         assert!(!can_keep(&config,&RenderedConfig::default(),&unit,b"server { listen 8080; }"));
+    }
+
+    const CERTIFICATE: &str = "33333333-3333-4333-8333-333333333333";
+    const OTHER_CERTIFICATE: &str = "44444444-4444-4444-8444-444444444444";
+    fn naming_certificate(config: &RuntimeConfig, id: &str, text: &str) -> String {
+        let (cert, key) = crate::publisher::files::cert_file_paths(config, id).unwrap();
+        text.replacen("server {", &format!("server {{\n ssl_certificate {};\n ssl_certificate_key {};\n", cert.display(), key.display()), 1)
+    }
+
+    #[test]
+    fn old_bytes_are_kept_only_with_loaded_certificates() {
+        let config = config();
+        let plain = "server { listen 18081; }";
+        let tls = naming_certificate(&config, CERTIFICATE, "server { listen 18443 ssl; }");
+        for unit in [Unit::ConfFile("server-a.conf".into()), Unit::StreamFile("stream-a.conf".into())] {
+            assert!(certificates_loaded(&config, &unit, plain.as_bytes(), |_| false), "no certificate is named");
+            assert!(certificates_loaded(&config, &unit, tls.as_bytes(), |id| id == CERTIFICATE));
+            assert!(!certificates_loaded(&config, &unit, tls.as_bytes(), |id| id != CERTIFICATE));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_old_file_is_kept_only_with_its_certificates_loaded_and_the_others_are_applied() {
+        use crate::publisher::{adoption, certificates::self_signed, files, journal::{Admission, Operation}, mutation::Mutation, store::Origin};
+        use std::{collections::BTreeMap, time::{Duration, Instant}};
+        const A: &str = "11111111-1111-4111-8111-111111111111";
+        const B: &str = "22222222-2222-4222-8222-222222222222";
+        let (file_a, file_b) = (format!("server-{A}.conf"), format!("server-{B}.conf"));
+        // What the old file of A names, which of these this apply loaded, and whether the old file is kept.
+        let rounds: [(&str, &[&str], &[&str], bool); 4] = [
+            ("a deleted certificate", &[CERTIFICATE], &[], false),
+            ("no certificate", &[], &[], true),
+            ("a loaded certificate", &[CERTIFICATE], &[CERTIFICATE], true),
+            ("one loaded certificate and one that is not", &[CERTIFICATE, OTHER_CERTIFICATE], &[CERTIFICATE], false),
+        ];
+        for (round, named, loaded, kept) in rounds {
+            let (temp, state, store, _) = adoption::tests::fixture();
+            let render = |name_a: &str, name_b: &str| {
+                let server = |id: &str, name: &str, listen: u16| serde_json::json!({"id": id, "serverName": name, "listen": listen,
+                    "enabled": true, "config": {"proxyPass": "http://127.0.0.1:19000"}});
+                let data = crate::control::model::ConfigSnapshotData {
+                    servers: vec![server(A, name_a, 18081), server(B, name_b, 18082)], ..Default::default()
+                };
+                crate::publisher::apply::render_config(&state.config, &data, &[]).rendered
+            };
+            let mut previous = render("old-a.example.test", "old-b.example.test");
+            let desired = render("refused.example.test", "new-b.example.test");
+            let mut old = String::from_utf8(previous.conf[&file_a].clone()).unwrap();
+            for id in named {
+                old = naming_certificate(&state.config, id, &old);
+            }
+            previous.conf.insert(file_a.clone(), old.into_bytes());
+            let consumers = files::certificate_consumers(&state.config, &previous).unwrap();
+            assert!(consumers.keys().map(String::as_str).eq(named.iter().copied()), "{round}");
+            let live: BTreeMap<String, Vec<u8>> = previous.conf.iter().map(|(name, bytes)| (format!("conf/{name}"), bytes.clone())).collect();
+            let generation = uuid::Uuid::new_v4().to_string();
+            store.stage(&generation, Origin::Publisher, None, BTreeMap::new(), live.clone()).unwrap();
+            store.select(&generation).unwrap();
+            files::restore_payload_files(&state.config, &live).await.unwrap();
+
+            // nginx refuses the new file of A only.
+            let path = state.config.nginx_conf_dir.join(&file_a);
+            let bin = temp.path().join("nginx");
+            let script = std::fs::read_to_string(&bin).unwrap();
+            let head = format!(
+                "#!/bin/sh\nif [ \"$1\" = -t ] && grep -q refused.example.test '{path}' 2>/dev/null; then echo 'nginx: [emerg] refused in {path}:1' >&2; exit 1; fi\n",
+                path = path.display(),
+            );
+            std::fs::write(&bin, script.replacen("#!/bin/sh\n", &head, 1)).unwrap();
+
+            let Admission::New(operation) = Operation::admit(&store, &uuid::Uuid::new_v4().to_string(), &"a".repeat(64)).unwrap() else { panic!() };
+            let certificates = loaded.iter().map(|id| self_signed(id)).collect();
+            let mut mutation = Mutation::begin(&state.config, store.clone(), operation, certificates).await.unwrap();
+            let now = Instant::now();
+            let report = contain_durable_until(&state.config, &desired, &previous, now, now + Duration::from_secs(60), &mut mutation)
+                .await
+                .unwrap_or_else(|error| panic!("{round}: one old file must not stop the whole apply: {error:#}"));
+
+            assert!(report.validation.ok, "{round}: {}", report.validation.output);
+            assert_eq!(report.actions.len(), 1, "{round}");
+            let action = &report.actions[0];
+            assert!(action.unit == Unit::ConfFile(file_a.clone()));
+            assert_eq!(action.kept_previous, kept, "{round}");
+            assert!(action.reason.contains("[emerg] refused"), "{round}: the reason is the one of nginx: {}", action.reason);
+            let on_disk = |name: &str| std::fs::read(state.config.nginx_conf_dir.join(name)).ok();
+            assert_eq!(on_disk(&file_a), kept.then(|| previous.conf[&file_a].clone()), "{round}");
+            assert_eq!(on_disk(&file_b).as_ref(), desired.conf.get(&file_b), "{round}: the change of the other server is applied");
+            for id in named {
+                let (cert, key) = files::cert_file_paths(&state.config, id).unwrap();
+                assert_eq!((cert.exists(), key.exists()), (kept, kept), "{round}: a kept file has its certificate beside it");
+            }
+        }
     }
 
 }

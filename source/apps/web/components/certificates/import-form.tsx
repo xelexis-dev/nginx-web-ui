@@ -1,8 +1,10 @@
 "use client";
 
+import { focusFormErrorLink, orderedErrors } from "@/components/form-errors";
+import summary from "@/components/form-errors.module.css";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import {
   buttonClassName,
-  linkClassName,
   TextArea,
   Field,
   Banner,
@@ -86,7 +88,7 @@ export function ImportForm({
    * 등록). 버튼 문구와 hidden `id` 가 여기서 갈린다.
    */
   certId?: string;
-  /** 「취소」가 갈 곳 — 로컬/노드의 인증서 목록. */
+  /** 「취소」가 갈 곳 — 가져오기는 인증서 목록, 교체는 그 인증서의 상세(로컬/노드). */
   cancelHref: string;
   target?: OperationsTarget;
 }) {
@@ -94,6 +96,7 @@ export function ImportForm({
     useApiAction<NodeActionState>(action),
     INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
   const [certPem, setCertPem] = useState("");
   const [keyPem, setKeyPem] = useState("");
   const certFile = useRef<HTMLInputElement>(null);
@@ -107,7 +110,7 @@ export function ImportForm({
   }
 
   return (
-    <form action={formAction} className={styles.form}>
+    <form action={formAction} onSubmit={focusError} className={styles.form}>
       {/* **둘은 배타적이다** — `certificate-form.tsx`·`upstream-form.tsx` 와 같은
             갈래다. `runNodeWrite` 는 실패 문구를 `error` 에 **항상** 싣고 카드가
             필요한 실패에만 `nodeError` 를 더하므로, 두 갈래를 나란히 그리면 같은
@@ -126,14 +129,23 @@ export function ImportForm({
             로컬 액션은 `nodeError` 를 채우는 일이 없어 지금까지와 같은 한 줄로
             그대로 떨어진다(동작 무변화). */}
       {state.nodeError ? (
-        <NodeErrorCard {...state.nodeError} />
+        <NodeErrorCard
+          {...state.nodeError}
+          saveResult={{
+            body: certId
+              ? "노드의 인증서 설정이 이미 바뀌었을 수 있습니다. 다시 저장하기 전에 인증서 상세를 확인하세요."
+              : "노드에 인증서가 이미 만들어졌을 수 있습니다. 다시 저장하기 전에 노드의 인증서 목록을 확인하세요.",
+            link: cancelHref,
+            linkLabel: certId ? "인증서 상세" : "인증서 목록",
+          }}
+        />
       ) : state.error || Object.keys(state.fieldErrors ?? {}).length > 0 ? (
         <Banner tone="error" role="alert" title={state.error}>
-          {Object.entries(state.fieldErrors ?? {}).map(([name, message]) => (
+          {orderedErrors(state.fieldErrors, ERROR_FIELDS).map(([name, message]) => (
             <div key={name}>
               <a
-                className={linkClassName()}
-                href={`#${ERROR_FIELDS[name] ?? "certificate-pem-heading"}`}
+                className={summary.errorLink}
+                href={`#${ERROR_FIELDS[name] ?? "certificate-pem-heading"}`} onClick={(event) => focusFormErrorLink(event, name, ERROR_FIELDS[name])}
               >
                 {message}
               </a>
@@ -160,6 +172,9 @@ export function ImportForm({
             <Field
               label="인증서 (fullchain PEM)"
               htmlFor="cert-pem"
+              hint={certId
+                ? "유효 기간이 아니어도 교체 즉시 서비스에 적용될 수 있습니다."
+                : "유효 기간을 확인하세요. 기간이 지난 인증서도 저장됩니다."}
               error={state.fieldErrors?.certPem}
               wide
             >

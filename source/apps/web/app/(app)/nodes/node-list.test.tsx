@@ -2,6 +2,10 @@ import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NodeView } from "@/lib/node-page";
 import { NodeList } from "./node-list";
+import NodesPage from "./page";
+const reads = vi.hoisted(() => ({ view: vi.fn(), session: vi.fn() }));
+vi.mock("@/lib/api-page", () => ({ readPageView: reads.view }));
+vi.mock("@/lib/api-client", () => ({ readSession: reads.session }));
 vi.mock("@/lib/use-api-action", () => ({
   useApiAction: () => async () => ({ ok: false }),
 }));
@@ -25,6 +29,7 @@ it("renders one comfortable table with the original node destination and last-ob
     <NodeList
       nodes={[node, { ...node, id: "n2", lastStatus: "unreachable" }]}
       canWrite={false}
+      showAddress
       unpairWarningText={null}
     />,
   );
@@ -41,7 +46,7 @@ it("renders one comfortable table with the original node destination and last-ob
 });
 it("retains the empty copy and admin connect/refresh actions", () => {
   const html = renderToStaticMarkup(
-    <NodeList nodes={[]} canWrite unpairWarningText="토큰 해지 실패" />,
+    <NodeList nodes={[]} canWrite showAddress unpairWarningText="토큰 해지 실패" />,
   );
   expect(html).toMatch(
     /<td[^>]*colSpan="4"[^>]*><div[^>]*><p[^>]*>연결된 노드가 없습니다\./,
@@ -55,6 +60,7 @@ it("puts the version after the status tag as a qualifier and the last answer in 
     <NodeList
       nodes={[{ ...node, lastStatus: "ok", lastVersion: "2.3.1", lastSeenAt: new Date(Date.now() - 180_000).toISOString() }]}
       canWrite={false}
+      showAddress
       unpairWarningText={null}
     />,
   );
@@ -63,4 +69,41 @@ it("puts the version after the status tag as a qualifier and the last answer in 
   expect(html).not.toContain("· v2.3.1");
   // C-01: one child, so the stacked grid keeps 「3분 전 응답함」 in the value column.
   expect(html).toMatch(/data-label="마지막 확인"[^>]*><span><time[^>]*>3분 전<\/time> 응답함<\/span><\/td>/);
+});
+
+it.each([[59 * 60_000, "59분 전"], [60 * 60_000, null], [26 * 3_600_000, null]])("writes the date and time once the last answer is an hour old (%i ms)", (age, relative) => {
+  const lastSeenAt = new Date(Date.now() - age).toISOString();
+  const html = renderToStaticMarkup(
+    <NodeList
+      nodes={[{ ...node, lastStatus: "unreachable", lastSeenAt }]}
+      canWrite={false}
+      showAddress
+      unpairWarningText={null}
+    />,
+  );
+  const text = html.match(/data-label="마지막 확인"[^>]*>(.*?)<\/td>/)![1]!.replace(/<[^>]+>/g, "");
+  if (relative) expect(text).toBe(`${relative} 응답함`);
+  else expect(text).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\S* 응답함$/);
+});
+
+it("leaves the column 「주소」 out for a role that gets no addresses, with and without nodes", () => {
+  const render = (nodes: NodeView[], showAddress: boolean) => renderToStaticMarkup(
+    <NodeList nodes={nodes} canWrite={false} showAddress={showAddress} unpairWarningText={null} />,
+  );
+  const viewer = render([{ ...node, baseUrl: "" }], false);
+  expect(viewer).not.toContain("주소");
+  expect(viewer.match(/<th\b/g)).toHaveLength(3);
+  expect(viewer.match(/<td\b/g)).toHaveLength(3);
+  expect(render([], false)).toMatch(/<td[^>]*colSpan="3"/);
+  // An editor may not connect nodes either, but gets the addresses.
+  const editor = render([node], true);
+  expect(editor).toContain('data-label="주소"');
+  expect(editor).toContain("https://node.example.test");
+});
+
+it.each([["admin", true, true], ["editor", false, true], ["viewer", false, false]])("the page gives %s the column by role, not by the right to connect nodes", async (role, canWrite, shown) => {
+  reads.view.mockResolvedValue({ nodes: [{ ...node, baseUrl: shown ? node.baseUrl : "" }], canWrite, unpairWarningText: null });
+  reads.session.mockResolvedValue({ user: { role } });
+  const html = renderToStaticMarkup(await NodesPage({ searchParams: Promise.resolve({}) }));
+  expect(html.includes('data-label="주소"')).toBe(shown);
 });

@@ -15,10 +15,12 @@ export function PendingChangesBadge({
   count,
   hasBaseline,
   diff,
+  names,
 }: {
   count: number;
   hasBaseline: boolean;
   diff: ConfigDiff;
+  names?: Record<string, string>;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -56,6 +58,7 @@ export function PendingChangesBadge({
         pendingCount={count}
         pendingHasBaseline={hasBaseline}
         pendingDiff={diff}
+        names={names}
         applyAction={async () => ({ ok: false })}
       />
     </>
@@ -65,10 +68,13 @@ export function PendingChangesBadge({
 /** Placement, route gating and per-session dismissal belong to the shell. */
 export function PendingBanner({
   count,
+  hasBaseline,
   onReview,
   onDismiss,
 }: {
   count: number;
+  /** Without one, every saved item counts as new: the top bar and the dialog say so too. */
+  hasBaseline: boolean;
   onReview: () => void;
   onDismiss: () => void;
 }) {
@@ -76,7 +82,7 @@ export function PendingBanner({
   return (
     <div className={styles.banner} role="status">
       <Icon name="alert" size={16} />
-      <p>미적용 변경 {count}건</p>
+      <p>{hasBaseline ? "" : "적용 상태 확인 필요 · "}미적용 변경 {count}건</p>
       <Button type="button" variant="secondary" size="sm" onClick={onReview}>
         변경 내용 보기
       </Button>

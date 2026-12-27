@@ -161,7 +161,8 @@ async fn remote_write_uses_fresh_min_role_and_preserves_success_probe_on_malform
         result["result"]["nodeError"]["failure"]["kind"],
         "node_error"
     );
-    assert_eq!(result["refresh"], true);
+    assert!(result["refresh"].is_null());
+    assert!(result["redirectTo"].is_null());
     assert_eq!(count.load(Ordering::SeqCst), 1);
     let node = nwui_api::nodes::service::get(&db.state, "n").await.unwrap();
     assert_eq!(node.last_status.as_deref(), Some("ok"));
@@ -288,15 +289,28 @@ async fn shutdown_closes_upstream_even_when_downstream_is_not_reading() {
 }
 
 #[test]
-fn only_config_apply_and_rollback_receive_the_three_hundred_second_reload_budget() {
+fn only_commands_that_wait_for_an_apply_receive_the_three_hundred_second_budget() {
     use std::time::Duration;
     let mut form=FormInput::default();
     form.fields.insert("id".into(),vec!["snapshot-1".into()]);
     form.args=vec!["n".into(),"/nodes/n/stream".into()];
-    for id in ["node.applyNodeConfig","node.rollbackNodeSnapshot"] {
+    for id in ["node.applyNodeConfig","node.rollbackNodeSnapshot","node.replaceNodeCertificate"] {
         assert_eq!(relay::command(id,"n",&form).unwrap().timeout,Duration::from_secs(300));
     }
-    assert_eq!(relay::command("node.replaceNodeCertificate","n",&form).unwrap().timeout,Duration::from_secs(120));
+    for id in [
+        "node.createNodeCertificate",
+        "node.updateNodeCertificate",
+        "node.submitNodeDnsChallenge",
+    ] {
+        assert_eq!(relay::command(id, "n", &form).unwrap().timeout, Duration::from_secs(120));
+    }
+    // The renewal of the node answers after 285 seconds; a shorter wait would report the node as gone.
+    assert_eq!(
+        relay::command("node.renewNodeCertificate", "n", &form)
+            .unwrap()
+            .timeout,
+        Duration::from_secs(300)
+    );
     assert_eq!(relay::command("node.deleteNodeServer","n",&form).unwrap().timeout,Duration::from_secs(10));
 }
 
@@ -466,7 +480,9 @@ fn stale_form_protection_survives_resubmission_and_cross_tab_cache_refresh() {
         input.fields.insert("nodeVersionFamily".into(),vec!["1.19".into()]);
         for previous in [Some("1.19.11"),Some("2.0.0"),Some("2.0.0")] {
             let failure=relay::check_form_version(command,&input,previous,Some("2.0.0")).unwrap_err();
-            assert_eq!(serde_json::to_value(failure).unwrap()["kind"],"conflict");
+            let failure=serde_json::to_value(failure).unwrap();
+            assert_eq!(failure["kind"],"conflict");
+            assert_eq!(failure["message"],"노드가 2.0으로 업데이트됐습니다. 새로고침한 뒤 다시 저장하세요.");
         }
         input.fields.insert("nodeVersionFamily".into(),vec!["2.0".into()]);
         assert!(relay::check_form_version(command,&input,Some("1.19.11"),Some("2.0.0")).is_ok());
@@ -606,7 +622,9 @@ fn http2_node_gate_refuses_unknown_and_old_and_strips_false_only() {
         for name in ["node.createNodeServer","node.updateNodeServer"] {
             let mut on=json!({"tls":{"tlsOptions":{"http2":true,"sslProtocols":"modern"}}});
             let error=relay::check_http2_capability(name,Some(&mut on),version).unwrap_err();
-            let value=serde_json::to_value(error).unwrap();assert_eq!(value["kind"],"conflict");assert!(value["fieldErrors"]["http2"].is_string());assert_eq!(on["tls"]["tlsOptions"]["http2"],true);
+            let value=serde_json::to_value(error).unwrap();assert_eq!(value["kind"],"conflict");
+            let expected=match version {Some("1.19.11"|"2.0.99")=>format!("2.1 이상에서 쓸 수 있습니다. 이 노드는 {}입니다.",version.unwrap()),_=>"2.1 이상에서 쓸 수 있습니다.".to_owned()};
+            assert_eq!(value["fieldErrors"]["http2"],expected);assert_eq!(on["tls"]["tlsOptions"]["http2"],true);
             let mut off=json!({"tls":{"tlsOptions":{"http2":false,"sslProtocols":"modern"}}});
             relay::check_http2_capability(name,Some(&mut off),version).unwrap();assert!(off["tls"]["tlsOptions"].get("http2").is_none());assert_eq!(off["tls"]["tlsOptions"]["sslProtocols"],"modern");
             let mut absent=json!({"tls":{}});relay::check_http2_capability(name,Some(&mut absent),version).unwrap();assert_eq!(absent,json!({"tls":{}}));
@@ -648,7 +666,7 @@ async fn http2_writes_probe_in_this_request_and_gate_downgrades_and_upgrades() {
     // Another process may replace the node after the probe. Do not claim success.
     race.store(true,Ordering::SeqCst);
     let response=body(app.clone().oneshot(form_request("node.createNodeServer",&fields)).await.unwrap()).await;
-    assert!(response["redirectTo"].is_null());assert!(response.to_string().contains("다른 설정이 저장되었을 수"));assert_eq!(writes.load(Ordering::SeqCst),2);
+    assert!(response["redirectTo"].is_null());assert!(response.to_string().contains("다른 설정은 저장됐을 수"));assert_eq!(writes.load(Ordering::SeqCst),2);
     *live.lock().unwrap()="2.0.3";race.store(false,Ordering::SeqCst);
     fields.last_mut().unwrap().1=r#"{"http2":false}"#;
     let before=probes.load(Ordering::SeqCst);
@@ -691,6 +709,7 @@ async fn plain_node_write_through_real_router(update:bool) {
     let response=app.oneshot(form_request(if update {"node.updateNodeServer"} else {"node.createNodeServer"},&fields)).await.unwrap();
     assert_eq!(response.status(),200);let result=body(response).await;
     assert!(result["redirectTo"].is_string(),"plain server {update}: {result}");assert_eq!(writes.load(Ordering::SeqCst),1);
+    assert_eq!(result["result"],json!({"ok":true}),"the form must see that the save worked");
     let row=node.client.query_one("SELECT certificate_id,config FROM nginx_servers WHERE server_name='plain-node.test'",&[]).await.unwrap();
     assert!(row.get::<_,Option<String>>(0).is_none());let config:Value=row.get(1);assert!(config.get("tlsPort").is_none());assert!(config.get("tlsOptions").is_none());
     task.abort();
@@ -720,6 +739,64 @@ async fn plain_local_browser_create_and_update_keep_tls_absent() {
 
 #[tokio::test]
 #[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn node_saves_answer_ok_like_the_gateway_and_nothing_else_does() {
+    let db = auth_support::test_db().await;
+    auth_support::insert_user(&db.client, auth_support::UserRow { role:"admin", ..Default::default() }, None).await;
+    let refuse = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let refusing = refuse.clone();
+    let remote = Router::new().fallback(move || {
+        let refused = refusing.load(Ordering::SeqCst);
+        async move {
+            let (status, payload) = if refused {
+                (StatusCode::BAD_REQUEST, json!({"error":{"code":"validation_failed","message":"입력을 확인하세요."}}))
+            } else {
+                (StatusCode::OK, json!({"server":{"id":"new","config":{}},"stream":{"id":"new"},"upstream":{"id":"new"},"certificate":{"id":"new"}}))
+            };
+            (status, [("x-node-version", product_version())], Json(payload))
+        }
+    });
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("node-save-answers").unwrap();
+    db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+        VALUES('n','answers',$1,$2,'admin','answers',$3)", &[&format!("http://{address}"), &token, &product_version()]).await.unwrap();
+    let app = nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let fields = [("_apiArgs",r#"["n"]"#),("id","old"),("name","pool"),("servers","127.0.0.1:9000"),("serverName","app.test"),
+        ("listen","18080"),("protocol","tcp"),("mode","direct"),("proxyPass","http://127.0.0.1:9000"),
+        ("domains","app.test"),("challengeType","http-01")];
+    let send = |command: &'static str| app.clone().oneshot(form_request(command, &fields));
+    let saves = [
+        ("node.createNodeServer", "/nodes/n/reverse-proxy/new"),
+        ("node.updateNodeServer", "/nodes/n/reverse-proxy/old"),
+        ("node.createNodeStream", "/nodes/n/stream/new"),
+        ("node.updateNodeStream", "/nodes/n/stream/old"),
+        ("node.createNodeUpstream", "/nodes/n/reverse-proxy/upstreams/new"),
+        ("node.updateNodeUpstream", "/nodes/n/reverse-proxy/upstreams/old"),
+    ];
+    for (command, target) in saves {
+        let answer = body(send(command).await.unwrap()).await;
+        assert_eq!(answer, json!({"result":{"ok":true},"redirectTo":target,"refresh":true}), "{command}");
+    }
+    for (command, target) in [
+        ("node.createNodeCertificate", "/nodes/n/certificates/new"),
+        ("node.updateNodeCertificate", "/nodes/n/certificates/old"),
+        ("node.deleteNodeServer", "/nodes/n/reverse-proxy"),
+    ] {
+        let answer = body(send(command).await.unwrap()).await;
+        assert_eq!(answer, json!({"redirectTo":target,"refresh":true}), "{command} keeps its answer");
+    }
+    refuse.store(true, Ordering::SeqCst);
+    for (command, _) in saves {
+        let answer = body(send(command).await.unwrap()).await;
+        assert_eq!(answer["result"]["ok"], false, "{command}: {answer}");
+        assert!(answer.get("redirectTo").is_none(), "{command}: {answer}");
+    }
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
 async fn patch_relay_probes_version_and_preserves_remote_codes() {
     use axum::routing::{get, patch};
     use std::sync::Mutex;
@@ -733,23 +810,30 @@ async fn patch_relay_probes_version_and_preserves_remote_codes() {
     let observed = writes.clone();
     let reply = Arc::new(Mutex::new((StatusCode::OK, "", "2.3.0")));
     let patch_reply = reply.clone();
-    let remote = Router::new()
-        .route("/api/v1/info", get(move || {
-            let version = *actual.lock().unwrap();
-            async move { ([("x-node-version",version)], Json(json!({"instanceId":"partial-node","semver":version}))) }
-        }))
-        .route("/api/v1/servers/app/fields", patch(move |Json(value): Json<Value>| {
+    let save = patch(move |Json(value): Json<Value>| {
             observed.lock().unwrap().push(value);
             let (status, code, version) = *patch_reply.lock().unwrap();
             async move {
                 let payload = if status == StatusCode::OK {
                     json!({"server":{"id":"app","version":"13"}})
                 } else {
-                    json!({"error":{"code":code,"message":"node failure"}})
+                    let message = if status == StatusCode::CONFLICT && code == "insufficient_storage" {
+                        "저장 공간이 부족해 저장하지 못했습니다. 디스크 공간을 확보한 뒤 다시 시도하세요."
+                    } else {
+                        "node failure"
+                    };
+                    json!({"error":{"code":code,"message":message}})
                 };
                 (status, [("x-node-version", version)], Json(payload))
             }
-        }));
+    });
+    let remote = Router::new()
+        .route("/api/v1/info", get(move || {
+            let version = *actual.lock().unwrap();
+            async move { ([("x-node-version",version)], Json(json!({"instanceId":"partial-node","semver":version}))) }
+        }))
+        .route("/api/v1/servers/app/fields", save.clone())
+        .route("/api/v1/servers/app", save);
     let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(),0)).await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
@@ -765,6 +849,12 @@ async fn patch_relay_probes_version_and_preserves_remote_codes() {
     assert_eq!(denied["result"]["code"], "conflict");
     assert!(denied["result"]["error"].as_str().unwrap().contains("2.3"));
     assert!(writes.lock().unwrap().is_empty());
+    // The gateway asked first and the request never left. The answer of this command is typed, the mark included.
+    assert_eq!(denied["result"]["nodeError"]["outcome"], "not_sent");
+    let doc: Value = serde_json::from_str(include_str!("../../../packages/contracts/openapi.json")).unwrap();
+    let schema = json!({"$ref":"#/components/schemas/ServerPatchFormResult","components":doc["components"]});
+    let contract = jsonschema::draft202012::options().build(&schema).unwrap();
+    assert!(contract.is_valid(&denied), "{denied}");
     let version: String = db.client.query_one("SELECT last_version FROM nodes WHERE id='n'", &[]).await.unwrap().get(0);
     assert_eq!(version, "2.2.1");
 
@@ -780,15 +870,40 @@ async fn patch_relay_probes_version_and_preserves_remote_codes() {
         (StatusCode::CONFLICT, "edit_conflict", "2.3.0", "conflict"),
         (StatusCode::SERVICE_UNAVAILABLE, "config_busy", "2.3.0", "conflict"),
         (StatusCode::NOT_FOUND, "not_found", "2.2.1", "not_found"),
+        (StatusCode::CONFLICT, "insufficient_storage", "2.3.0", "conflict"),
     ] {
         *reply.lock().unwrap() = (status, code, version);
         let failure = body(send().await.unwrap()).await;
         assert_eq!(failure["result"]["code"], code);
         assert_eq!(failure["result"]["nodeError"]["failure"]["kind"], kind);
+        if code == "insufficient_storage" {
+            assert_eq!(failure["result"]["error"], "저장 공간이 부족해 저장하지 못했습니다. 디스크 공간을 확보한 뒤 다시 시도하세요.");
+        }
+        let status: String = db.client.query_one("SELECT last_status::text FROM nodes WHERE id='n'", &[]).await.unwrap().get(0);
+        assert_eq!(status, "ok", "remote {code} should preserve node health");
     }
-    assert_eq!(writes.lock().unwrap().len(), 5);
+    *reply.lock().unwrap() = (StatusCode::CONFLICT, "insufficient_storage", "2.3.0");
+    let fields = [("_apiArgs", r#"["n"]"#), ("id", "app"), ("serverName", "app.test"),
+        ("listen", "8700"), ("mode", "direct"), ("proxyPass", "http://app")];
+    let response = app.clone().oneshot(form_request("node.updateNodeServer", &fields)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let failure = body(response).await;
+    let result = &failure["result"];
+    assert!(result.get("code").is_none(), "ordinary browser form should keep its existing envelope");
+    assert!(failure.get("redirectTo").is_none());
+    assert_eq!(result["nodeError"]["failure"]["kind"], "conflict");
+    assert_eq!(result["error"], "저장 공간이 부족해 저장하지 못했습니다. 디스크 공간을 확보한 뒤 다시 시도하세요.");
     let status: String = db.client.query_one("SELECT last_status::text FROM nodes WHERE id='n'", &[]).await.unwrap().get(0);
     assert_eq!(status, "ok");
+
+    *reply.lock().unwrap() = (StatusCode::INTERNAL_SERVER_ERROR, "insufficient_storage", "2.3.0");
+    let response = send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let failure = body(response).await;
+    assert_eq!(failure["result"]["nodeError"]["failure"]["kind"], "node_error");
+    assert_eq!(writes.lock().unwrap().len(), 8);
+    let status: String = db.client.query_one("SELECT last_status::text FROM nodes WHERE id='n'", &[]).await.unwrap().get(0);
+    assert_eq!(status, "error");
     task.abort();
 }
 
@@ -891,5 +1006,486 @@ async fn explicit_dns_skip_probes_first_and_never_sends_an_unflagged_write() {
     app.oneshot(form_request("node.retryNodeCertificate", &fields[..2])).await.unwrap();
     assert_eq!(*writes.lock().unwrap(), [json!({"skipDnsCheck":true}), Value::Null]);
     assert_eq!(probes.load(Ordering::SeqCst), 2);
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn certificate_replacement_relay_separates_saved_results_from_rejection_and_lost_response() {
+    use axum::{body::Bytes, response::IntoResponse, routing::get};
+    use std::{io, pin::Pin, task::{Context, Poll}};
+
+    struct LostResponse;
+    impl futures_core::Stream for LostResponse {
+        type Item = Result<Bytes, io::Error>;
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            Poll::Ready(Some(Err(io::Error::from(io::ErrorKind::ConnectionReset))))
+        }
+    }
+    const AGAIN: &str = "인증서는 저장됐지만 적용되지 않았습니다. 같은 파일로 「교체」를 한 번 더 누르세요.";
+    const NGINX: &str = "nginx: [emerg] cannot load certificate \"/etc/nginx/certs/c.pem\"\nnginx: configuration file /etc/nginx/nginx.conf test failed\n";
+    const BUSY: &str = "설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.";
+    const OLD_UNCONFIRMED: &str = "인증서 적용 결과를 아직 확인하지 못했습니다. 자동으로 다시 확인합니다.";
+    const OLD_UNREADABLE: &str = "설정 적용 서비스 응답을 해석하지 못했습니다.";
+    const NOT_APPLIED: &str = "인증서는 저장됐지만 아직 nginx에 적용되지 않았습니다. 자동으로 다시 적용합니다.\nnginx: [emerg] cannot load certificate";
+    const UNCONFIRMED: &str = "인증서는 저장됐지만 적용 결과를 확인하지 못했습니다. 자동으로 다시 확인합니다.";
+    // Version of the node, what it answers with `apply_failed`, what the person reads. The answers of 2.3.3
+    // are copied from that tag (`apply` in certificates/service.rs, the errors of publisher_client.rs).
+    let old = || "2.3.3".to_owned();
+    let saved = [
+        (old(), NGINX, format!("{AGAIN}\n{}", NGINX.trim_end())),
+        // It says that it tries again by itself, which it does not do after a replacement.
+        (old(), "설정 적용 서비스가 아직 준비되지 않아 인증서를 적용하지 못했습니다. 자동으로 다시 시도합니다.", AGAIN.to_owned()),
+        (old(), BUSY, format!("{AGAIN}\n{BUSY}")),
+        // Known gap: their words come with page M12. Until then the answer of the node stays, because
+        // nginx may have the file, or a second press would put an older file back over a newer one.
+        (old(), OLD_UNCONFIRMED, OLD_UNCONFIRMED.to_owned()),
+        (old(), OLD_UNREADABLE, OLD_UNREADABLE.to_owned()),
+        (old(), "stale_material", "stale_material".to_owned()),
+        // A node of this version goes on by itself. Nobody is asked to press again.
+        (product_version(), NOT_APPLIED, NOT_APPLIED.to_owned()),
+        (product_version(), UNCONFIRMED, UNCONFIRMED.to_owned()),
+    ];
+    let db = auth_support::test_db().await;
+    auth_support::insert_user(&db.client, auth_support::UserRow { role:"admin", ..Default::default() }, None).await;
+    let writes = Arc::new(AtomicUsize::new(0));
+    // The first request is refused, then come the answers above, then the last three.
+    let answers = saved.clone().map(|(version, answer, _)| (version, answer));
+    let remote = Router::new()
+        .route("/api/v1/info", get(|| async { Body::from_stream(LostResponse) }))
+        .route("/api/v1/certificates/c/replace", post({
+            let writes = writes.clone();
+            move || {
+                let index = writes.fetch_add(1, Ordering::SeqCst);
+                let answer = index.checked_sub(1).and_then(|at| answers.get(at)).cloned();
+                async move {
+                    let (version, status, payload) = match (index, answer) {
+                        (_, Some((version, message))) =>
+                            (version, StatusCode::UNPROCESSABLE_ENTITY, json!({"error":{"code":"apply_failed","message":message}})),
+                        (0, None) => (product_version(), StatusCode::BAD_REQUEST, json!({"error":{"code":"validation_failed","message":"입력을 확인하세요."}})),
+                        (9, None) => return Body::from_stream(LostResponse).into_response(),
+                        (10, None) => (product_version(), StatusCode::OK, json!({"certificate":{"id":"c"},"uncovered":[]})),
+                        // The page of a proxy in front of the node, without the header of the node.
+                        (11, None) => return (StatusCode::GATEWAY_TIMEOUT, "<html>504 Gateway Time-out</html>").into_response(),
+                        _ => panic!("unexpected repeated replacement"),
+                    };
+                    (status, [("x-node-version", version)], Json(payload)).into_response()
+                }
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("fixture-node-token").unwrap();
+    db.client.execute("INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id)
+        VALUES('n','fixture',$1,$2,'admin','fixture-instance')", &[&format!("http://{addr}"), &token]).await.unwrap();
+    let app = nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let fields = [("_apiArgs", r#"["n"]"#), ("id","c"), ("certPem","fixture certificate"), ("keyPem","fixture key")];
+    let send = || app.clone().oneshot(form_request("node.replaceNodeCertificate", &fields));
+
+    let preflight = body(send().await.unwrap()).await;
+    assert_eq!(preflight["result"]["nodeError"]["failure"]["kind"], "unreachable");
+    assert_eq!(preflight["result"]["nodeError"]["outcome"], "not_sent");
+    // Only an answer that says the certificate was saved is titled as a result.
+    assert_eq!(preflight["result"]["nodeError"]["domainFailureTitle"], "인증서 교체 실패");
+    assert!(!preflight["result"]["error"].as_str().unwrap().contains("교체 결과를 확인하지 못했습니다"));
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    db.client.execute("UPDATE nodes SET last_version=$1 WHERE id='n'", &[&product_version()]).await.unwrap();
+    let rejected = body(send().await.unwrap()).await;
+    assert_eq!(rejected["result"]["error"], "입력을 확인하세요.");
+    assert!(rejected["result"].get("nodeError").is_none());
+    for (version, answer, told) in &saved {
+        let result = body(send().await.unwrap()).await;
+        assert_eq!(result["result"]["nodeError"]["domainFailureTitle"], "인증서 교체 결과", "{version}: {answer}");
+        assert_eq!(result["result"]["nodeError"]["failure"]["message"], *told, "{version}: {answer}");
+        assert!(result.get("redirectTo").is_none());
+    }
+    let lost = body(send().await.unwrap()).await;
+    assert_eq!(lost["result"]["nodeError"]["failure"]["kind"], "unreachable");
+    assert!(lost["result"]["nodeError"].get("outcome").is_none(), "{lost}");
+    assert_eq!(lost["result"]["nodeError"]["domainFailureTitle"], "인증서 교체 실패");
+    assert!(lost["result"]["error"].as_str().unwrap().ends_with("인증서 상세에서 확인하세요."));
+    assert!(lost.get("redirectTo").is_none());
+    assert_eq!(writes.load(Ordering::SeqCst), 10);
+
+    // A later explicit attempt can redirect to detail without replaying the write.
+    db.client.execute("UPDATE nodes SET last_version=$1 WHERE id='n'", &[&product_version()]).await.unwrap();
+    let success = body(send().await.unwrap()).await;
+    assert_eq!(success["redirectTo"], "/nodes/n/certificates/c");
+    assert_eq!(success["refresh"], true);
+    assert_eq!(writes.load(Ordering::SeqCst), 11);
+
+    // The request reached the proxy, so the replacement may have been done: the same careful sentence.
+    let late = body(send().await.unwrap()).await;
+    assert_eq!(late["result"]["nodeError"]["failure"]["kind"], "unreachable");
+    assert_eq!(late["result"]["error"],
+        "노드 요청 시간이 초과되었습니다. 교체 결과를 확인하지 못했습니다. 인증서 상세에서 확인하세요.");
+    assert!(late.get("redirectTo").is_none());
+    assert_eq!(writes.load(Ordering::SeqCst), 12);
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn a_renewal_without_a_result_lets_the_page_read_the_certificate_again() {
+    const UNRESOLVED: &str = "갱신 결과를 확인하지 못했습니다. 인증서 상세에서 상태를 확인하세요.";
+    let db = auth_support::test_db().await;
+    auth_support::insert_user(
+        &db.client,
+        auth_support::UserRow {
+            role: "admin",
+            ..Default::default()
+        },
+        None,
+    )
+    .await;
+    let answers = [
+        (
+            StatusCode::CONFLICT,
+            "conflict",
+            UNRESOLVED,
+            "conflict",
+            true,
+        ),
+        (
+            StatusCode::CONFLICT,
+            "conflict",
+            "발급이 진행 중입니다.",
+            "conflict",
+            true,
+        ),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "apply_failed",
+            "갱신에 실패했습니다.",
+            "domain_failure",
+            true,
+        ),
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "잠시 후 다시 시도하세요.",
+            "rate_limited",
+            false,
+        ),
+    ];
+    let writes = Arc::new(AtomicUsize::new(0));
+    let observed = writes.clone();
+    let remote = Router::new().route(
+        "/api/v1/certificates/c/renew",
+        post(move || {
+            let (status, code, message, ..) = answers[observed.fetch_add(1, Ordering::SeqCst)];
+            async move {
+                (
+                    status,
+                    [("x-node-version", product_version())],
+                    Json(json!({"error":{"code":code,"message":message}})),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("node-renewal-answers").unwrap();
+    db.client
+        .execute(
+            "INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+        VALUES('n','renewal',$1,$2,'admin','renewal',$3)",
+            &[&format!("http://{address}"), &token, &product_version()],
+        )
+        .await
+        .unwrap();
+    let app =
+        nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let fields = [("_apiArgs", r#"["n"]"#), ("id", "c")];
+    for (_, _, message, kind, refresh) in answers {
+        let answer = body(
+            app.clone()
+                .oneshot(form_request("node.renewNodeCertificate", &fields))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            answer["result"]["nodeError"]["failure"]["kind"], kind,
+            "{answer}"
+        );
+        assert_eq!(
+            answer["result"]["nodeError"]["failure"]["message"], message,
+            "{answer}"
+        );
+        assert_eq!(answer["refresh"] == true, refresh, "{answer}");
+        assert!(answer.get("redirectTo").is_none(), "{answer}");
+    }
+    assert_eq!(writes.load(Ordering::SeqCst), answers.len());
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn only_a_save_that_never_left_the_gateway_is_marked_as_not_sent() {
+    use axum::routing::get;
+    let db = auth_support::test_db().await;
+    auth_support::insert_user(
+        &db.client,
+        auth_support::UserRow {
+            role: "admin",
+            ..Default::default()
+        },
+        None,
+    )
+    .await;
+    let instance = Arc::new(std::sync::Mutex::new("another-server"));
+    let answering = instance.clone();
+    let writes = Arc::new(AtomicUsize::new(0));
+    let observed = writes.clone();
+    let remote = Router::new()
+        .route(
+            "/api/v1/info",
+            get(move || {
+                let instance = *answering.lock().unwrap();
+                async move {
+                    (
+                        [("x-node-version", product_version())],
+                        Json(json!({"instanceId":instance,"semver":product_version()})),
+                    )
+                }
+            }),
+        )
+        .fallback(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            async {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    [("x-node-version", product_version())],
+                    Json(json!({"error":{"code":"internal_error","message":"요청을 처리하지 못했습니다."}})),
+                )
+            }
+        });
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("unsent-save").unwrap();
+    // No known version: every save asks the node first.
+    db.client
+        .execute(
+            "INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id)
+        VALUES('n','unsent',$1,$2,'admin','bound')",
+            &[&format!("http://{address}"), &token],
+        )
+        .await
+        .unwrap();
+    let app =
+        nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let upstream = [
+        ("_apiArgs", r#"["n"]"#),
+        ("id", "u"),
+        ("name", "pool"),
+        ("servers", "127.0.0.1:9000"),
+    ];
+    let http2 = [
+        ("_apiArgs", r#"["n"]"#),
+        ("serverName", "h2.test"),
+        ("listen", "18080"),
+        ("mode", "direct"),
+        ("proxyPass", "http://127.0.0.1:9000"),
+        ("certificateId", "cert"),
+        ("tlsOptions", r#"{"http2":true}"#),
+    ];
+    let apply = [("_apiArgs", r#"["n","/nodes/n/stream"]"#)];
+    let save =
+        |command: &str, fields: &[(&str, &str)]| app.clone().oneshot(form_request(command, fields));
+
+    // Another server answers at the address.
+    let answer = body(save("node.updateNodeUpstream", &upstream).await.unwrap()).await;
+    let error = &answer["result"]["nodeError"];
+    assert_eq!(error["failure"]["kind"], "node_error", "{answer}");
+    assert_eq!(
+        error["failure"]["message"], "노드의 버전 또는 식별 정보를 확인할 수 없습니다.",
+        "{answer}"
+    );
+    assert_eq!(error["outcome"], "not_sent", "{answer}");
+    // The same refusal at the HTTP/2 field stays there. A `nodeError` without a `failure` would break the page.
+    let answer = body(save("node.createNodeServer", &http2).await.unwrap()).await;
+    assert!(
+        answer["result"]["fieldErrors"]["http2"].is_string(),
+        "{answer}"
+    );
+    assert!(answer["result"].get("nodeError").is_none(), "{answer}");
+
+    // Nothing answers at the address.
+    let closed = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0))
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    db.client
+        .execute(
+            "UPDATE nodes SET base_url=$1 WHERE id='n'",
+            &[&format!("http://{closed}")],
+        )
+        .await
+        .unwrap();
+    for (command, fields) in [
+        ("node.updateNodeUpstream", &upstream[..]),
+        ("node.createNodeServer", &http2[..]),
+        // An apply that never left is not one that the node ended before it started.
+        ("node.applyNodeConfig", &apply[..]),
+    ] {
+        let answer = body(save(command, fields).await.unwrap()).await;
+        let error = &answer["result"]["nodeError"];
+        assert_eq!(
+            error["failure"]["kind"], "unreachable",
+            "{command}: {answer}"
+        );
+        assert_eq!(error["outcome"], "not_sent", "{command}: {answer}");
+        assert!(answer.get("refresh").is_none(), "{command}: {answer}");
+    }
+    // A rollback carries the mark beside the kind of its failure.
+    let rollback = [("_apiArgs", r#"["n","snapshot"]"#)];
+    let answer = body(save("node.rollbackNodeSnapshot", &rollback).await.unwrap()).await;
+    assert_eq!(answer["result"]["kind"], "unreachable", "{answer}");
+    assert_eq!(answer["result"]["outcome"], "not_sent", "{answer}");
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+
+    // The node itself takes the save and fails: nobody knows what it wrote.
+    *instance.lock().unwrap() = "bound";
+    db.client
+        .execute(
+            "UPDATE nodes SET base_url=$1 WHERE id='n'",
+            &[&format!("http://{address}")],
+        )
+        .await
+        .unwrap();
+    let answer = body(save("node.updateNodeUpstream", &upstream).await.unwrap()).await;
+    let error = &answer["result"]["nodeError"];
+    assert_eq!(error["failure"]["kind"], "node_error", "{answer}");
+    assert!(error.get("outcome").is_none(), "{answer}");
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires NWUI_TEST_DATABASE_URL"]
+async fn an_apply_or_rollback_is_marked_when_the_node_never_started_it_or_does_not_know_its_end() {
+    const TIME_OVER: &str = "30초 안에 적용 준비를 마치지 못했습니다. nginx 설정은 그대로입니다.\n잠시 후 다시 시도하세요.";
+    const WAITING: &str = "설정 적용 대기가 30초를 넘었습니다. 잠시 후 다시 시도하세요.";
+    const UNCONFIRMED: &str = "설정 적용 결과를 아직 확인하지 못했습니다. 적용 기록에서 결과를 확인한 뒤 필요하면 다시 시도하세요.";
+    const APPLY: &str = "node.applyNodeConfig";
+    const SAVE: &str = "node.updateNodeUpstream";
+    const ROLLBACK: &str = "node.rollbackNodeSnapshot";
+    let db = auth_support::test_db().await;
+    auth_support::insert_user(
+        &db.client,
+        auth_support::UserRow {
+            role: "admin",
+            ..Default::default()
+        },
+        None,
+    )
+    .await;
+    // Command, answer of the node (status, code, message), kind and outcome for the page.
+    let cases = [
+        (APPLY, 503, "config_busy", TIME_OVER, "conflict", Some("not_started")),
+        (APPLY, 503, "config_busy", WAITING, "conflict", None),
+        // The sentence alone proves nothing.
+        (APPLY, 422, "apply_failed", TIME_OVER, "domain_failure", None),
+        (APPLY, 400, "validation_failed", TIME_OVER, "node_error", None),
+        (SAVE, 503, "config_busy", TIME_OVER, "conflict", None),
+        (ROLLBACK, 503, "config_busy", TIME_OVER, "conflict", Some("not_started")),
+        (ROLLBACK, 503, "config_busy", WAITING, "conflict", None),
+        (ROLLBACK, 422, "apply_failed", TIME_OVER, "domain_failure", None),
+        // Last, because they mark the node as broken.
+        (ROLLBACK, 503, "apply_unconfirmed", UNCONFIRMED, "node_error", Some("unconfirmed")),
+        (APPLY, 503, "apply_unconfirmed", UNCONFIRMED, "node_error", Some("unconfirmed")),
+        // The sentence alone proves nothing here either.
+        (APPLY, 500, "internal_error", UNCONFIRMED, "node_error", None),
+        (APPLY, 500, "internal_error", TIME_OVER, "node_error", None),
+    ];
+    let writes = Arc::new(AtomicUsize::new(0));
+    let observed = writes.clone();
+    let remote = Router::new().fallback(move || {
+        let (_, status, code, message, ..) = cases[observed.fetch_add(1, Ordering::SeqCst)];
+        async move {
+            let mut error = json!({"code":code,"message":message});
+            if status == 400 {
+                error["fieldErrors"] = json!({"id":"fixture"});
+            }
+            (
+                StatusCode::from_u16(status).unwrap(),
+                [("x-node-version", product_version())],
+                Json(json!({"error":error})),
+            )
+        }
+    });
+    let listener = tokio::net::TcpListener::bind((outbound_support::peer_ip(), 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, remote).await.unwrap() });
+    let token = db.state.secrets.seal("time-over-answers").unwrap();
+    db.client
+        .execute(
+            "INSERT INTO nodes(id,name,base_url,token_enc,token_role,instance_id,last_version)
+        VALUES('n','late',$1,$2,'admin','late',$3)",
+            &[&format!("http://{address}"), &token, &product_version()],
+        )
+        .await
+        .unwrap();
+    let app =
+        nwui_api::app::with_request_context(relay::router().with_state(db.state.clone()), None);
+    let apply = [("_apiArgs", r#"["n","/nodes/n/stream"]"#)];
+    let rollback = [("_apiArgs", r#"["n","snapshot"]"#)];
+    let save = [
+        ("_apiArgs", r#"["n"]"#),
+        ("id", "u"),
+        ("name", "pool"),
+        ("servers", "127.0.0.1:9000"),
+    ];
+    for (command, status, code, message, kind, outcome) in cases {
+        let fields = match command {
+            APPLY => &apply[..],
+            ROLLBACK => &rollback[..],
+            _ => &save[..],
+        };
+        let answer = body(
+            app.clone()
+                .oneshot(form_request(command, fields))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let case = format!("{command} {status} {code}: {answer}");
+        // The page is read again after every rollback, and after an apply that may have changed the node.
+        let refresh = command == ROLLBACK || (command == APPLY && outcome != Some("not_started"));
+        assert_eq!(answer["refresh"] == true, refresh, "{case}");
+        if command == ROLLBACK {
+            // The failure itself is the answer of a rollback, so the mark stands beside its kind.
+            let mut failure =
+                json!({"ok":false,"kind":kind,"message":message,"nodeVersion":product_version()});
+            if let Some(outcome) = outcome {
+                failure["outcome"] = json!(outcome);
+            }
+            assert_eq!(answer["result"], failure, "{case}");
+            continue;
+        }
+        let error = &answer["result"]["nodeError"];
+        assert_eq!(error["failure"]["kind"], kind, "{case}");
+        assert_eq!(error["failure"]["message"], message, "{case}");
+        assert_eq!(error.get("outcome").and_then(Value::as_str), outcome, "{case}");
+        let broken: bool = db
+            .client
+            .query_one("SELECT last_status IS NOT DISTINCT FROM 'error' FROM nodes WHERE id='n'", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(broken, status >= 500 && kind == "node_error", "{case}");
+    }
+    assert_eq!(writes.load(Ordering::SeqCst), cases.len());
     task.abort();
 }

@@ -53,7 +53,7 @@ export function PasskeyTable({
           <Th>이름</Th>
           <Th>주소</Th>
           <Th>보관 방식</Th>
-          <Th>등록일</Th>
+          <Th>등록한 때</Th>
           <Th>최근 사용<ZoneLabel values={used} /></Th>
           {action ? <Th>작업</Th> : null}
         </Tr>
@@ -79,8 +79,8 @@ export function PasskeyTable({
               <Td label="보관 방식">
                 {row.backupEligible ? "동기화 가능" : "이 기기 전용"}
               </Td>
-              <Td wrap label="등록일"><Time value={row.createdAt} precision="date" /></Td>
-              <Td wrap label="최근 사용">{row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" column={used} /> : "사용한 적 없음"}</Td>
+              <Td wrap label="등록한 때"><Time value={row.createdAt} precision="date" /></Td>
+              <Td wrap label="최근 사용">{row.lastUsedAt ? <Time value={row.lastUsedAt} precision="minutes" column={used} /> : "—"}</Td>
               {action ? (
                 <Td cell="action" label="작업">
                   {action(row)}
@@ -153,7 +153,7 @@ export function AccountPasskeys({
         ) : !data.hasPassword ? (
           <EmptyState
             title="등록한 패스키가 없습니다"
-            description="외부 로그인만 쓰는 계정은 패스키를 등록할 수 없습니다."
+            description="외부 로그인 전용 계정은 패스키를 등록할 수 없습니다."
           />
         ) : (
           <EmptyState description="등록한 패스키가 없습니다." />

@@ -33,8 +33,8 @@ function lastResult(row: {
   lastAttemptAt: string | null;
   lastStatus: number | null;
   lastError: string | null;
-}, column: readonly (string | null)[]): { text: ReactNode; tone: "ok" | "error" | "none" } {
-  if (!row.lastAttemptAt) return { text: "아직 보낸 적 없음", tone: "none" };
+}, column: readonly (string | null)[]): { text: ReactNode; tone: "ok" | "error" } | null {
+  if (!row.lastAttemptAt) return null;
   const when = <Time value={row.lastAttemptAt} column={column} />;
   if (row.lastError) return { text: <>실패 · {when}</>, tone: "error" };
   return { text: <>성공 (HTTP {row.lastStatus ?? "?"}) · {when}</>, tone: "ok" };
@@ -62,14 +62,14 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
       />
 
       <Surface flush>
-        <Table label="Webhook 수신처" density="comfortable" narrow="stacked">
+        <Table label="Webhook" density="comfortable" narrow="stacked">
           <thead>
             <Tr>
               <Th>이름</Th>
               <Th>형식</Th>
               <Th>사건</Th>
               <Th>상태</Th>
-              {/* 실제 알림 발송만 기록한다 — 테스트 전송은 여기 남지 않는다(상세 참조). */}
+              {/* 실제 알림 발송만 기록한다 — 테스트 발송은 여기 남지 않는다(상세 참조). */}
               <Th>마지막 알림<ZoneLabel values={attempts} /></Th>
             </Tr>
           </thead>
@@ -119,13 +119,15 @@ export function WebhookListView({ targets }: { targets: WebhookRow[] }) {
                     </StatusBadge>
                   </Td>
                   <Td cell="meta" label="마지막 알림">
-                    <StatusBadge
-                      tone={result.tone === "error" ? "error" : "neutral"}
-
-                      size="sm"
-                    >
-                      {result.text}
-                    </StatusBadge>
+                    {!result ? (
+                      "—"
+                    ) : result.tone === "error" ? (
+                      <StatusBadge tone="error" size="sm">
+                        {result.text}
+                      </StatusBadge>
+                    ) : (
+                      <span>{result.text}</span>
+                    )}
                   </Td>
                 </Tr>
               );

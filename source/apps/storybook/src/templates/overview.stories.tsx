@@ -20,7 +20,6 @@ function OverviewTemplate({ degraded = false }: { degraded?: boolean }) {
     <TemplatePreview className={styles.page}>
       <PageHeader
         title="개요"
-        description="현재 서버의 설정과 nginx 상태를 확인합니다."
       />
       <div className={styles.kpis}>
         <KpiRow
@@ -47,12 +46,12 @@ function OverviewTemplate({ degraded = false }: { degraded?: boolean }) {
       </div>
       <div className={styles.overviewMain}>
         <div className={styles.stack}>
-          <Surface title="서버 상태" description="저장된 서버 설정" flush>
+          <Surface title="서버 상태" flush>
           <Table label="서버 상태">
             <thead>
               <tr>
-                <Th>상태</Th>
                 <Th>서버</Th>
+                <Th>상태</Th>
                 <Th>대상</Th>
               </tr>
             </thead>
@@ -63,11 +62,11 @@ function OverviewTemplate({ degraded = false }: { degraded?: boolean }) {
                 "admin.example.test",
               ].map((name) => (
                 <Tr key={name}>
-                  <Td cell="status">
-                    <StatusBadge tone="success">활성</StatusBadge>
-                  </Td>
                   <Td cell="primary" wrap>
                     <a href="#server">{name}</a>
+                  </Td>
+                  <Td cell="status" label="상태">
+                    <StatusBadge tone="success">활성</StatusBadge>
                   </Td>
                   <Td cell="meta" label="대상">
                     app_pool
@@ -120,8 +119,8 @@ function OverviewTemplate({ degraded = false }: { degraded?: boolean }) {
             <Facts
               columns={2}
               items={[
-                { term: "연결됨", value: "2개" },
-                { term: "연결할 수 없음", value: "1개" },
+                { term: "응답함", value: "2개" },
+                { term: "응답 없음", value: "1개" },
               ]}
             />
           </Surface>

@@ -1,3 +1,4 @@
+import { breadcrumbMetadata, type BreadcrumbPageProps } from "@/lib/breadcrumbs";
 import layout from "@/components/page-layout.module.css";
 import { PageHeader } from "@repo/ui";
 import { CertificateForm } from "@/components/certificates/certificate-form";
@@ -30,6 +31,10 @@ import { authorizeNodePage } from "@/lib/node-page";
 // 주소가 1순위여야 무변경 저장이 무변경으로 남는다. 두 화면의 순서가 다른 것은
 // 로컬과 같고, 의도다.
 export const runtime = "nodejs";
+
+export function generateMetadata(props: BreadcrumbPageProps) {
+  return breadcrumbMetadata("/nodes/[id]/certificates/new", "새 인증서", props);
+}
 
 export default async function NewNodeCertificatePage({
   params,

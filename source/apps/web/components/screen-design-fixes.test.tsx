@@ -30,7 +30,7 @@ const cases = [
   ["stream", (id: string) => StreamDetailActions({ id, targetName: "5432/TCP", editHref: "/edit", enabled: true, toggleAction: action, deleteAction: action })],
   ["user", (id: string) => UserDetailActions({ id, targetName: "member@example.test", isSelf: false, enabled: true })],
   ["mail", (id: string) => MailRecipientDetailActions({ id, address: "ops@example.test" })],
-  ["webhook", (id: string) => WebhookDetailActions({ id, targetName: "Operations", format: "generic", bodyTemplate: null })],
+  ["webhook", (id: string) => WebhookDetailActions({ id, editRevision: "w1:42", targetName: "Operations", format: "generic", bodyTemplate: null })],
   ["oauth", (id: string) => ProviderDetailActions({ id, targetName: "SSO" })],
 ] as const;
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
@@ -107,7 +107,7 @@ it("renders the outlined node unpair submit button", () => {
   expect(opener).toContain(`class="${buttonClassName({ variant: "dangerOutline" })}"`);
   expect(render((id) => UnpairButton({ id, name: "노드" })).dialog.props).toMatchObject({
     target: "노드",
-    description: "게이트웨이에서 이 노드를 다시 등록할 때까지 관리할 수 없습니다.",
+    description: "게이트웨이에서 이 노드를 다시 연결할 때까지 관리할 수 없습니다.",
   });
 });
 
@@ -117,7 +117,7 @@ it("user deactivation confirms once with the token consequence; activation does 
   expect(submit(view.form)).toHaveBeenCalledOnce(); view = render(build);
   expect(view.dialog.props).toMatchObject({
     open: true, title: "비활성화", confirmLabel: "비활성화", target: "member@example.test",
-    description: "비활성화하면 이 사용자의 API 토큰이 모두 폐기됩니다.",
+    description: "비활성화하면 이 사용자의 액세스 토큰이 모두 해지됩니다.",
   });
   (view.dialog.props.onClose as () => void)(); expect(render(build).dialog.props.open).toBe(false);
   expect(h.submit).not.toHaveBeenCalled();
@@ -135,15 +135,15 @@ it("user deactivation confirms once with the token consequence; activation does 
 });
 it("oauth delete names the linked-user consequence only when users are linked", () => {
   expect(render((id) => ProviderDetailActions({ id, targetName: "SSO", linkedUsers: 2 })).dialog.props.description)
-    .toBe("삭제하면 이 공급자로만 로그인하던 사람은 로그인할 수 없습니다.");
+    .toBe("연결된 사용자는 바로 로그아웃됩니다. 이 공급자로만 로그인하던 사람은 다시 로그인할 수 없습니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.");
   expect(render((id) => ProviderDetailActions({ id, targetName: "SSO", linkedUsers: 0 })).dialog.props.description)
     .toBe("이 공급자를 삭제하시겠습니까?");
 });
 
-it("keeps self-delete disabled", () => {
+it("leaves both blocked actions out of one's own account and keeps the edit link", () => {
   h.cursor = 0; const tree = elements(UserDetailActions({ id: "self", isSelf: true, enabled: true }));
-  expect(tree.find((node) => node.type === Button && node.props.variant === "dangerOutline")?.props.disabled).toBe(true);
-  expect(tree.filter((node) => node.type === "form" && node.props.ref)).toHaveLength(0);
+  expect(tree.filter((node) => node.type === Button || node.type === DeactivateUserForm || node.type === "form")).toHaveLength(0);
+  expect(tree.filter((node) => node.type === Link).map((node) => node.props.href)).toEqual(["/admin/users/self/edit"]);
 });
 
 import { AuditDetail } from "./audit/audit-detail";
@@ -160,11 +160,11 @@ it("keeps the pending count outside the h1", () => {
 it("shows the 2FA status and preserves the self link and external-login guidance", () => {
   const props = { user: { totpEnabled: false } as AdminUserView, isSelf: false, canReset: true, passkeyCount: 0 };
   const empty = renderToStaticMarkup(<AdminTwoFactor {...props} />);
-  expect(empty).toContain("미설정");
+  expect(empty).toContain("설정 안 됨");
   expect(empty).not.toContain('data-align="center"');
   const self = renderToStaticMarkup(<AdminTwoFactor {...props} isSelf />);
   expect(self).toMatch(/<\/dl><a[^>]*href="\/account\/2fa"[^>]*>계정 화면에서 관리<\/a>/);
-  const external = renderToStaticMarkup(<AdminTwoFactor {...props} canReset={false} />);
+  const external = renderToStaticMarkup(<AdminTwoFactor {...props} user={{ totpEnabled: true } as AdminUserView} canReset={false} />);
   expect(external).toContain("외부 로그인 전용 관리자 계정은 2단계 인증을 초기화할 수 없습니다.");
   expect(external).not.toContain('data-align="center"');
 });
@@ -191,7 +191,33 @@ it("shows the unread count as plain text after the bell, 99+ above 99 (A-26)", (
 it("centres the empty notifications inside the open menu", () => {
   h.state = "open";
   const html = renderToStaticMarkup(<NotificationBellView items={[]} unread={0} onOpen={vi.fn()} onNavigate={vi.fn()} />);
-  expect(html).toMatch(/role="menu"><div[^>]*data-align="center"><p[^>]*>알림이 없습니다\.<\/p>/);
+  expect(html).toMatch(/role="dialog" aria-label="알림"><div[^>]*data-align="center"><p[^>]*>알림이 없습니다\.<\/p>/);
+});
+
+it("announces the notifications as a panel with a list, not as an arrow-key menu", () => {
+  h.state = "open";
+  const item = { type: "certificate", severity: "warning" as const, body: null, createdAt: "2026-09-28T10:00:00Z" };
+  const html = renderToStaticMarkup(<NotificationBellView unread={0} onOpen={vi.fn()} onNavigate={vi.fn()} items={[
+    { ...item, id: "a", title: "갈 곳이 있는 알림", link: "/certificates/c" },
+    { ...item, id: "b", title: "갈 곳이 없는 알림", link: null },
+  ]} />);
+  expect(html).toContain('aria-haspopup="dialog"');
+  expect(html).not.toMatch(/role="menu|tabindex/);
+  expect(html.match(/<li>/g)).toHaveLength(2);
+  expect(html.match(/<a /g)).toHaveLength(1);
+  expect(html).toMatch(/<li><a href="\/certificates\/c"[^>]*>/);
+});
+
+it("closes the notifications when the focus moves to something outside them", () => {
+  h.state = "open";
+  const view = NotificationBellView({ items: [], unread: 0, onOpen: vi.fn(), onNavigate: vi.fn() });
+  const blur = (next: unknown, inside: boolean) =>
+    view.props.onBlur({ relatedTarget: next, currentTarget: { contains: () => inside } } as never);
+  blur({}, true);
+  blur(null, false);
+  expect(h.state).toBe("open");
+  blur({}, false);
+  expect(h.state).toBe(false);
 });
 
 it("centres missing audit values and keeps dashes in the target and IP facts", () => {
@@ -218,10 +244,14 @@ it.each(["before", "after"] as const)("explains the missing audit side when %s e
   expect(html).toContain(large);
 });
 
-it("states the sign-in effects after changing the 2FA policy", () => {
+it("explains the sign-in effects once before saving the 2FA policy", () => {
   h.policySaved = true;
   const html = renderToStaticMarkup(<SecurityForm requireAdmin requireUser requireOauth />);
-  expect(html).toContain("정책이 변경된 사용자는 다시 로그인해야 합니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.");
+  const warning = "저장하면 정책이 바뀐 사용자는 바로 로그아웃됩니다. 내 계정도 해당하면 로그인 화면으로 이동합니다.";
+  expect(html.split(warning)).toHaveLength(2);
+  expect(html.indexOf(warning)).toBeLessThan(html.indexOf("정책 저장"));
+  expect(html).toContain("정책이 저장되었습니다.");
+  expect(html).not.toContain("정책이 변경된 사용자는 다시 로그인해야 합니다.");
   expect(html).not.toContain("로그인 후 등록 화면으로");
 });
 
@@ -239,7 +269,7 @@ it("asks before unlinking an external login and sends one unlink only on confirm
   expect(view.dialog.props).toMatchObject({
     open: true,
     title: "연결 해제",
-    description: "다시 연결할 때까지 이 외부 로그인으로 로그인할 수 없습니다.",
+    description: "다시 연결할 때까지 이 외부 로그인으로 로그인할 수 없습니다. 이 계정의 다른 세션은 모두 로그아웃됩니다.",
     target: "회사 SSO",
     confirmLabel: "연결 해제",
     pendingLabel: "해제 중…",

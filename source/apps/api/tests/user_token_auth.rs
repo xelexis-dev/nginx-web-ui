@@ -492,7 +492,7 @@ async fn invalid_lifecycle_states_have_identical_errors_and_factor_is_live() {
     assert_eq!(response.status(), 403);
     assert_eq!(
         body(response).await,
-        json!({"error":{"code":"two_factor_required","message":"토큰 주인이 2단계 인증을 등록해야 토큰을 쓸 수 있습니다."}})
+        json!({"error":{"code":"two_factor_required","message":"토큰 주인이 2단계 인증을 설정해야 토큰을 쓸 수 있습니다."}})
     );
     db.client
         .batch_execute("UPDATE users SET totp_enabled=true; DELETE FROM users WHERE id='u1'")
@@ -1356,7 +1356,7 @@ async fn review_f2_role_updates_stay_within_token_authority() {
 async fn review_f2_approval_and_enable_cannot_mint_a_stronger_session() {
     let db=fixture(&["config:read","user:manage"]).await;let app=nwui_api::server::router(db.state.clone());
     for (id,approved) in [("pending",false),("disabled",true)] {
-        insert_user(&db.client,UserRow {id,email:if approved {"disabled@example.test"}else{"pending@example.test"},role:"editor",approved,enabled:false,..Default::default()},None).await;
+        insert_user(&db.client,UserRow {id,email:if approved {"disabled@example.test"}else{"pending@example.test"},role:"editor",approved,enabled:!approved,..Default::default()},None).await;
     }
     f2_refused(&db,&app,"admin.pending.approve",&[("id","pending"),("role","editor")],f2_row("user:approve","pending","editor",Some("editor"),&["config:write","nginx:reload"],"exceeds_token")).await;
     f2_refused(&db,&app,"admin.users.toggle",&[("id","disabled")],f2_row("user:enable","disabled","editor",Some("editor"),&["config:write","nginx:reload"],"exceeds_token")).await;
@@ -1371,7 +1371,31 @@ async fn review_f2_approval_and_enable_cannot_mint_a_stronger_session() {
     assert_eq!(f2_allowed(&db,&app,"admin.pending.reject",&[("id","pending")],true).await.status(),200);
     assert!(!db.client.query_one("SELECT enabled FROM users WHERE id='pending'",&[]).await.unwrap().get::<_,bool>(0));
     // The cookie path retains the original authority to approve as admin.
+    db.client.execute("UPDATE users SET enabled=true WHERE id='pending'",&[]).await.unwrap();
     assert_eq!(f2_allowed(&db,&app,"admin.pending.approve",&[("id","pending"),("role","admin")],false).await.status(),200);
+}
+#[tokio::test]
+#[ignore="real PostgreSQL"]
+async fn pending_decisions_answer_a_token_like_a_session_and_like_the_contract() {
+    let db=fixture(REVIEW_FULL).await;let app=nwui_api::server::router(db.state.clone());
+    insert_user(&db.client,UserRow {id:"user-1",email:"user@example.test",role:"viewer",approved:false,..Default::default()},None).await;
+    let documented=|operation:&str| document()["paths"][format!("/api/ui/v1/forms/{operation}")]["post"]["responses"]["200"]["content"]["application/json"]["examples"]["success"]["value"].clone();
+    let outcome=|name:&str| json!({"result":{"ok":true,"outcome":name},"redirectTo":"/admin/pending"});
+    let approve=[("id","user-1"),("role","viewer")];let reject=[("id","user-1")];
+    for (operation,fields,approved,enabled,expected) in [
+        ("admin.pending.approve",&approve[..],false,true,documented("admin.pending.approve")),
+        ("admin.pending.approve",&approve[..],false,false,outcome("unchanged")),
+        ("admin.pending.approve",&approve[..],true,true,outcome("unchanged")),
+        ("admin.pending.reject",&reject[..],false,true,documented("admin.pending.reject")),
+        ("admin.pending.reject",&reject[..],false,false,outcome("unchanged")),
+        ("admin.pending.reject",&reject[..],true,true,outcome("unchanged")),
+    ] {
+        for token in [false,true] {
+            db.client.execute("UPDATE users SET approved=$1,enabled=$2 WHERE id='user-1'",&[&approved,&enabled]).await.unwrap();
+            let response=review_post(&app,operation,fields,token).await;assert_eq!(response.status(),200);
+            assert_eq!(body(response).await,expected,"{operation} approved={approved} enabled={enabled} token={token}");
+        }
+    }
 }
 #[tokio::test]
 #[ignore="real PostgreSQL"]

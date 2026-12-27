@@ -9,5 +9,5 @@ export type {
 } from "@repo/contracts";
 
 export interface RollbackViewResult {
-  ok: boolean; output?: string; error?: string; kind?: "not_found" | "db_restore_failed";
+  ok: boolean; output?: string; error?: string; kind?: "not_found" | "db_restore_failed"; notStarted?: "timeout" | "refused";
 }

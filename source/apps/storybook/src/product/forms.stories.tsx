@@ -12,12 +12,12 @@ import { productFrame, productViewports } from "./frame";
 const pages = {
   upstream: { path: "/reverse-proxy/upstreams/new", title: "새 Upstream" },
   stream: { path: "/stream/new", title: "새 Stream" },
-  certificateEdit: { path: "/certificates/preview/edit", title: "인증서 수정" },
+  certificateEdit: { path: "/certificates/preview/edit", title: "인증서 수정", name: "서비스 인증서" },
   certificate: { path: "/certificates/new", title: "새 인증서" },
 } as const;
 function ResourceForm({ kind }: { kind: keyof typeof pages }) {
   return <section className={layout.page}>
-    <PageHeader title={pages[kind].title} />
+    <PageHeader title={pages[kind].title} description={kind === "certificateEdit" ? pages[kind].name : undefined} />
     {kind === "upstream" ? <UpstreamForm runtimeDns={{ available: true, reason: null }} action={{ id: "upstreams.createUpstream", args: [] }} cancelHref="/reverse-proxy/upstreams" /> : null}
     {kind === "stream" ? <StreamForm runtimeDns={{ available: true, reason: null }} action={{ id: "stream.createStream", args: [] }} cancelHref="/stream" reservedListenPorts={[80, 3000, 3001]} /> : null}
     {kind === "certificateEdit" ? <CertificateEditForm action={{ id: "certificates.updateCertificate", args: [] }}
@@ -35,7 +35,7 @@ const meta = {
 } satisfies Meta<typeof ResourceForm>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-export const Upstream: Story = { name: "업스트림" };
+export const Upstream: Story = { name: "Upstream" };
 export const Stream: Story = { name: "Stream", args: { kind: "stream" } };
 export const Certificate: Story = { name: "인증서 발급", args: { kind: "certificate" } };
 export const Narrow: Story = { name: "인증서 발급 · 390", args: { kind: "certificate" }, globals: { viewport: { value: "p390", isRotated: false } } };

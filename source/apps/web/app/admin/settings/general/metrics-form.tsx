@@ -1,8 +1,9 @@
 "use client";
+import { useFormErrorFocus } from "@/lib/use-form-error-focus";
 import { Card, CardFoot, FormStack } from "@repo/ui";
 import adminStyles from "@/app/admin/admin-pages.module.css";
 import resourceStyles from "@/components/resource-layout.module.css";
-import { FormErrors } from "@/components/form-errors";
+import { FormErrors, formError } from "@/components/form-errors";
 import { useActionState, useState } from "react";
 import {
   Banner,
@@ -31,12 +32,16 @@ export function MetricsForm({
     }),
     INITIAL,
   );
+  const focusError = useFormErrorFocus(state);
   const [days, setDays] = useState(defaultRetentionDays);
   const [hosts, setHosts] = useState(defaultExcludedHosts);
 
   return (
-    <form className={resourceStyles.form} action={action}>
-      <FormErrors errors={state.fieldErrors} />
+    <form className={resourceStyles.form} action={action} onSubmit={focusError}>
+      <FormErrors
+        errors={state.fieldErrors}
+        targets={{ metricsRetentionDays: "metrics-retention-days", metricsExcludedHosts: "metrics-excluded-hosts" }}
+      />
       <FormStack>
         <Card
           footer={
@@ -57,6 +62,7 @@ export function MetricsForm({
               <Field
                 label="보존 기간 (일)"
                 htmlFor="metrics-retention-days"
+                hint="비우면 무제한"
                 error={state.fieldErrors?.metricsRetentionDays}
               >
                 <TextInput
@@ -64,7 +70,6 @@ export function MetricsForm({
                   inputMode="numeric"
                   value={days}
                   onChange={(e) => setDays(e.target.value)}
-                  placeholder="비우면 무제한"
                 />
               </Field>
 
@@ -84,10 +89,10 @@ export function MetricsForm({
               </Field>
             </div>
 
-            {state.error ? (
+            {formError(state) ? (
               <Banner
                 tone={"error"}
-                title={<>저장 실패 — {state.error}</>}
+                title={<>저장 실패: {state.error}</>}
                 role="alert"
               ></Banner>
             ) : null}

@@ -1,12 +1,10 @@
+"use client";
+
+import { useEffect } from "react";
+import { markEnded } from "@/lib/return-screen";
 import Link from "next/link";
-import {
-  linkClassName,
-  Button,
-  Field,
-  TextInput,
-  buttonClassName,
-} from "@repo/ui";
-import { ApiForm } from "@/components/api-form";
+import { linkClassName, Field, TextInput } from "@repo/ui";
+import { ApiForm, ApiFormButton } from "@/components/api-form";
 import { AuthFrame } from "./auth-frame";
 import styles from "./auth-screen.module.css";
 
@@ -27,13 +25,14 @@ const ERROR_ID = "backup-code-error";
 const BACKUP_CODE_PATTERN = "\\s*[0-9A-Fa-f]{5}-?[0-9A-Fa-f]{5}\\s*";
 
 export function BackupCodeScreen({ state }: { state: BackupCodeScreenState }) {
+  useEffect(markEnded, []);
   const wrongCode = state === "error";
   return (
     <AuthFrame
       title="백업 코드로 인증"
     >
       <div className={styles.stack}>
-        <ApiForm
+        <ApiForm focusErrors
           action={{ id: "login.verifyTwoFactor", args: [] }}
           className={styles.form}
         >
@@ -63,9 +62,9 @@ export function BackupCodeScreen({ state }: { state: BackupCodeScreenState }) {
             </p>
           ) : null}
 
-          <Button type="submit" className={styles.submit}>
+          <ApiFormButton className={styles.submit} pendingLabel="확인 중…">
             인증 확인
-          </Button>
+          </ApiFormButton>
         </ApiForm>
 
         <p className={styles.altMethod}>
@@ -77,20 +76,18 @@ export function BackupCodeScreen({ state }: { state: BackupCodeScreenState }) {
           </Link>
         </p>
         <p className={styles.altMethod}>
-          백업 코드도 없다면 관리자에게 2단계 인증 초기화를 요청하세요.
+          백업 코드도 없다면 관리자에게 비밀번호 재설정과 2단계 인증 초기화를 요청하세요.
         </p>
 
         {/* A separate form: starting again sends no code, and the API forgets the pending sign-in. */}
         <ApiForm action={{ id: "login.cancelTwoFactor", args: [] }}>
-          <button
-            type="submit"
-            className={buttonClassName({
-              variant: "secondary",
-              className: styles.fullWidth,
-            })}
+          <ApiFormButton
+            variant="secondary"
+            className={styles.fullWidth}
+            pendingLabel="처리 중…"
           >
             처음부터 다시 로그인
-          </button>
+          </ApiFormButton>
         </ApiForm>
       </div>
     </AuthFrame>
